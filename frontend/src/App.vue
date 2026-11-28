@@ -180,7 +180,7 @@ const nav = computed(() => {
     label: '工作台',
     items: [
       { key: 'apps', label: '应用管理' },
-      { key: 'terminal', label: '内置终端' },
+      { key: 'terminal', label: '终端工具' },
       { key: 'forwards', label: '端口转发' },
     ],
   })
@@ -201,7 +201,7 @@ const meta: Record<string, [string, string]> = {
   routes: ['服务端管理', '子网路由'],
   users: ['服务端管理', '人员管理'], keys: ['服务端管理', '密钥管理'],
   api: ['服务端管理', '密钥管理'], acl: ['服务端管理', 'ACL 策略'],
-  apps: ['工作台', '应用管理'], terminal: ['工作台', '内置终端'],
+  apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'],
   diagnose: ['工作台', '连接诊断'], audit: ['工作台', '操作记录'],
   settings: ['设置', '连接设置'],

@@ -8,7 +8,12 @@ const props = defineProps<{
   host?: SshHost | null
   peers?: { name: string; ip: string; online: boolean; os: string }[]
 }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void; (e: 'notify', m: string): void }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  // 带上存好的配置：从地址新建的那次，外面拿到 id 就直接连
+  (e: 'saved', host: SshHost): void
+  (e: 'notify', m: string): void
+}>()
 
 const form = reactive({
   id: props.host?.id || '',
@@ -88,7 +93,7 @@ async function save() {
   const saved = await persist()
   if (!saved) return
   emit('notify', isEdit.value ? '已保存' : '已添加 ' + saved.name)
-  emit('saved')
+  emit('saved', saved)
 }
 
 // 测试连接会真的建一条会话再关掉。第一次连会顺手记下主机密钥指纹，

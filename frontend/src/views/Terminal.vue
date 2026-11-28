@@ -33,7 +33,6 @@ type Tab = {
 const hosts = ref<SshHost[]>([])
 const tabs = ref<Tab[]>([])
 const activeId = ref('')
-const filter = ref('')
 const filesOpen = ref(false)
 const canvas = ref<HTMLElement | null>(null)
 const dialogOpen = ref(false)
@@ -49,17 +48,47 @@ const asking = ref<{
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeId.value) || null)
 const onlineIds = computed(() => new Set(tabs.value.filter((t) => t.state === 'open').map((t) => t.hostId)))
 
-const filtered = computed(() => {
-  const q = filter.value.trim().toLowerCase()
+// ---------- 选服务器的弹出面板 ----------
+//
+// 清单不常驻：终端页里横向空间全给终端。点标签栏末尾的 + 摊开，
+// 里面搜索、分组、新建都在，选完就收起来。
+
+const pickerOpen = ref(false)
+const pickerQuery = ref('')
+const pickerCursor = ref('')
+const addBtn = ref<HTMLElement | null>(null)
+const pickerInput = ref<HTMLInputElement | null>(null)
+const pickerPos = ref({ top: 0, left: 0 })
+
+// 面板用 fixed 定位，坐标按按钮实际位置算。贴着按钮下沿展开，
+// 靠右放不下时往左挪，免得被窗口裁掉。
+function togglePicker() {
+  if (pickerOpen.value) { pickerOpen.value = false; return }
+  const r = addBtn.value?.getBoundingClientRect()
+  const w = 322
+  const left = r ? Math.max(10, Math.min(r.left - 4, window.innerWidth - w - 10)) : 10
+  pickerPos.value = { top: (r?.bottom ?? 38) + 6, left }
+  pickerQuery.value = ''
+  pickerCursor.value = ''
+  pickerOpen.value = true
+  void nextTick(() => pickerInput.value?.focus())
+}
+
+function closePicker() { pickerOpen.value = false }
+
+function filteredHosts() {
+  const q = pickerQuery.value.trim().toLowerCase()
   if (!q) return hosts.value
   return hosts.value.filter((h) =>
     `${h.name} ${h.user} ${h.host} ${h.group}`.toLowerCase().includes(q))
-})
+}
+
+const matches = computed(filteredHosts)
 
 // 分组展示：有分组的按组排，没分组的排在最后单独一段。
 const grouped = computed(() => {
   const map = new Map<string, SshHost[]>()
-  for (const h of filtered.value) {
+  for (const h of matches.value) {
     const g = (h.group || '').trim()
     if (!map.has(g)) map.set(g, [])
     map.get(g)!.push(h)
@@ -70,6 +99,47 @@ const grouped = computed(() => {
   if (rest.length) groups.push(['', rest])
   return groups
 })
+
+// 键盘上下走的是这一版扁平顺序，和眼睛看到的一致
+const flat = computed(() => grouped.value.flatMap((g) => g[1]))
+
+// 搜索框里填的是地址时，回车直接走「新建并连接」，
+// 不用先退出去点添加按钮
+const quickAddr = computed(() => parseAddr(pickerQuery.value))
+
+function parseAddr(raw: string) {
+  const q = raw.trim()
+  if (!q) return null
+  const m = q.match(/^(?:([A-Za-z0-9._-]+)@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::(\d{1,5}))?$/)
+  if (!m) return null
+  const host = m[2]
+  // 只是一个词（搜 "ubuntu"）不当地址看，必须有点像域名或带端口
+  if (!host.includes('.') && !m[3] && host !== 'localhost') return null
+  return { user: m[1] || '', host, port: Number(m[3]) || 22 }
+}
+
+function moveCursor(dir: 1 | -1) {
+  const list = flat.value
+  if (!list.length) return
+  const i = list.findIndex((h) => h.id === pickerCursor.value)
+  const next = i < 0
+    ? (dir > 0 ? 0 : list.length - 1)
+    : Math.max(0, Math.min(list.length - 1, i + dir))
+  pickerCursor.value = list[next].id
+}
+
+function onPickerKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') { e.preventDefault(); closePicker(); return }
+  if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); return }
+  if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); return }
+  if (e.key !== 'Enter') return
+  e.preventDefault()
+  const cur = flat.value.find((h) => h.id === pickerCursor.value)
+  if (cur) { startHost(cur); return }
+  if (quickAddr.value) { pickQuick(); return }
+  if (flat.value.length === 1) { startHost(flat.value[0]); return }
+  if (flat.value.length) pickerCursor.value = flat.value[0].id
+}
 
 // ---------- 终端实例 ----------
 
@@ -359,13 +429,45 @@ async function loadHosts() {
   try { hosts.value = await api.sshHosts() } catch { hosts.value = [] }
 }
 
+// 新建时可以直接带一份预填值（搜索框里敲了地址再回车走这条）
+const seed = ref<Partial<SshHost> | null>(null)
+// 从地址新建的，存完紧接着就连，不用再回面板点一次
+const connectAfterSave = ref(false)
+
+const dialogHost = computed<SshHost | null>(() => {
+  if (editing.value) return editing.value
+  if (!seed.value) return null
+  return {
+    id: '', name: '', host: '', port: 22, user: '', auth: 'password',
+    keyPath: '', keyData: '', group: '', color: '', note: '',
+    fingerprint: '', keyType: '', lastUsed: '', sort: 0, hasPassword: false,
+    ...seed.value,
+  } as SshHost
+})
+
 function addHost() {
   editing.value = null
+  seed.value = null
+  connectAfterSave.value = false
+  closePicker()
   dialogOpen.value = true
 }
 
 function editHost(h: SshHost) {
   editing.value = h
+  seed.value = null
+  connectAfterSave.value = false
+  dialogOpen.value = true
+}
+
+// 搜索框里的地址：开一个预填好的新建框，存完立刻连
+function pickQuick() {
+  const a = quickAddr.value
+  if (!a) return
+  editing.value = null
+  seed.value = { host: a.host, port: a.port, user: a.user, name: '' }
+  connectAfterSave.value = true
+  closePicker()
   dialogOpen.value = true
 }
 
@@ -383,12 +485,19 @@ function removeHost(h: SshHost) {
   }
 }
 
-async function onHostSaved() {
+async function onHostSaved(h?: SshHost) {
   dialogOpen.value = false
   await loadHosts()
+  if (connectAfterSave.value && h?.id) {
+    connectAfterSave.value = false
+    startHost(h)
+  }
+  seed.value = null
 }
 
 function startHost(h: SshHost) {
+  pickerCursor.value = ''
+  closePicker()
   void connect(h)
 }
 
@@ -471,50 +580,6 @@ function fmtSize(n: number): string {
 
 <template>
   <div class="term-page">
-    <!-- 左边是服务器清单，右边是终端。清单收不起来：
-         终端页里横向空间全给终端就够宽了，多一个开关只是多一个要记的状态 -->
-    <aside class="term-hosts">
-      <div class="th-head">
-        <input v-model="filter" class="input sm" placeholder="搜索服务器" />
-        <button class="icon-btn" title="添加服务器" @click="addHost">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
-        </button>
-      </div>
-
-      <div class="th-list">
-        <div v-if="!hosts.length" class="th-empty">
-          <p>还没有服务器。</p>
-          <button class="btn sm" @click="addHost">添加一台</button>
-        </div>
-        <template v-for="g in grouped" :key="g[0] || '_'">
-          <div v-if="g[0]" class="th-group">{{ g[0] }}</div>
-          <div v-for="h in g[1]" :key="h.id" class="th-row"
-               :class="{ live: onlineIds.has(h.id), busy: busyHost === h.id }"
-               @click="startHost(h)">
-            <span class="th-dot" :class="{ on: onlineIds.has(h.id) }"></span>
-            <div class="th-text">
-              <b>{{ h.name }}</b>
-              <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
-            </div>
-            <button class="th-more" title="设置" @click.stop="editHost(h)">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="8" cy="3.4" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="8" cy="12.6" r="1.1" />
-              </svg>
-            </button>
-          </div>
-        </template>
-      </div>
-
-      <div class="th-foot">
-        <button class="th-add" @click="addHost">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
-               stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
-          添加服务器
-        </button>
-      </div>
-    </aside>
-
     <section class="term-stage">
       <div class="term-tabs">
         <div class="tab-strip">
@@ -534,6 +599,14 @@ function fmtSize(n: number): string {
             </button>
           </div>
         </div>
+
+        <!-- 新开一个标签：点开是服务器面板，不是直接建空白标签 -->
+        <button ref="addBtn" class="tab-add" :class="{ on: pickerOpen }" title="新建标签"
+                @click="togglePicker">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
+        </button>
+
         <div class="tab-tools">
           <button class="icon-btn" :class="{ active: filesOpen }" title="文件面板"
                   :disabled="!activeTab || activeTab.state !== 'open'" @click="filesOpen = !filesOpen">
@@ -546,8 +619,8 @@ function fmtSize(n: number): string {
       <div class="term-body">
         <div class="term-canvas" ref="canvas">
           <div v-if="!tabs.length" class="term-blank">
-            <p class="tb-title">选一台机器开始</p>
-            <p class="tb-sub">左边点设备名就连上去，连过的会开成标签。</p>
+            <p class="tb-title">还没有打开的终端</p>
+            <p class="tb-sub">点标签栏末尾的 + ，选一台机器连上去。</p>
           </div>
         </div>
 
@@ -562,7 +635,72 @@ function fmtSize(n: number): string {
       </div>
     </section>
 
-    <SshHostDialog v-if="dialogOpen" :host="editing" :peers="props.state?.peers ?? []"
+    <!-- 服务器面板：贴着 + 展开，搜索、新建、分组都在里面 -->
+    <template v-if="pickerOpen">
+      <div class="hp-mask" @click="closePicker"></div>
+      <div class="hp" :style="{ top: pickerPos.top + 'px', left: pickerPos.left + 'px' }">
+        <div class="hp-search">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round"><circle cx="7.2" cy="7.2" r="4.2" /><path d="M10.4 10.4L14 14" /></svg>
+          <input ref="pickerInput" v-model="pickerQuery" class="hp-input"
+                 placeholder="搜索服务器，或输入 用户名@地址"
+                 @keydown="onPickerKey" />
+          <button v-if="pickerQuery" class="hp-x" title="清空" @click="pickerQuery = ''">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+                 stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+          </button>
+        </div>
+
+        <div class="hp-list">
+          <button v-if="quickAddr" class="hp-act quick" @click="pickQuick">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M8.5 4l4 4-4 4" /></svg>
+            </span>
+            <b>连接 <span class="mono">{{ quickAddr.user ? quickAddr.user + '@' : '' }}{{ quickAddr.host }}<template
+              v-if="quickAddr.port !== 22">:{{ quickAddr.port }}</template></span></b>
+          </button>
+
+          <button class="hp-act" @click="addHost">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+                   stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
+            </span>
+            <b>新建服务器</b>
+          </button>
+
+          <template v-for="g in grouped" :key="g[0] || '_'">
+            <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
+            <div v-for="h in g[1]" :key="h.id" class="hp-row"
+                 :class="{ on: pickerCursor === h.id, live: onlineIds.has(h.id), busy: busyHost === h.id }"
+                 @click="startHost(h)" @mouseenter="pickerCursor = h.id">
+              <span class="hp-dot" :class="{ on: onlineIds.has(h.id) }"></span>
+              <div class="hp-text">
+                <b>{{ h.name }}</b>
+                <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
+              </div>
+              <button class="hp-more" title="设置" @click.stop="editHost(h)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+                  <circle cx="8" cy="3.4" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="8" cy="12.6" r="1.1" />
+                </svg>
+              </button>
+            </div>
+          </template>
+
+          <div v-if="!grouped.length && !quickAddr" class="hp-empty">
+            {{ hosts.length ? '没有匹配的服务器' : '还没有服务器，先新建一台' }}
+          </div>
+        </div>
+
+        <div class="hp-foot">
+          <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+          <span><kbd>↵</kbd> 连接</span>
+          <span><kbd>esc</kbd> 关闭</span>
+        </div>
+      </div>
+    </template>
+
+    <SshHostDialog v-if="dialogOpen" :host="dialogHost" :peers="props.state?.peers ?? []"
                    @close="dialogOpen = false"
                    @saved="onHostSaved" @notify="(m: string) => emit('notify', m)" />
 
@@ -584,89 +722,120 @@ function fmtSize(n: number): string {
   background: var(--bg);
 }
 
-/* ---------- 左侧清单 ---------- */
-.term-hosts {
-  width: 208px;
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid var(--line-soft);
-  background: var(--surface-2, rgba(0, 0, 0, .012));
-  min-height: 0;
+/* ---------- 服务器面板 ---------- */
+.hp-mask { position: fixed; inset: 0; z-index: 40; }
+.hp {
+  position: fixed; z-index: 41; width: 322px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 11px; box-shadow: var(--shadow-pop);
+  overflow: hidden;
 }
-.th-head {
-  display: flex;
-  gap: 6px;
-  padding: 10px 10px 8px;
-  align-items: center;
+.hp-search {
+  display: flex; align-items: center; gap: 7px;
+  padding: 9px 10px; border-bottom: 1px solid var(--line-soft);
 }
-.th-head .input { flex: 1; min-width: 0; }
-.th-list { flex: 1; overflow-y: auto; padding: 0 6px 8px; }
-.th-group {
-  font-size: 10px;
-  color: var(--faint);
-  letter-spacing: .06em;
-  padding: 10px 8px 4px;
-  text-transform: uppercase;
+.hp-search > svg { width: 13px; height: 13px; color: var(--faint); flex: none; }
+.hp-input {
+  flex: 1; min-width: 0; border: 0; background: transparent; outline: none;
+  font-size: 12px; color: var(--text); font-family: inherit;
 }
-.th-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 7px;
-  cursor: pointer;
-  position: relative;
+.hp-input::placeholder { color: var(--faint); }
+.hp-x {
+  width: 18px; height: 18px; flex: none; border: 0; background: transparent;
+  color: var(--faint); border-radius: 4px; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
 }
-.th-row:hover { background: var(--surface-3); }
-.th-row.live { background: var(--brand-soft); }
-.th-row.busy { opacity: .6; }
-.th-dot {
+.hp-x svg { width: 10px; height: 10px; }
+.hp-x:hover { background: var(--line-soft); color: var(--text); }
+
+.hp-list { max-height: min(430px, calc(100vh - 190px)); overflow-y: auto; padding: 5px; }
+.hp-act {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; background: transparent; text-align: left; cursor: pointer;
+  padding: 7px 8px; border-radius: 7px; color: var(--text);
+}
+.hp-act:hover { background: var(--surface-3); }
+.hp-act b { font-size: 11.5px; font-weight: 600; }
+.hp-act.quick b { color: var(--brand); }
+.hp-ico {
+  width: 16px; height: 16px; flex: none; display: flex; align-items: center;
+  justify-content: center; color: var(--faint);
+}
+.hp-ico svg { width: 12px; height: 12px; }
+.hp-act.quick .hp-ico { color: var(--brand); }
+
+.hp-group {
+  font-size: 10px; color: var(--faint); letter-spacing: .06em;
+  padding: 9px 8px 3px; text-transform: uppercase;
+}
+.hp-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px; border-radius: 7px; cursor: pointer;
+  border: 1px solid transparent;
+}
+.hp-row.on { background: var(--surface-3); border-color: var(--line-soft); }
+.hp-row.live { background: var(--brand-soft); }
+.hp-row.busy { opacity: .6; }
+.hp-dot {
   width: 5px; height: 5px; border-radius: 50%;
-  background: var(--line); flex: none;
-  margin-left: 1px;
+  background: var(--line); flex: none; margin-left: 1px;
   transition: background .2s;
 }
-.th-dot.on { background: var(--ok); box-shadow: 0 0 0 2px var(--ok-soft); }
-.th-text { min-width: 0; flex: 1; }
-.th-text b {
+.hp-dot.on { background: var(--ok); box-shadow: 0 0 0 2px var(--ok-soft); }
+.hp-text { min-width: 0; flex: 1; }
+.hp-text b {
   display: block; font-size: 12px; font-weight: 600;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.th-text small {
+.hp-text small {
   display: block; font-size: 10px; color: var(--faint); margin-top: 1px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.th-more {
+.hp-more {
   width: 20px; height: 20px; border: 0; background: transparent; color: var(--faint);
   border-radius: 5px; display: none; align-items: center; justify-content: center;
-  cursor: pointer; padding: 0;
+  cursor: pointer; padding: 0; flex: none;
 }
-.th-more svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
-.th-row:hover .th-more { display: flex; }
-.th-more:hover { background: var(--line-soft); color: var(--text); }
-.th-empty { padding: 26px 12px; text-align: center; color: var(--faint); font-size: 11.5px; }
-.th-empty p { margin: 0 0 10px; }
-.th-foot { padding: 8px 10px 10px; border-top: 1px solid var(--line-soft); }
-.th-add {
-  width: 100%; display: flex; align-items: center; justify-content: center; gap: 5px;
-  height: 30px; border: 1px dashed var(--line); background: transparent;
-  border-radius: 7px; color: var(--muted); font-size: 11.5px; cursor: pointer;
+.hp-more svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
+.hp-row.on .hp-more, .hp-row:hover .hp-more { display: flex; }
+.hp-more:hover { background: var(--line-soft); color: var(--text); }
+.hp-empty { padding: 18px 10px 20px; text-align: center; color: var(--faint); font-size: 11.5px; }
+.hp-foot {
+  display: flex; gap: 12px; padding: 7px 12px;
+  border-top: 1px solid var(--line-soft); color: var(--faint); font-size: 10px;
+  background: var(--surface-2, rgba(0, 0, 0, .012));
 }
-.th-add:hover { border-color: var(--brand-line); color: var(--brand); background: var(--brand-soft); }
-.th-add svg { width: 12px; height: 12px; }
+.hp-foot kbd {
+  font-family: inherit; font-size: 9.5px; padding: 1px 4px; margin-right: 2px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel, var(--bg));
+  color: var(--muted);
+}
 
-/* ---------- 右侧舞台 ---------- */
+/* ---------- 舞台 ---------- */
 .term-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .term-tabs {
-  height: 38px; flex: none; display: flex; align-items: stretch;
+  height: 38px; flex: none; display: flex; align-items: center;
   border-bottom: 1px solid var(--line-soft); padding: 0 6px;
   background: var(--surface-2, rgba(0, 0, 0, .012));
   gap: 4px;
 }
-.tab-strip { flex: 1; display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; min-width: 0; }
-.tab-strip::-webkit-scrollbar { height: 0; }
+.tab-strip {
+  flex: 0 1 auto; display: flex; align-items: flex-end; gap: 2px;
+  /* 标签贴着栏底会溢出 1px，纵向也剪掉，不然右边会多一条滚动条 */
+  overflow-x: auto; overflow-y: hidden;
+  min-width: 0; height: 100%;
+}
+.tab-strip::-webkit-scrollbar { height: 0; width: 0; }
+.tab-add {
+  width: 26px; height: 26px; flex: none; border: 0; background: transparent;
+  border-radius: 6px; color: var(--faint); cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.tab-add svg { width: 14px; height: 14px; }
+.tab-add:hover { background: var(--surface-3); color: var(--text); }
+.tab-add.on { background: var(--brand-soft); color: var(--brand); }
 .term-tab {
   display: flex; align-items: center; gap: 6px;
   height: 29px; padding: 0 6px 0 9px; max-width: 190px;
@@ -695,7 +864,7 @@ function fmtSize(n: number): string {
 .tt-x svg, .tt-act svg { width: 11px; height: 11px; }
 .tt-x:hover, .tt-act:hover { background: var(--line-soft); color: var(--text); }
 .tt-act:hover { color: var(--ok); }
-.tab-tools { display: flex; align-items: center; gap: 4px; }
+.tab-tools { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 
 .term-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-canvas { flex: 1; min-width: 0; position: relative; }
