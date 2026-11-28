@@ -453,7 +453,8 @@ func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (s
 	if err := json.Unmarshal([]byte(rawPaths), &paths); err != nil {
 		return "", err
 	}
-	var fails []string
+	// 必须是空切片：nil 会序列化成 null，前端拿到再取 length 就炸
+	fails := []string{}
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {

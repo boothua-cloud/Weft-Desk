@@ -36,6 +36,52 @@ function relaxZrinit() {
 }
 relaxZrinit()
 
+// 第二个硬伤在接收方向：lrzsz 的 sz 每 1KB 发一个 ZCRCW 子包
+// （frame_end = true 且要求确认），等一个 ZACK 才发下一块。zmodem.js 只在
+// 「不结束但要确认」（ZCRCQ）时回 ZACK，遇到 ZCRCW 处理完就等下一个头，
+// 于是两边互相等——超过 1KB 的文件全卡在第一块，只有几十字节的小文件能过。
+// 这里在解析到这种子包时补一个 ZACK。
+function patchReceiveAcks() {
+  const R = (Zmodem as any).Session?.Receive
+  const proto = R?.prototype
+  if (!proto || proto.__weftAckPicked) return
+  proto.__weftAckPicked = true
+  const orig = proto._parse_and_consume_subpacket
+  proto._parse_and_consume_subpacket = function (this: any, ...args: any[]) {
+    const sp = orig.apply(this, args)
+    if (sp && sp.frame_end() && sp.ack_expected() && this._accepted_offer) {
+      try {
+        this._send_header('ZACK', (Zmodem as any).ENCODELIB.pack_u32_le(this._file_offset))
+      } catch { /* 会话刚好结束 */ }
+    }
+    return sp
+  }
+
+  // 同一个毛病还有另一半：lrzsz 每块都重新发一个 ZDATA 头（offset 往后挪），
+  // 而库只在一个文件开头认一个 ZDATA，后面的直接抛「Unhandled header」。
+  // 已经接受过 offer、手里只剩 ZEOF 处理器时，自己把 ZDATA 接上，
+  // 把 ZEOF 留给收尾。
+  const origHdr = proto._consume_header
+  proto._consume_header = function (this: any, hdr: any) {
+    const next = this._next_header_handler
+    if (hdr?.NAME === 'ZDATA' && this._accepted_offer && next && next.ZEOF && !next.ZDATA) {
+      this._consume_ZDATA(hdr)
+      this._next_subpacket_handler = this._consume_ZDATA_data
+      return hdr
+    }
+    return origHdr.call(this, hdr)
+  }
+}
+patchReceiveAcks()
+
+
+// 一次传输开始前的说明。dir 是「从本机看」的方向：
+//   download = 远端要发给我们（sz），upload = 远端等着我们发（rz）
+export type ZmodemAsk = {
+  dir: 'download' | 'upload'
+  name?: string
+  size?: number
+}
 
 export type ZmodemHooks = {
   // 写进终端
@@ -46,6 +92,8 @@ export type ZmodemHooks = {
   save: (name: string, bytes: Uint8Array) => Promise<string>
   // 远端在等文件，问用户要发哪个（返回空表示不发）
   askFile: () => Promise<{ name: string; bytes: Uint8Array } | null>
+  // 传输前先问一句，和 Tabby 一样：同意才真的传
+  askAccept: (ask: ZmodemAsk) => Promise<boolean>
   notify: (msg: string, tone?: 'ok' | 'bad') => void
 }
 
@@ -162,25 +210,44 @@ export class ZmodemLink {
   // ---------- 收（远端 sz）----------
   private receive(session: Session) {
     this.busy = true
-    let done = 0
+    this.sending = null
+    let received = 0
+    let declined = false
+
     session.on('offer', (xfer: Transfer) => {
-      const detail = xfer.get_details()
-      xfer.accept().then(async () => {
-        try {
-          const bytes = concatPayloads(xfer.get_payloads())
-          const at = await this.hooks.save(detail.name || 'received.bin', bytes)
-          done++
-          this.hooks.notify(`已收到 ${detail.name}（${fmtSize(bytes.length)}）→ ${at}`, 'ok')
-        } catch (e: any) {
-          this.hooks.notify('保存失败：' + (e?.message ?? e), 'bad')
+      void (async () => {
+        const detail = xfer.get_details()
+        const name = detail.name || 'received.bin'
+        const ok = await this.hooks.askAccept({ dir: 'download', name, size: detail.size })
+        if (!ok) {
+          declined = true
+          // skip 会回一个 ZSKIP，远端接着问下一个文件；不关会话，
+          // 免得远端还有别的文件时直接断掉
+          try { xfer.skip() } catch { /* 会话可能已经结束 */ }
+          this.hooks.notify('已拒绝接收 ' + name)
+          return
         }
-      }).catch((e: any) => {
-        this.hooks.notify('接收中断：' + (e?.message ?? e), 'bad')
-      })
+        try {
+          // accept() 要等这个文件收完才返回，返回值是分片数组。
+          // 库没有 get_payloads 这个方法，之前调它才会报
+          // 「e.get_payloads is not a function」，一个字节都没存下来。
+          const payloads = await xfer.accept()
+          // accept() 回头就表示这个文件收完了。先记一笔，免得 session_end
+          // 比落盘先到，白报一句「没有收到文件」
+          received++
+          const bytes = concatPayloads(payloads || [])
+          const at = await this.hooks.save(name, bytes)
+          this.hooks.notify(`已收到 ${name}（${fmtSize(bytes.length)}）→ ${at}`, 'ok')
+        } catch (e: any) {
+          this.hooks.notify('接收中断：' + (e?.message ?? e), 'bad')
+        }
+      })()
     })
+
     session.on('session_end', () => {
       this.busy = false
-      if (!done) this.hooks.notify('传输结束，没有收到文件')
+      this.sending = null
+      if (!received && !declined) this.hooks.notify('传输结束，没有收到文件')
     })
     session.start()
   }
@@ -189,9 +256,12 @@ export class ZmodemLink {
   private async send(session: Session) {
     this.busy = true
     this.sending = session
-    // 这里不能调 session.start()：那是接收方向的入口（先发 ZRINIT 要文件），
-    // 发送方向在 confirm() 时已经由 library 挂上 sender 并开始 keepalive，
-    // 多调一次只会抛「start is not a function」，后面的选择框就永远不弹了。
+
+    const ok = await this.hooks.askAccept({ dir: 'upload' })
+    if (!ok) {
+      this.abortSend(session, '已拒绝发送')
+      return
+    }
     this.hooks.notify('远端在等文件，选一个发过去')
 
     let pick: { name: string; bytes: Uint8Array } | null = null
@@ -200,14 +270,7 @@ export class ZmodemLink {
     } catch { pick = null }
 
     if (!pick) {
-      // 用户取消：先甩一串 CAN 让远端 rz 干脆退出，再收会话。
-      // 只 close 不发 abort 的话，rz 会一直「waiting to receive」卡着 shell
-      this.busy = false
-      this.sending = null
-      try { this.hooks.toPeer(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
-      // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
-      void Promise.resolve(session.close()).catch(() => { /* 远端已经放弃 */ })
-      this.hooks.notify('已取消发送')
+      this.abortSend(session, '已取消发送')
       return
     }
 
@@ -221,7 +284,12 @@ export class ZmodemLink {
         bytes_remaining: pick.bytes.length,
       })
       if (!xfer) {
-        this.hooks.notify('远端没有接受这个文件', 'bad')
+        // rz 回 ZSKIP。lrzsz 默认不覆盖同名文件，这是最常见的原因，
+        // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了
+        this.hooks.notify(
+          `远端跳过了 ${pick.name}：那里已经有同名文件，远端用 rz -y 才会覆盖。`,
+          'bad',
+        )
         await session.close()
         return
       }
@@ -242,15 +310,26 @@ export class ZmodemLink {
     }
   }
 
-// abort 在会话断开时调用，把库里的状态清掉，避免下次连接还挂着旧会话
-abort() {
-  this.busy = false
-  this.sending = null
-  clearTimeout(this.holdTimer)
-  const rest = this.hold
-  this.hold = new Uint8Array(0)
-  if (rest.length) this.hooks.toTerminal(rest)
-}
+  // 放弃一场还没开始的发送。只 close 不发 CAN 的话，rz 会一直
+  //「waiting to receive」卡着 shell。
+  private abortSend(session: Session, msg: string) {
+    this.busy = false
+    this.sending = null
+    try { this.hooks.toPeer(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
+    // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
+    void Promise.resolve(session.close()).catch(() => { /* 远端已经放弃 */ })
+    this.hooks.notify(msg)
+  }
+
+  // abort 在会话断开时调用，把库里的状态清掉，避免下次连接还挂着旧会话
+  abort() {
+    this.busy = false
+    this.sending = null
+    clearTimeout(this.holdTimer)
+    const rest = this.hold
+    this.hold = new Uint8Array(0)
+    if (rest.length) this.hooks.toTerminal(rest)
+  }
 }
 
 // ZMODEM 十六进制头的固定开头：'*' '*' ZDLE 'B'
@@ -314,15 +393,21 @@ function headerEnd(buf: Uint8Array, at: number): number {
   return i
 }
 
-// payloads 是分片数组，每片 { name?, value }；按顺序拼回整块字节
+// 收下来的分片按顺序拼回整块。库返回的是 Uint8Array 数组；
+// 别的分支上可能是 { value } 形状，两种都认。
 function concatPayloads(payloads: any[]): Uint8Array {
+  const parts = payloads.map((p) => {
+    if (p instanceof Uint8Array) return p
+    if (p?.value instanceof Uint8Array) return p.value
+    return new Uint8Array(p || [])
+  })
   let total = 0
-  for (const p of payloads) total += p.value.length
+  for (const p of parts) total += p.length
   const out = new Uint8Array(total)
   let at = 0
-  for (const p of payloads) {
-    out.set(p.value, at)
-    at += p.value.length
+  for (const p of parts) {
+    out.set(p, at)
+    at += p.length
   }
   return out
 }

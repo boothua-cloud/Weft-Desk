@@ -11,5 +11,17 @@ cp "bin/weft" "$APP/Contents/MacOS/weft"
 cp build/darwin/icon.icns "$APP/Contents/Resources/icon.icns"
 cp build/darwin/icon.icns build/darwin/icons.icns  # wails3 package 读的是这个名字
 cp build/darwin/Info.plist "$APP/Contents/Info.plist"
+
+# 声明中文资源：系统面板（打开/保存文件）的语言按 app 支持的语言来选，
+# 没有 zh-Hans.lproj 时会退回英文。目录里可以只有 InfoPlist.strings。
+mkdir -p "$APP/Contents/Resources/zh-Hans.lproj" "$APP/Contents/Resources/en.lproj"
+cat > "$APP/Contents/Resources/zh-Hans.lproj/InfoPlist.strings" <<'STRINGS'
+CFBundleName = "云栈";
+CFBundleDisplayName = "云栈";
+STRINGS
+cat > "$APP/Contents/Resources/en.lproj/InfoPlist.strings" <<'STRINGS'
+CFBundleName = "WeftDesk";
+CFBundleDisplayName = "WeftDesk";
+STRINGS
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 echo "已生成 $APP"

@@ -46,6 +46,34 @@ const asking = ref<{
   action: () => Promise<void> | void
 } | null>(null)
 
+// 需要等结果的确认框（ZMODEM 传输前问一句）。确认框本身只认 action，
+// 拿不到「用户点了哪个」，所以用 promise 兜一层：确定时 resolve(true)，
+// 关掉时 resolve(false)。
+let askResolve: ((ok: boolean) => void) | null = null
+
+function askConfirm(o: { title: string; desc?: string; ok?: string; tone?: 'danger' | 'primary' }): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    // 两个标签同时撞上 sz/rz 时只留一个框，前一个按「拒绝」处理，
+    // 不然它的 promise 永远等不到结果，那一头会一直挂着
+    if (askResolve) finishAsk(false)
+    askResolve = resolve
+    asking.value = {
+      title: o.title,
+      desc: o.desc ?? '',
+      ok: o.ok ?? '确定',
+      tone: o.tone ?? 'primary',
+      action: () => { finishAsk(true) },
+    }
+  })
+}
+
+function finishAsk(ok: boolean) {
+  asking.value = null
+  const r = askResolve
+  askResolve = null
+  if (r) r(ok)
+}
+
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeId.value) || null)
 const onlineIds = computed(() => new Set(tabs.value.filter((t) => t.state === 'open').map((t) => t.hostId)))
 
@@ -199,7 +227,10 @@ function applyFontSize(v: number) {
 // ⌘/Ctrl + = / - / 0 调字号。Capture 阶段拦，不然 xterm 先把按键当成输入吃掉。
 // esc 顺手把右键菜单收掉。
 function onFontKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && menu.value) { closeMenu(); return }
+  if (e.key === 'Escape') {
+    if (menu.value) { closeMenu(); return }
+    if (tabMenu.value) { closeTabMenu(); return }
+  }
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return
   if (!canvas.value || canvas.value.offsetWidth < 60) return
   const k = e.key
@@ -221,7 +252,7 @@ function openMenu(e: MouseEvent) {
   e.preventDefault()
   menuSel.value = it.term.getSelection()
   const w = 172
-  const h = 196
+  const h = 228
   menu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
@@ -262,6 +293,52 @@ function menuSelectAll() {
 function menuClear() {
   closeMenu()
   inst.get(activeId.value)?.term.clear()
+}
+
+// ---------- 标签右键菜单 ----------
+//
+// 标签也是可以右键的：关这一个、关其他、关左右、重连、克隆。
+// 不拦 contextmenu 的话，WKWebView 会弹自己的英文菜单（Look Up / Services…）。
+const tabMenu = ref<{ x: number; y: number; id: string } | null>(null)
+
+function openTabMenu(e: MouseEvent, id: string) {
+  e.preventDefault()
+  const w = 168
+  const h = 212
+  tabMenu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
+    id,
+  }
+}
+
+function closeTabMenu() { tabMenu.value = null }
+
+const tabMenuIndex = computed(() =>
+  tabMenu.value ? tabs.value.findIndex((t) => t.id === tabMenu.value!.id) : -1)
+const canCloseLeft = computed(() => tabMenuIndex.value > 0)
+const canCloseRight = computed(() =>
+  tabMenuIndex.value >= 0 && tabMenuIndex.value < tabs.value.length - 1)
+
+// 点完菜单先收起来再做事，不然动作里改了标签数组，菜单位置就悬空了
+function runTab(fn: (id: string) => void) {
+  const m = tabMenu.value
+  closeTabMenu()
+  if (m) fn(m.id)
+}
+
+function closeOthers(id: string) {
+  for (const t of [...tabs.value]) if (t.id !== id) closeTab(t.id)
+  activeId.value = id
+}
+
+function closeSide(id: string, side: 'left' | 'right') {
+  const i = tabs.value.findIndex((t) => t.id === id)
+  if (i < 0) return
+  const doomed = tabs.value.filter((_, k) => (side === 'left' ? k < i : k > i))
+  for (const t of doomed) closeTab(t.id)
+  // 被关的里面可能有当前标签，关完把焦点还给右键的那一个
+  activeId.value = id
 }
 
 // 深浅两套配色。终端背景不用页面底色：那身灰蓝配一屏彩色文字会发花，
@@ -335,6 +412,22 @@ function makeTerm(tab: Tab) {
       const b64 = await api.sshReadLocalFile(paths[0])
       return { name: paths[0].split(/[\\/]/).pop() || 'file', bytes: b64ToBytes(b64) }
     },
+    // 和 Tabby 一样，sz/rz 起来先问一句，同意才真的传
+    askAccept: async (ask) => {
+      if (ask.dir === 'download') {
+        const size = ask.size ? `（${fmtSize(ask.size)}）` : ''
+        return askConfirm({
+          title: `接收 ${ask.name || '文件'}？`,
+          desc: `远端要发一个文件${size}过来，收下之后放在下载目录。`,
+          ok: '接收',
+        })
+      }
+      return askConfirm({
+        title: '远端在等文件',
+        desc: '对面敲了 rz，要往那台机器上传东西。同意后选一个本机文件发过去。',
+        ok: '选文件',
+      })
+    },
     notify: (m) => emit('notify', m),
   })
 
@@ -390,11 +483,13 @@ function size() {
   return { cols: 100, rows: 30 }
 }
 
-async function connect(h: SshHost, password = '') {
+async function connect(h: SshHost, password = '', force = false) {
   // 同一台机器已经有活着的标签就切过去，不开第二条——用户点「nas」是想看 nas，
-  // 不是想再开一个一样的窗口
-  const live = tabs.value.find((t) => t.hostId === h.id && (t.state === 'open' || t.state === 'connecting'))
-  if (live) { activeId.value = live.id; return }
+  // 不是想再开一个一样的窗口。克隆 / 重连要的就是第二条，force 跳过这一步
+  if (!force) {
+    const live = tabs.value.find((t) => t.hostId === h.id && (t.state === 'open' || t.state === 'connecting'))
+    if (live) { activeId.value = live.id; return }
+  }
 
   const tab: Tab = {
     id: 't' + ++seq, sessionId: '', hostId: h.id, name: h.name,
@@ -500,6 +595,23 @@ function cancelAuth(hostId: string) {
   }
 }
 
+// 重连一个已经打开的标签：旧会话先断，再按同一份配置连一次
+function reconnectTab(id: string) {
+  const t = tabs.value.find((x) => x.id === id)
+  const h = t ? hosts.value.find((x) => x.id === t.hostId) : undefined
+  if (!t || !h) return
+  closeTab(id)
+  void connect(h, '', true)
+}
+
+// 克隆：同一台机器再开一条，原标签不动
+function cloneTab(id: string) {
+  const t = tabs.value.find((x) => x.id === id)
+  const h = t ? hosts.value.find((x) => x.id === t.hostId) : undefined
+  if (!h) return
+  void connect(h, '', true)
+}
+
 function retryHost(hostId: string) {
   const h = hosts.value.find((x) => x.id === hostId)
   if (!h) return
@@ -529,6 +641,9 @@ function trustHost(hostId: string) {
 // ---------- 标签 ----------
 
 function closeTab(id: string, keepTab = false) {
+  // 关标签时如果还挂着「同意/拒绝」的框，按拒绝收尾，
+  // 不然那边 promise 一直等，下次 sz/rz 会被 busy 挡住
+  if (askResolve) finishAsk(false)
   const tab = tabs.value.find((t) => t.id === id)
   if (tab?.sessionId) void api.sshClose(tab.sessionId).catch(() => {})
   const it = inst.get(id)
@@ -709,11 +824,12 @@ function fmtSize(n: number): string {
 <template>
   <div class="term-page">
     <section class="term-stage">
-      <div class="term-tabs">
-        <div class="tab-strip">
+      <div class="term-tabs" @contextmenu.prevent>
+        <div class="tab-strip" @contextmenu.self.prevent>
           <div v-for="t in tabs" :key="t.id" class="term-tab"
                :class="{ active: t.id === activeId, dead: t.state === 'closed' || t.state === 'error' }"
-               @click="activeId = t.id">
+               @click="activeId = t.id"
+               @contextmenu="openTabMenu($event, t.id)">
             <span class="tt-dot" :class="t.state"></span>
             <span class="tt-name">{{ t.name }}</span>
             <button v-if="t.state === 'closed' || t.state === 'error'" class="tt-act" title="重连"
@@ -776,12 +892,31 @@ function fmtSize(n: number): string {
         <button class="ctx-i" @click="menuSelectAll"><span>全选</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="menuClear"><span>清屏</span></button>
+        <button class="ctx-i" @click="closeMenu(); reconnectTab(activeId)"><span>重连</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="applyFontSize(fontSize + 0.5); closeMenu()">
           <span>放大字号</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
         </button>
         <button class="ctx-i" @click="applyFontSize(fontSize - 0.5); closeMenu()">
           <span>缩小字号</span><kbd>{{ isMac ? '⌘−' : 'Ctrl −' }}</kbd>
+        </button>
+      </div>
+    </template>
+
+    <!-- 标签右键菜单 -->
+    <template v-if="tabMenu">
+      <div class="ctx-mask" @click="closeTabMenu" @contextmenu.prevent="closeTabMenu"></div>
+      <div class="ctx" :style="{ top: tabMenu.y + 'px', left: tabMenu.x + 'px' }">
+        <button class="ctx-i" @click="runTab(reconnectTab)"><span>重连</span></button>
+        <button class="ctx-i" @click="runTab(cloneTab)"><span>克隆标签</span></button>
+        <div class="ctx-sep"></div>
+        <button class="ctx-i" @click="runTab(closeTab)"><span>关闭</span></button>
+        <button class="ctx-i" @click="runTab(closeOthers)"><span>关闭其他</span></button>
+        <button class="ctx-i" :class="{ off: !canCloseLeft }" @click="canCloseLeft && runTab((id) => closeSide(id, 'left'))">
+          <span>关闭左侧</span>
+        </button>
+        <button class="ctx-i" :class="{ off: !canCloseRight }" @click="canCloseRight && runTab((id) => closeSide(id, 'right'))">
+          <span>关闭右侧</span>
         </button>
       </div>
     </template>
@@ -861,7 +996,7 @@ function fmtSize(n: number): string {
 
     <ConfirmDialog v-if="asking" :title="asking.title" :desc="asking.desc"
                    :ok="asking.ok" :tone="asking.tone" :action="asking.action"
-                   @close="asking = null" />
+                   @close="finishAsk(false)" />
   </div>
 </template>
 

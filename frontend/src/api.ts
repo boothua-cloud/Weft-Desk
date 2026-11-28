@@ -537,8 +537,9 @@ export const api = {
   clipboardRead: () => (WeftService as any).ClipboardRead() as Promise<string>,
   clipboardWrite: (text: string) => (WeftService as any).ClipboardWrite(text),
   sshPickDir: () => (WeftService as any).SshPickDir() as Promise<string>,
-  sshUpload: (sessionID: string, remoteDir: string, paths: string[]) =>
-    parse<string[]>((WeftService as any).SshUpload(sessionID, remoteDir, JSON.stringify(paths))),
+  // 后端没失败时返回 "[]"；老版本会返回 "null"，这里一并兜住
+  sshUpload: async (sessionID: string, remoteDir: string, paths: string[]) =>
+    (await parse<string[] | null>((WeftService as any).SshUpload(sessionID, remoteDir, JSON.stringify(paths)))) ?? [],
   sshDownload: (sessionID: string, remotePath: string, localDir: string) =>
     (WeftService as any).SshDownload(sessionID, remotePath, localDir) as Promise<string>,
   sshRevealFile: (p: string) => (WeftService as any).SshRevealFile(p),
