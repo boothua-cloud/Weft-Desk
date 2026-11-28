@@ -1,0 +1,556 @@
+package desktop
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/secret"
+	"github.com/boothua/weft/internal/sshterm"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// 内置终端：服务器清单、会话、SFTP。
+//
+// 凭据一律走系统钥匙串，配置（地址、用户名、私钥路径）走 SQLite。
+// 会话只在内存里，关掉标签就没了，不落库——终端回滚内容不值得留在磁盘上。
+
+func sshPwKey(id string) string { return "ssh-password-" + id }
+func sshPpKey(id string) string { return "ssh-passphrase-" + id }
+
+// sshManager 惰性建管理器。只有第一次打开终端页时才建，
+// 不进终端的人不会有任何额外开销。
+func (s *WeftService) sshManager() *sshterm.Manager {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sshMgr == nil {
+		s.sshMgr = sshterm.NewManager(s.emitSshData, s.emitSshExit)
+	}
+	return s.sshMgr
+}
+
+// emitSshData 把远端输出推给界面。
+//
+// 走 base64 而不是直接塞字符串：终端流里任意字节都有，
+// 直接当 UTF-8 传会在多字节字符被切开的边界上丢字。
+func (s *WeftService) emitSshData(id string, b []byte) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return
+	}
+	app.Event.Emit("weft:ssh-data", map[string]string{
+		"id":   id,
+		"data": base64.StdEncoding.EncodeToString(b),
+	})
+}
+
+func (s *WeftService) emitSshExit(id, reason string) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return
+	}
+	app.Event.Emit("weft:ssh-exit", map[string]string{"id": id, "reason": reason})
+}
+
+// ---------- 服务器清单 ----------
+
+func (s *WeftService) SshHosts() (string, error) {
+	list, err := s.store.ListSshHosts()
+	if err != nil {
+		return "", err
+	}
+	for i := range list {
+		list[i].HasPassword = secret.Get(sshPwKey(list[i].ID)) != ""
+	}
+	return toJSON(list)
+}
+
+// SshSaveHost 存一台服务器。入参是 JSON，跟别的表单方法一致。
+func (s *WeftService) SshSaveHost(raw string) (string, error) {
+	var h model.SshHost
+	if err := json.Unmarshal([]byte(raw), &h); err != nil {
+		return "", err
+	}
+	h.Host = strings.TrimSpace(h.Host)
+	h.User = strings.TrimSpace(h.User)
+	h.Name = strings.TrimSpace(h.Name)
+	if h.Host == "" {
+		return "", fmt.Errorf("地址不能为空")
+	}
+	if h.User == "" {
+		return "", fmt.Errorf("用户名不能为空")
+	}
+	if h.Port <= 0 || h.Port > 65535 {
+		h.Port = 22
+	}
+	if h.Auth != "key" {
+		h.Auth = "password"
+	}
+	if h.Auth == "key" && strings.TrimSpace(h.KeyPath) == "" && strings.TrimSpace(h.KeyData) == "" {
+		return "", fmt.Errorf("选了私钥登录，但没指定私钥")
+	}
+	if h.Name == "" {
+		h.Name = h.User + "@" + h.Host
+	}
+
+	created := h.ID == ""
+	if created {
+		h.ID = "ssh-" + randHex(8)
+	}
+	// 新机器排在最后；编辑时保留原来的位置。
+	if created {
+		if list, err := s.store.ListSshHosts(); err == nil {
+			h.Sort = len(list) + 1
+		}
+	}
+	if err := s.store.SaveSshHost(h); err != nil {
+		return "", err
+	}
+	// 读回来：指纹、sort 这些由库决定，前端要拿到最终值。
+	saved, err := s.store.SshHost(h.ID)
+	if err != nil {
+		return toJSON(h)
+	}
+	saved.HasPassword = secret.Get(sshPwKey(saved.ID)) != ""
+	s.audit("终端主机", map[bool]string{true: "新增", false: "修改"}[created]+" "+saved.Name, nil)
+	return toJSON(saved)
+}
+
+func (s *WeftService) SshDeleteHost(id string) error {
+	h, _ := s.store.SshHost(id)
+	secret.Delete(sshPwKey(id))
+	secret.Delete(sshPpKey(id))
+	if err := s.store.DeleteSshHost(id); err != nil {
+		return err
+	}
+	s.audit("终端主机", "删除 "+h.Name, nil)
+	return nil
+}
+
+// SshSetPassword 存密码。空字符串表示清掉。
+//
+// 密码单独一个方法，不混在保存表单里：编辑地址时不该顺手把密码也重写一遍，
+// 更不该因为表单没带密码字段就把已有的密码清空。
+func (s *WeftService) SshSetPassword(id, password string) error {
+	if strings.TrimSpace(password) == "" {
+		secret.Delete(sshPwKey(id))
+		return nil
+	}
+	return secret.Set(sshPwKey(id), password)
+}
+
+// SshSetPassphrase 存私钥口令。
+func (s *WeftService) SshSetPassphrase(id, passphrase string) error {
+	if strings.TrimSpace(passphrase) == "" {
+		secret.Delete(sshPpKey(id))
+		return nil
+	}
+	return secret.Set(sshPpKey(id), passphrase)
+}
+
+// SshTrustHost 忘掉记下的指纹，下次连接重新信任。
+//
+// 只在用户确认「这台机器我确实重装过」之后才该点。做成显式动作，
+// 而不是「指纹变了就自动接受」——那等于没有指纹校验。
+func (s *WeftService) SshTrustHost(id string) error {
+	if err := s.store.ClearSshHostKey(id); err != nil {
+		return err
+	}
+	s.audit("终端主机", "重新信任主机密钥", nil)
+	return nil
+}
+
+// ---------- 连接 ----------
+
+// SshOpen 建连。密码优先用传入的，没有就用钥匙串里存的。
+//
+// 返回 SshOpenResult 而不是抛错：界面要按 Code 分头处理，
+// 抛错只能拿到一段文本，还得在前端匹配中文字串。
+func (s *WeftService) SshOpen(hostID, password string, cols, rows int) (string, error) {
+	h, err := s.store.SshHost(hostID)
+	if err != nil {
+		return toJSON(model.SshOpenResult{Code: "other", Message: "找不到这台机器的配置"})
+	}
+	pw := password
+	if pw == "" {
+		pw = secret.Get(sshPwKey(hostID))
+	}
+	pp := secret.Get(sshPpKey(hostID))
+
+	res := s.sshManager().Open(sshterm.Target{
+		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
+		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
+		Fingerprint: h.Fingerprint,
+	}, sshterm.Auth{Password: pw, Passphrase: pp}, cols, rows)
+
+	if res.OK {
+		// 第一次连上：记下指纹。这是 TOFU，之后必须一致。
+		if h.Fingerprint == "" {
+			_ = s.store.SetSshHostKey(h.ID, res.Fingerprint, res.KeyType)
+		}
+		_ = s.store.TouchSshHost(h.ID)
+		// 这次是手输的密码，且登成功了，存起来下次不用再输。
+		if password != "" && h.Auth == "password" {
+			_ = secret.Set(sshPwKey(h.ID), password)
+		}
+		s.audit("终端", "登录 "+h.Name, nil)
+	} else if res.Code == "bad-password" {
+		s.audit("终端", "登录 "+h.Name, fmt.Errorf("%s", res.Message))
+	}
+	return toJSON(res)
+}
+
+// SshTest 连一下马上断开，用来在保存配置时验证能不能通。
+func (s *WeftService) SshTest(hostID, password string) (string, error) {
+	h, err := s.store.SshHost(hostID)
+	if err != nil {
+		return toJSON(model.SshOpenResult{Code: "other", Message: "找不到这台机器的配置"})
+	}
+	pw := password
+	if pw == "" {
+		pw = secret.Get(sshPwKey(hostID))
+	}
+	m := s.sshManager()
+	res := m.Open(sshterm.Target{
+		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
+		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
+		Fingerprint: h.Fingerprint,
+	}, sshterm.Auth{Password: pw, Passphrase: secret.Get(sshPpKey(hostID))}, 80, 24)
+	if res.OK {
+		if sess := m.Get(res.SessionID); sess != nil {
+			sess.Close("测试完成")
+		}
+		if h.Fingerprint == "" {
+			_ = s.store.SetSshHostKey(h.ID, res.Fingerprint, res.KeyType)
+		}
+		res.SessionID = ""
+	}
+	return toJSON(res)
+}
+
+// SshWrite 收键盘输入。data 是 base64，终端里可能出现任意字节。
+func (s *WeftService) SshWrite(sessionID, data string) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return nil
+	}
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return err
+	}
+	return sess.Write(b)
+}
+
+func (s *WeftService) SshResize(sessionID string, cols, rows int) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return nil
+	}
+	return sess.Resize(cols, rows)
+}
+
+// SshClose 关会话。界面关标签、退出应用都会调。
+func (s *WeftService) SshClose(sessionID string) error {
+	if sess := s.sshManager().Get(sessionID); sess != nil {
+		sess.Close("已关闭")
+	}
+	return nil
+}
+
+// ---------- 文件 ----------
+
+type sshDirResult struct {
+	Path  string          `json:"path"`
+	Files []model.SshFile `json:"files"`
+}
+
+func (s *WeftService) SshListDir(sessionID, dir string) (string, error) {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return "", fmt.Errorf("会话已经断了")
+	}
+	p, files, err := sess.ListDir(dir)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(sshDirResult{Path: p, Files: files})
+}
+
+func (s *WeftService) SshMkdir(sessionID, dir string) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return fmt.Errorf("会话已经断了")
+	}
+	return sess.Mkdir(dir)
+}
+
+func (s *WeftService) SshRemove(sessionID, target string, isDir bool) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return fmt.Errorf("会话已经断了")
+	}
+	return sess.Remove(target, isDir)
+}
+
+func (s *WeftService) SshRename(sessionID, from, to string) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return fmt.Errorf("会话已经断了")
+	}
+	return sess.Rename(from, to)
+}
+
+// SshPickFiles 弹系统文件选择框，返回本机路径。
+// WebView 的安全模型下拿不到拖进来的文件路径，所以上传只能走这条路。
+func (s *WeftService) SshPickFiles() (string, error) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "[]", nil
+	}
+	paths, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "选择要上传的文件",
+		CanChooseFiles:          true,
+		CanChooseDirectories:    false,
+		AllowsMultipleSelection: true,
+	}).PromptForMultipleSelection()
+	if err != nil {
+		return "", err
+	}
+	return toJSON(paths)
+}
+
+// SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
+// 拿进前端：浏览器里没有文件系统，只能从这里过一道。
+func (s *WeftService) SshReadLocalFile(p string) (string, error) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return "", fmt.Errorf("读不了 %s：%v", filepath.Base(p), err)
+	}
+	// 单次传几十 MB 走 IPC 会把界面卡住。ZMODEM 本来就是小文件的场景，
+	// 真有大的该走 SFTP 面板。
+	if len(b) > 64<<20 {
+		return "", fmt.Errorf("文件超过 64MB，用右边的文件面板传更快")
+	}
+	return base64.StdEncoding.EncodeToString(b), nil
+}
+
+// SshSaveIncoming 把 ZMODEM 收到的内容落盘，落在下载目录，重名自动加序号。
+// name 只取最后一段：远端可以随便起名，不能让它写到别的目录去。
+func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
+		name = "received.bin"
+	}
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", fmt.Errorf("收到的内容解不开")
+	}
+	dir := downloadDir()
+	if dir == "" {
+		return "", fmt.Errorf("找不到可写的目录")
+	}
+	target := uniquePath(filepath.Join(dir, name))
+	if err := os.WriteFile(target, b, 0o644); err != nil {
+		return "", fmt.Errorf("写不进 %s：%v", dir, err)
+	}
+	s.audit("终端", "接收文件 "+name, nil)
+	return target, nil
+}
+
+// OpenExternalURL 用系统浏览器打开链接。终端里点链接走这里。
+//
+// 只放行 http/https：终端内容来自远端，放行 file:// 或自定义 scheme
+// 等于让服务器上一句 echo 就能唤起本机的任意处理程序。
+func (s *WeftService) OpenExternalURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return fmt.Errorf("链接格式不对")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("只支持 http / https 链接")
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", u.String())
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u.String())
+	default:
+		cmd = exec.Command("xdg-open", u.String())
+	}
+	return cmd.Start()
+}
+
+// SshPickKeyFile 选私钥文件。单独一个方法只为了对话框标题说人话。
+func (s *WeftService) SshPickKeyFile() (string, error) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", nil
+	}
+	p, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:          "选择私钥文件",
+		CanChooseFiles: true,
+		// 私钥通常没有后缀，点了「只显示匹配文件」就什么都看不见
+		AllowsOtherFileTypes: true,
+		ShowHiddenFiles:      true,
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// SshPickDir 选一个本地目录，下载时用。
+func (s *WeftService) SshPickDir() (string, error) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", nil
+	}
+	p, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                "下载到哪个目录",
+		CanChooseFiles:       false,
+		CanChooseDirectories: true,
+		CanCreateDirectories: true,
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// SshUpload 依次上传多个文件，进度走事件。
+//
+// 一个失败不影响后面的：批量传十个，中间一个有权限问题，
+// 其余九个应该照常传完，最后把失败的列出来。
+func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (string, error) {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return "", fmt.Errorf("会话已经断了")
+	}
+	var paths []string
+	if err := json.Unmarshal([]byte(rawPaths), &paths); err != nil {
+		return "", err
+	}
+	var fails []string
+	for _, p := range paths {
+		st, err := os.Stat(p)
+		if err != nil {
+			fails = append(fails, filepath.Base(p)+"："+err.Error())
+			continue
+		}
+		name := filepath.Base(p)
+		s.progress(sessionID, name, "up", 0, st.Size(), "")
+		_, err = sess.Upload(p, remoteDir, func(done, total int64) {
+			s.progress(sessionID, name, "up", done, total, "")
+		})
+		if err != nil {
+			s.progress(sessionID, name, "up", 0, st.Size(), err.Error())
+			fails = append(fails, name+"："+err.Error())
+			continue
+		}
+		s.progress(sessionID, name, "up", st.Size(), st.Size(), "")
+	}
+	if len(fails) > 0 {
+		s.audit("终端", "上传到 "+remoteDir, fmt.Errorf("%d 个文件失败", len(fails)))
+	}
+	return toJSON(fails)
+}
+
+// SshDownload 把远端文件下到本机目录。返回实际落盘的路径。
+func (s *WeftService) SshDownload(sessionID, remotePath, localDir string) (string, error) {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return "", fmt.Errorf("会话已经断了")
+	}
+	if strings.TrimSpace(localDir) == "" {
+		localDir = downloadDir()
+	}
+	if localDir == "" {
+		return "", fmt.Errorf("找不到可写的目录")
+	}
+	name := path.Base(remotePath)
+	target := uniquePath(filepath.Join(localDir, name))
+	s.progress(sessionID, name, "down", 0, 0, "")
+	n, err := sess.Download(remotePath, target, func(done, total int64) {
+		s.progress(sessionID, name, "down", done, total, "")
+	})
+	if err != nil {
+		s.progress(sessionID, name, "down", 0, 0, err.Error())
+		return "", err
+	}
+	s.progress(sessionID, name, "down", n, n, "")
+	s.audit("终端", "下载 "+name, nil)
+	return target, nil
+}
+
+// SshRevealFile 在文件管理器里选中刚下载的文件。
+func (s *WeftService) SshRevealFile(p string) { revealFile(p) }
+
+func (s *WeftService) progress(sessionID, name, dir string, done, total int64, errMsg string) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return
+	}
+	app.Event.Emit("weft:ssh-progress", model.SshTransfer{
+		SessionID: sessionID, Name: name, Dir: dir,
+		Done: done, Total: total, Error: errMsg,
+		At: time.Now().Format("15:04:05"),
+	})
+}
+
+// uniquePath 同名文件加序号，不覆盖已有的。
+// 下载两次同名文件时覆盖掉第一个是数据丢失，改名只是多一个文件。
+func uniquePath(p string) string {
+	if _, err := os.Stat(p); os.IsNotExist(err) {
+		return p
+	}
+	ext := filepath.Ext(p)
+	base := strings.TrimSuffix(p, ext)
+	for i := 2; i < 1000; i++ {
+		cand := fmt.Sprintf("%s (%d)%s", base, i, ext)
+		if _, err := os.Stat(cand); os.IsNotExist(err) {
+			return cand
+		}
+	}
+	return p
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}
+
+// sshDebug 只在排查连接问题时打印，正常路径不输出。
+func sshDebug(format string, args ...any) {
+	if os.Getenv("WEFT_SSH_DEBUG") == "" {
+		return
+	}
+	log.Printf("[ssh] "+format, args...)
+}

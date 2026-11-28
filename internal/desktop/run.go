@@ -182,9 +182,12 @@ func Run(opt Options) error {
 	}
 	// 截图/自动化用：WEFT_START_PAGE=forwards 启动后自动切到该页
 	if p := strings.TrimSpace(os.Getenv("WEFT_START_PAGE")); p != "" {
+		// 发三次：启动画面还没收起时前端可能还没挂上监听，只发一次会丢
 		go func() {
-			time.Sleep(2500 * time.Millisecond)
-			app.Event.Emit("weft:navigate", p)
+			for _, d := range []time.Duration{3 * time.Second, 6 * time.Second, 10 * time.Second} {
+				time.Sleep(d)
+				app.Event.Emit("weft:navigate", p)
+			}
 		}()
 	}
 	// 截图/自动化用：WEFT_DEBUG_CLICK="#btn-add-profile" 启动后点一下这个元素。

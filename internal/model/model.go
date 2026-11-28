@@ -459,3 +459,75 @@ func IsClosedErr(err error) bool {
 	return err != nil && (strings.Contains(err.Error(), "use of closed network connection") ||
 		strings.Contains(err.Error(), "closed"))
 }
+
+// ---------- 内置终端 ----------
+
+// SshHost 是一台在内置终端里连的服务器。
+//
+// 密码和私钥口令不进这里，走系统钥匙串（store 只记「有没有」）。
+// 私钥要么是文件路径，要么是粘贴进来的一段文本，两者都只在本地。
+type SshHost struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Host 可以是 100.x、内网域名、公网域名；走系统路由，
+	// tailnet 的地址自动从 TUN 出去，不用另配代理。
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	User string `json:"user"`
+	// Auth 是 password 或 key。
+	Auth    string `json:"auth"`
+	KeyPath string `json:"keyPath"`
+	KeyData string `json:"keyData"`
+	Group   string `json:"group"`
+	Color   string `json:"color"`
+	Note    string `json:"note"`
+	// Fingerprint 是首次连上时记下的主机密钥指纹（SHA256:xxx）。
+	// 之后的连接必须与它一致，不一致直接拒绝：中间人改不了已信任的机器。
+	Fingerprint string `json:"fingerprint"`
+	KeyType     string `json:"keyType"`
+	LastUsed    string `json:"lastUsed"`
+	Sort        int    `json:"sort"`
+	// HasPassword 只表示钥匙串里存没存密码，不把密码本身传给界面。
+	HasPassword bool `json:"hasPassword"`
+}
+
+// SshFile 是 SFTP 列目录的一行。
+type SshFile struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Dir     bool   `json:"dir"`
+	Size    int64  `json:"size"`
+	Mode    string `json:"mode"`
+	ModTime string `json:"modTime"`
+	Link    bool   `json:"link"`
+}
+
+// SshOpenResult 是一次连接尝试的结果。
+//
+// 不抛错误：失败原因要分成「没填密码」「密码错」「指纹变了」几种，
+// 每种界面上的处理完全不同（弹输入框 / 提示重填 / 拦住不让连），
+// 包成一个字符串再在前端匹配文本是最容易出错的做法。
+type SshOpenResult struct {
+	OK        bool   `json:"ok"`
+	SessionID string `json:"sessionId"`
+	// Code 为空表示成功；否则是 need-password | bad-password |
+	// hostkey-changed | unreachable | auth | other。
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// Fingerprint 与 KeyType 在成功时回填，界面用来显示「已信任这台机器」。
+	Fingerprint string `json:"fingerprint"`
+	KeyType     string `json:"keyType"`
+	// Home 是远端 home 目录，SFTP 面板默认停在这里。
+	Home string `json:"home"`
+}
+
+// SshTransfer 是一次上传/下载的进度。前端按 Name+Dir 找对应那一行。
+type SshTransfer struct {
+	SessionID string `json:"sessionId"`
+	Name      string `json:"name"`
+	Dir       string `json:"dir"` // up | down
+	Done      int64  `json:"done"`
+	Total     int64  `json:"total"`
+	Error     string `json:"error"`
+	At        string `json:"at"`
+}

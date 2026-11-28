@@ -184,6 +184,8 @@ html[data-theme="dark"] .side { background: rgba(13, 19, 27, .72); }
 /* 刷新时整块内容淡一点，页头下面再走一条扫描线。
    只有右上角那个按钮在转的话，页面看着没动 */
 .content.refreshing { opacity: .8; }
+/* 终端页要铺满：它自己管滚动和留白，外层再加内边距会在右边和底部空出一条 */
+.content.content-flush { padding: 0; overflow: hidden; }
 .reload-line { height: 2px; overflow: hidden; flex: none; }
 .reload-line i {
   display: block; height: 100%; width: 34%; opacity: 0;

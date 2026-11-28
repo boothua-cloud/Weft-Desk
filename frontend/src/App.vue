@@ -11,6 +11,7 @@ import Routes from './views/Routes.vue'
 import Acl from './views/Acl.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
+import TerminalView from './views/Terminal.vue'
 import Diagnose from './views/Diagnose.vue'
 import Audit from './views/Audit.vue'
 import Settings from './views/Settings.vue'
@@ -179,6 +180,7 @@ const nav = computed(() => {
     label: '工作台',
     items: [
       { key: 'apps', label: '应用管理' },
+      { key: 'terminal', label: '内置终端' },
       { key: 'forwards', label: '端口转发' },
     ],
   })
@@ -199,7 +201,8 @@ const meta: Record<string, [string, string]> = {
   routes: ['服务端管理', '子网路由'],
   users: ['服务端管理', '人员管理'], keys: ['服务端管理', '密钥管理'],
   api: ['服务端管理', '密钥管理'], acl: ['服务端管理', 'ACL 策略'],
-  apps: ['工作台', '应用管理'], forwards: ['工作台', '端口转发'],
+  apps: ['工作台', '应用管理'], terminal: ['工作台', '内置终端'],
+  forwards: ['工作台', '端口转发'],
   diagnose: ['工作台', '连接诊断'], audit: ['工作台', '操作记录'],
   settings: ['设置', '连接设置'],
 }
@@ -341,7 +344,7 @@ onMounted(async () => {
       else if (target === 'profile-new') {
         page.value = 'settings'
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('weft:open-profile')), 900)
-      } else if (['overview', 'apps', 'forwards', 'acl', 'devices', 'routes', 'users', 'keys', 'api', 'settings'].includes(target)) {
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'acl', 'devices', 'routes', 'users', 'keys', 'api', 'settings'].includes(target)) {
         if (managePages.includes(target) && !hasAPIKey.value) {
           const why = state.value?.apiKeyIssue
           notify(why
@@ -547,7 +550,10 @@ onUnmounted(() => {
 
       <div class="reload-line" :class="{ on: spinning }"><i></i></div>
 
-      <div class="content" :class="{ 'content-fixed': fixedLayout, refreshing: spinning }">
+      <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
+        <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->
+        <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify" />
+        <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="page = $event" />
         <Manage v-else-if="['devices','users','keys','api'].includes(page)" :tab="manageTab" :state="state"
@@ -559,6 +565,7 @@ onUnmounted(() => {
         <Diagnose v-else-if="page === 'diagnose'" :state="state" @notify="notify" @navigate="page = $event" />
         <Audit v-else-if="page === 'audit'" @notify="notify" />
         <Settings v-else :state="state" @refresh="refresh" @notify="notify" />
+        </template>
       </div>
     </main>
 

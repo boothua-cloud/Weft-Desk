@@ -351,6 +351,16 @@ export function OpenDevTools(): $CancellablePromise<void> {
     return $Call.ByID(4094868223);
 }
 
+/**
+ * OpenExternalURL 用系统浏览器打开链接。终端里点链接走这里。
+ * 
+ * 只放行 http/https：终端内容来自远端，放行 file:// 或自定义 scheme
+ * 等于让服务器上一句 echo 就能唤起本机的任意处理程序。
+ */
+export function OpenExternalURL(raw: string): $CancellablePromise<void> {
+    return $Call.ByID(29240163, raw);
+}
+
 export function OpenInBrowser(id: string): $CancellablePromise<void> {
     return $Call.ByID(562376354, id);
 }
@@ -578,6 +588,161 @@ export function SetSync(enabled: boolean, port: number): $CancellablePromise<str
  */
 export function SetUIPrefs(raw: string): $CancellablePromise<string> {
     return $Call.ByID(73427033, raw);
+}
+
+/**
+ * SshClose 关会话。界面关标签、退出应用都会调。
+ */
+export function SshClose(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(616594955, sessionID);
+}
+
+export function SshDeleteHost(id: string): $CancellablePromise<void> {
+    return $Call.ByID(167937468, id);
+}
+
+/**
+ * SshDownload 把远端文件下到本机目录。返回实际落盘的路径。
+ */
+export function SshDownload(sessionID: string, remotePath: string, localDir: string): $CancellablePromise<string> {
+    return $Call.ByID(61605201, sessionID, remotePath, localDir);
+}
+
+export function SshHosts(): $CancellablePromise<string> {
+    return $Call.ByID(1211422076);
+}
+
+export function SshListDir(sessionID: string, dir: string): $CancellablePromise<string> {
+    return $Call.ByID(788459304, sessionID, dir);
+}
+
+export function SshMkdir(sessionID: string, dir: string): $CancellablePromise<void> {
+    return $Call.ByID(1239802288, sessionID, dir);
+}
+
+/**
+ * SshOpen 建连。密码优先用传入的，没有就用钥匙串里存的。
+ * 
+ * 返回 SshOpenResult 而不是抛错：界面要按 Code 分头处理，
+ * 抛错只能拿到一段文本，还得在前端匹配中文字串。
+ */
+export function SshOpen(hostID: string, password: string, cols: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(2126257953, hostID, password, cols, rows);
+}
+
+/**
+ * SshPickDir 选一个本地目录，下载时用。
+ */
+export function SshPickDir(): $CancellablePromise<string> {
+    return $Call.ByID(1157440327);
+}
+
+/**
+ * SshPickFiles 弹系统文件选择框，返回本机路径。
+ * WebView 的安全模型下拿不到拖进来的文件路径，所以上传只能走这条路。
+ */
+export function SshPickFiles(): $CancellablePromise<string> {
+    return $Call.ByID(3627740719);
+}
+
+/**
+ * SshPickKeyFile 选私钥文件。单独一个方法只为了对话框标题说人话。
+ */
+export function SshPickKeyFile(): $CancellablePromise<string> {
+    return $Call.ByID(2665621505);
+}
+
+/**
+ * SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
+ * 拿进前端：浏览器里没有文件系统，只能从这里过一道。
+ */
+export function SshReadLocalFile(p: string): $CancellablePromise<string> {
+    return $Call.ByID(3779934294, p);
+}
+
+export function SshRemove(sessionID: string, target: string, isDir: boolean): $CancellablePromise<void> {
+    return $Call.ByID(791688277, sessionID, target, isDir);
+}
+
+export function SshRename(sessionID: string, $from: string, to: string): $CancellablePromise<void> {
+    return $Call.ByID(1749718155, sessionID, $from, to);
+}
+
+export function SshResize(sessionID: string, cols: number, rows: number): $CancellablePromise<void> {
+    return $Call.ByID(3714915257, sessionID, cols, rows);
+}
+
+/**
+ * SshRevealFile 在文件管理器里选中刚下载的文件。
+ */
+export function SshRevealFile(p: string): $CancellablePromise<void> {
+    return $Call.ByID(2318304046, p);
+}
+
+/**
+ * SshSaveHost 存一台服务器。入参是 JSON，跟别的表单方法一致。
+ */
+export function SshSaveHost(raw: string): $CancellablePromise<string> {
+    return $Call.ByID(3929896946, raw);
+}
+
+/**
+ * SshSaveIncoming 把 ZMODEM 收到的内容落盘，落在下载目录，重名自动加序号。
+ * name 只取最后一段：远端可以随便起名，不能让它写到别的目录去。
+ */
+export function SshSaveIncoming(name: string, data: string): $CancellablePromise<string> {
+    return $Call.ByID(47166068, name, data);
+}
+
+/**
+ * SshSetPassphrase 存私钥口令。
+ */
+export function SshSetPassphrase(id: string, passphrase: string): $CancellablePromise<void> {
+    return $Call.ByID(4277131819, id, passphrase);
+}
+
+/**
+ * SshSetPassword 存密码。空字符串表示清掉。
+ * 
+ * 密码单独一个方法，不混在保存表单里：编辑地址时不该顺手把密码也重写一遍，
+ * 更不该因为表单没带密码字段就把已有的密码清空。
+ */
+export function SshSetPassword(id: string, password: string): $CancellablePromise<void> {
+    return $Call.ByID(664157226, id, password);
+}
+
+/**
+ * SshTest 连一下马上断开，用来在保存配置时验证能不能通。
+ */
+export function SshTest(hostID: string, password: string): $CancellablePromise<string> {
+    return $Call.ByID(1007833053, hostID, password);
+}
+
+/**
+ * SshTrustHost 忘掉记下的指纹，下次连接重新信任。
+ * 
+ * 只在用户确认「这台机器我确实重装过」之后才该点。做成显式动作，
+ * 而不是「指纹变了就自动接受」——那等于没有指纹校验。
+ */
+export function SshTrustHost(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1520412039, id);
+}
+
+/**
+ * SshUpload 依次上传多个文件，进度走事件。
+ * 
+ * 一个失败不影响后面的：批量传十个，中间一个有权限问题，
+ * 其余九个应该照常传完，最后把失败的列出来。
+ */
+export function SshUpload(sessionID: string, remoteDir: string, rawPaths: string): $CancellablePromise<string> {
+    return $Call.ByID(2368049012, sessionID, remoteDir, rawPaths);
+}
+
+/**
+ * SshWrite 收键盘输入。data 是 base64，终端里可能出现任意字节。
+ */
+export function SshWrite(sessionID: string, data: string): $CancellablePromise<void> {
+    return $Call.ByID(3557428628, sessionID, data);
 }
 
 /**

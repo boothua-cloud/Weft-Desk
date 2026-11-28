@@ -1,0 +1,428 @@
+package sshterm
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/boothua/weft/internal/model"
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+)
+
+// Manager 管所有活着的会话。一个窗口可以同时开好几个标签，
+// 每个标签一个 Session，互不影响。
+type Manager struct {
+	mu       sync.Mutex
+	sessions map[string]*Session
+	seq      atomic.Int64
+
+	// onData 收到远端输出。它在读循环上被调用，实现必须很快返回，
+	// 否则 SSH 的窗口流控会把远端也一起堵住（这其实是期望行为：
+	// 界面来不及时让远端等一等，而不是把字节丢掉）。
+	onData func(sessionID string, data []byte)
+	// onExit 在会话真的断掉时调用一次，带上原因。
+	onExit func(sessionID string, reason string)
+}
+
+func NewManager(onData func(string, []byte), onExit func(string, string)) *Manager {
+	return &Manager{
+		sessions: map[string]*Session{},
+		onData:   onData,
+		onExit:   onExit,
+	}
+}
+
+// Session 是一条活着的 SSH 连接。
+type Session struct {
+	ID     string
+	HostID string
+	Name   string
+	User   string
+	Addr   string
+	// Fingerprint 是这次连接实际用到的主机密钥指纹。
+	Fingerprint string
+	KeyType     string
+	Home        string
+
+	client    *ssh.Client
+	sess      *ssh.Session
+	stdin     io.WriteCloser
+	out       chan []byte
+	done      chan struct{}
+	closeOnce sync.Once
+
+	mu     sync.Mutex
+	closed bool
+
+	sftpMu sync.Mutex
+	sftp   *sftp.Client
+
+	// manager 回指，收尾时把自己从表里摘掉。
+	manager *Manager
+}
+
+// Open 建连并起一个 shell。
+//
+// 失败不返回 error，而是返回带 Code 的结果：界面要按原因分头处理
+// （补密码、改配置、还是直接拦住），用一个字符串错误去匹配文本太脆。
+func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
+	if strings.TrimSpace(t.Host) == "" {
+		return model.SshOpenResult{Code: "other", Message: "没填地址"}
+	}
+	if strings.TrimSpace(t.User) == "" {
+		return model.SshOpenResult{Code: "other", Message: "没填用户名"}
+	}
+	if cols < 20 {
+		cols = 80
+	}
+	if rows < 5 {
+		rows = 24
+	}
+
+	auths, res, ok := buildAuths(t, a)
+	if !ok {
+		return res
+	}
+
+	cb, seen := hostKeyCheck(t.Fingerprint)
+	cfg := &ssh.ClientConfig{
+		User:            t.User,
+		Auth:            auths,
+		HostKeyCallback: cb,
+		// 下面这个已经由 HostKeyCallback 管，留着是为了让默认值不生效
+		Timeout: dialTimeout,
+		// 老服务器可能只认这些老算法（内网常见），放宽是为了「能连上」，
+		// 认证与主机密钥校验本身没有放松。
+		HostKeyAlgorithms: supportedHostKeys(),
+	}
+
+	addr := t.Addr()
+	raw, err := dialTCP(addr)
+	if err != nil {
+		return model.SshOpenResult{Code: "unreachable", Message: DescribeDialErr(err, addr)}
+	}
+
+	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
+	if err != nil {
+		_ = raw.Close()
+		if errors.Is(err, ErrHostKeyChanged) || strings.Contains(err.Error(), ErrHostKeyChanged.Error()) {
+			return model.SshOpenResult{
+				Code:        "hostkey-changed",
+				Message:     "这台机器的主机密钥和上次记下的不一样，可能被换过或被中间人接管。确认是自己重装过系统，就在主机设置里点「重新信任」。",
+				Fingerprint: seen.fingerprint,
+				KeyType:     seen.keyType,
+			}
+		}
+		if isAuthErr(err) {
+			if t.Auth == "key" {
+				return model.SshOpenResult{Code: "bad-password", Message: "私钥被服务器拒绝，检查用户名、公钥有没有放到 authorized_keys"}
+			}
+			return model.SshOpenResult{Code: "bad-password", Message: "用户名或密码不对"}
+		}
+		return model.SshOpenResult{Code: "other", Message: "握手失败：" + err.Error()}
+	}
+
+	client := ssh.NewClient(conn, chans, reqs)
+	sess, err := client.NewSession()
+	if err != nil {
+		_ = client.Close()
+		return model.SshOpenResult{Code: "other", Message: "连上了但开不了会话：" + err.Error()}
+	}
+
+	// 终端类型用 xterm-256color：绝大多数服务器的 terminfo 里有它，
+	// 颜色和光标控制最完整，也能让 zsh/fish 那套提示符正常工作。
+	modes := ssh.TerminalModes{
+		ssh.ECHO:          1,
+		ssh.TTY_OP_ISPEED: 14400,
+		ssh.TTY_OP_OSPEED: 14400,
+	}
+	if err := sess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
+		_ = sess.Close()
+		_ = client.Close()
+		return model.SshOpenResult{Code: "other", Message: "服务器不给分配终端（可能禁止了 PTY）：" + err.Error()}
+	}
+
+	stdin, err := sess.StdinPipe()
+	if err != nil {
+		_ = sess.Close()
+		_ = client.Close()
+		return model.SshOpenResult{Code: "other", Message: err.Error()}
+	}
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		_ = sess.Close()
+		_ = client.Close()
+		return model.SshOpenResult{Code: "other", Message: err.Error()}
+	}
+	// PTY 下 stderr 已经并进 stdout，这里再挂一次会重复，所以不设 sess.Stderr。
+	if err := sess.Shell(); err != nil {
+		_ = sess.Close()
+		_ = client.Close()
+		return model.SshOpenResult{Code: "other", Message: "起不了 shell：" + err.Error()}
+	}
+
+	s := &Session{
+		ID:          fmt.Sprintf("s%d", m.seq.Add(1)),
+		HostID:      t.ID,
+		Name:        t.Name,
+		User:        t.User,
+		Addr:        addr,
+		Fingerprint: seen.fingerprint,
+		KeyType:     seen.keyType,
+		client:      client,
+		sess:        sess,
+		stdin:       stdin,
+		out:         make(chan []byte, 256),
+		done:        make(chan struct{}),
+		manager:     m,
+	}
+
+	m.mu.Lock()
+	m.sessions[s.ID] = s
+	m.mu.Unlock()
+
+	// 消费队列：真正的推送在这里发生，读循环只管往队列里塞。
+	go func() {
+		for b := range s.out {
+			if m.onData != nil {
+				m.onData(s.ID, b)
+			}
+		}
+	}()
+	go s.pump(stdout)
+	go s.keepAlive()
+
+	res = model.SshOpenResult{
+		OK:          true,
+		SessionID:   s.ID,
+		Fingerprint: s.Fingerprint,
+		KeyType:     s.KeyType,
+	}
+	// home 目录用 SFTP 问一次：SFTP 面板默认停在这里。失败不影响终端本身。
+	if c, err := s.SFTP(); err == nil {
+		if wd, err := c.Getwd(); err == nil {
+			s.Home = wd
+			res.Home = wd
+		}
+	}
+	return res
+}
+
+// buildAuths 按配置组出认证方法。
+//
+// password 模式下同时也挂 keyboard-interactive：很多机器（Ubuntu 的 PAM、
+// 跳板机）把密码登录只暴露成 keyboard-interactive，只给 ssh.Password
+// 会表现为「密码明明是对的，却提示密码错」。
+func buildAuths(t Target, a Auth) ([]ssh.AuthMethod, model.SshOpenResult, bool) {
+	if t.Auth == "key" {
+		signer, err := LoadSigner(t.KeyPath, t.KeyData, a.Passphrase)
+		if err != nil {
+			if errors.Is(err, ErrNeedPassphrase) {
+				return nil, model.SshOpenResult{Code: "need-passphrase", Message: "这把私钥有口令，填一下"}, false
+			}
+			return nil, model.SshOpenResult{Code: "other", Message: err.Error()}, false
+		}
+		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, model.SshOpenResult{}, true
+	}
+	if a.Password == "" {
+		return nil, model.SshOpenResult{Code: "need-password", Message: "这台机器还没存密码，填一次就能连"}, false
+	}
+	pw := a.Password
+	ki := ssh.KeyboardInteractive(func(name, instruction string, questions []string, echos []bool) ([]string, error) {
+		// 有些机器会额外问「验证码」之类，把密码填满所有空就够了；
+		// 剩下的交给服务器去拒，总比直接放弃好。
+		ans := make([]string, len(questions))
+		for i := range ans {
+			ans[i] = pw
+		}
+		return ans, nil
+	})
+	return []ssh.AuthMethod{ssh.Password(pw), ki}, model.SshOpenResult{}, true
+}
+
+// dialTCP 顺手把 TCP keepalive 打开。系统默认 2 小时才探一次，
+// 中间换了网络根本发现不了，SSH 会卡到一个命令超时才报错。
+func dialTCP(addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: dialTimeout}
+	conn, err := d.Dial("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(15 * time.Second)
+	}
+	return conn, nil
+}
+
+// supportedHostKeys 在库默认值之外补上几把老算法。
+//
+// 内网设备（老交换机、老 NAS、装了老 OpenSSH 的 CentOS 6）还在用
+// ssh-rsa + SHA-1。不放宽的话表现是「直接握手失败」，用户完全无从下手。
+// 只放宽主机密钥算法，认证算法与加密套件保持库默认。
+func supportedHostKeys() []string {
+	return []string{
+		ssh.KeyAlgoED25519,
+		ssh.KeyAlgoRSASHA256,
+		ssh.KeyAlgoRSASHA512,
+		ssh.KeyAlgoECDSA256,
+		ssh.KeyAlgoECDSA384,
+		ssh.KeyAlgoECDSA521,
+		ssh.KeyAlgoRSA,
+	}
+}
+
+func isAuthErr(err error) bool {
+	var ae *ssh.ServerAuthError
+	if errors.As(err, &ae) {
+		return true
+	}
+	s := err.Error()
+	return strings.Contains(s, "unable to authenticate") ||
+		strings.Contains(s, "no supported methods remain") ||
+		strings.Contains(s, "handshake failed")
+}
+
+// pump 是唯一的读端。退出时关闭 out，让消费协程收尾并发一次 onExit。
+func (s *Session) pump(r io.Reader) {
+	buf := make([]byte, 32*1024)
+	var reason string
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			b := make([]byte, n)
+			copy(b, buf[:n])
+			select {
+			case s.out <- b:
+			case <-s.done:
+				close(s.out)
+				return
+			}
+		}
+		if err != nil {
+			if err != io.EOF && !isClosed(err) {
+				reason = "连接断了：" + err.Error()
+			}
+			break
+		}
+	}
+	close(s.out)
+	s.finish(reason)
+}
+
+// keepAlive 定期问一句「还在吗」。
+//
+// 服务器不支持这个扩展时会回 ok=false，那不算错——只有请求本身
+// 发不出去（连接已经死了）才说明断了。
+func (s *Session) keepAlive() {
+	t := time.NewTicker(keepAliveEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.done:
+			return
+		case <-t.C:
+			if _, _, err := s.client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+				log.Printf("[ssh] %s 心跳失败: %v", s.Name, err)
+				s.Close("网络断了，连接已关闭")
+				return
+			}
+		}
+	}
+}
+
+// finish 收尾：只跑一次，从表里摘掉自己再通知界面。
+func (s *Session) finish(reason string) {
+	s.closeOnce.Do(func() {
+		close(s.done)
+		_ = s.sess.Close()
+		_ = s.client.Close()
+		s.mu.Lock()
+		s.closed = true
+		s.mu.Unlock()
+		s.sftpMu.Lock()
+		if s.sftp != nil {
+			_ = s.sftp.Close()
+			s.sftp = nil
+		}
+		s.sftpMu.Unlock()
+		if s.manager != nil {
+			s.manager.remove(s.ID)
+			if s.manager.onExit != nil {
+				s.manager.onExit(s.ID, reason)
+			}
+		}
+	})
+}
+
+// Write 把键盘输入写进通道。会话已关时静默丢弃：
+// 用户可能正好在断线瞬间敲了几个字，弹一堆错误没有意义。
+func (s *Session) Write(b []byte) error {
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return nil
+	}
+	_, err := s.stdin.Write(b)
+	return err
+}
+
+// Resize 改终端尺寸。窗口拖大拖小、或者换屏幕都会调。
+func (s *Session) Resize(cols, rows int) error {
+	if cols <= 0 || rows <= 0 {
+		return nil
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return nil
+	}
+	return s.sess.WindowChange(rows, cols)
+}
+
+// Close 由界面触发（关标签、退出应用）。
+func (s *Session) Close(reason string) {
+	s.finish(reason)
+}
+
+func (m *Manager) remove(id string) {
+	m.mu.Lock()
+	delete(m.sessions, id)
+	m.mu.Unlock()
+}
+
+func (m *Manager) Get(id string) *Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[id]
+}
+
+// CloseAll 在退出应用时一次关干净，避免服务器那头攒一堆僵死会话。
+func (m *Manager) CloseAll() {
+	m.mu.Lock()
+	list := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		list = append(list, s)
+	}
+	m.mu.Unlock()
+	for _, s := range list {
+		s.Close("应用退出")
+	}
+}
+
+func isClosed(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "closed") || strings.Contains(s, "EOF")
+}

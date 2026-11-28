@@ -237,7 +237,31 @@ https://github.com/boothua-cloud/Weft-Desk/releases/tag/v0.1.5
     真机 9 个书签「重抓全部」：7 个拿到各自不同的图标（Nacos 从 404 变成 1529B PNG，
     Gitea 拿到 SVG），2 个超时的写进了失败清单；截图看过橙点、黄条和抽屉按钮。
 
-- [ ] 内嵌终端，走 100.x + `x/crypto/ssh`
+- [x] 内嵌终端，走 100.x + `x/crypto/ssh`
+  - `internal/sshterm` 只管连接：建连、PTY、size 变化、心跳、SFTP。界面、配置、
+    审计都在 `internal/desktop`。这样连接逻辑能单独跑单测，不必拖起整个 Wails。
+  - 认证：密码 + keyboard-interactive 一起挂（Ubuntu 的 PAM、跳板机只把密码
+    暴露成 keyboard-interactive，只给 `ssh.Password` 会表现为「密码对却提示错」）、
+    私钥（文件或粘贴）+ 口令。密码与口令进系统钥匙串，私钥内容按配置存
+    （它等价于磁盘上的 id_rsa，本来就是明文）。
+  - 主机密钥 TOFU：第一次连上就记下指纹，之后必须一致，不一致硬拒并给出两台
+    指纹对照。重新信任是显式动作，不做「变了就自动接受」。
+  - 心跳 20 秒一次（`keepalive@openssh.com`）+ TCP keepalive 15 秒，换 Wi-Fi、
+    休眠唤醒之后能在一轮内发现连接已死，而不是等用户敲了命令才报错。
+  - 老服务器兼容：主机密钥算法补上 ssh-rsa（SHA-1）、ecdsa。只放宽主机密钥，
+    认证与加密套件保持库默认。
+  - 结果不抛 error 而是带 Code（need-password / bad-password / hostkey-changed /
+    unreachable / other），界面按原因分头处理，不靠匹配错误文本。
+  - 前端 xterm.js（WebGL 渲染，不可用时自动退回）+ fit + unicode11 + web-links。
+    标签常驻：切页不断连接；标签关掉才断。
+  - 文件：`internal/sshterm/sftp.go` 列目录 / 上传 / 下载 / 建目录 / 删除，
+    进度事件每 100ms 最多一条。前端右侧文件面板，双击下载，拖不进来的东西
+    走「选文件」——WebView 里拿不到拖放的真实路径。
+  - ZMODEM（sz/rz）：`frontend/src/zmodem.ts` 包一层 zmodem.js。所有远端输出先过
+    Sentry，没检测到协议就原样写终端；远端 sz 自动收到下载目录，rz 时弹选文件框。
+  - 验：`internal/sshterm/manager_test.go` 起真 SSH 服务端（真握手、真 sftp 协议），
+    覆盖正常连接与回显、密码错、未填密码、指纹变化、地址不通、SFTP 上传下载删除、
+    私钥登录、加密私钥缺口令。界面在本机连真实 tailnet 设备截图确认。
 - [x] 本地名字解析：把设备名同步进 `/etc/hosts`
   - 没用 `127.0.0.1:53` 的转发器。macOS 的 `/etc/resolver` 只按域名后缀分发查询，
     裸名（`ssh nacos`）没有后缀可匹配，只能改全局 search domain，那会动到本机所有

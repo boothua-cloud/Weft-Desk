@@ -1,0 +1,263 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { api, type SshHost } from '../api'
+
+// 添加/编辑一台服务器的配置。密码和私钥口令不在这里显示已有值：
+// 钥匙串里的密码不会再传出来，编辑时留空表示「不改」。
+const props = defineProps<{
+  host?: SshHost | null
+  peers?: { name: string; ip: string; online: boolean; os: string }[]
+}>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'saved'): void; (e: 'notify', m: string): void }>()
+
+const form = reactive({
+  id: props.host?.id || '',
+  name: props.host?.name || '',
+  host: props.host?.host || '',
+  port: props.host?.port || 22,
+  user: props.host?.user || '',
+  auth: props.host?.auth || 'password',
+  keyPath: props.host?.keyPath || '',
+  keyData: props.host?.keyData || '',
+  group: props.host?.group || '',
+  note: props.host?.note || '',
+})
+const password = ref('')
+const passphrase = ref('')
+// 私钥支持「选文件」和「粘贴内容」两种，二选一。编辑已有的粘贴私钥时
+// 直接展开粘贴框，不然它会显示成「路径是空的」。
+const pasteMode = ref(!!props.host?.keyData)
+const saving = ref(false)
+const testing = ref<null | { state: 'busy' | 'ok' | 'bad'; text: string }>(null)
+const peerOpen = ref(false)
+const isEdit = computed(() => !!props.host?.id)
+const hasSavedPw = computed(() => !!props.host?.hasPassword)
+
+const peerList = computed(() => (props.peers || []).filter((p) => p.ip))
+
+function pickPeer(p: { name: string; ip: string }) {
+  form.host = p.ip
+  if (!form.name) form.name = p.name
+  peerOpen.value = false
+}
+
+async function pickKey() {
+  try {
+    const p = await api.sshPickKeyFile()
+    if (p) { form.keyPath = p; pasteMode.value = false }
+  } catch (e: any) {
+    emit('notify', '选文件失败：' + (e?.message ?? e))
+  }
+}
+
+// persist 只管落盘，不关弹窗：测试连接前也要先存一次。
+async function persist(): Promise<SshHost | null> {
+  if (!form.host.trim()) { emit('notify', '地址不能为空'); return null }
+  if (!form.user.trim()) { emit('notify', '用户名不能为空'); return null }
+  if (form.auth === 'key' && !pasteMode.value && !form.keyPath.trim()) {
+    emit('notify', '私钥登录要指定私钥文件'); return null
+  }
+  saving.value = true
+  try {
+    const saved = await api.sshSaveHost(JSON.stringify({
+      ...form,
+      port: Number(form.port) || 22,
+      // 粘贴模式下不把路径一起带上，否则两处都填了会以路径为准
+      keyPath: pasteMode.value ? '' : form.keyPath,
+      keyData: pasteMode.value ? form.keyData : '',
+    }))
+    form.id = saved.id
+    if (password.value) {
+      await api.sshSetPassword(saved.id, password.value)
+      password.value = ''
+    }
+    if (passphrase.value) {
+      await api.sshSetPassphrase(saved.id, passphrase.value)
+      passphrase.value = ''
+    }
+    return saved
+  } catch (e: any) {
+    emit('notify', '保存失败：' + (e?.message ?? e))
+    return null
+  } finally {
+    saving.value = false
+  }
+}
+
+async function save() {
+  const saved = await persist()
+  if (!saved) return
+  emit('notify', isEdit.value ? '已保存' : '已添加 ' + saved.name)
+  emit('saved')
+}
+
+// 测试连接会真的建一条会话再关掉。第一次连会顺手记下主机密钥指纹，
+// 所以「测试」这一步之后直接连也不会有额外的确认。
+async function test() {
+  const saved = await persist()
+  if (!saved) return
+  testing.value = { state: 'busy', text: '正在连…' }
+  try {
+    const res = await api.sshTest(saved.id, '')
+    testing.value = res.ok
+      ? { state: 'ok', text: '连上了' + (res.keyType ? `（${res.keyType}）` : '') }
+      : { state: 'bad', text: res.message || '连接失败' }
+  } catch (e: any) {
+    testing.value = { state: 'bad', text: String(e?.message ?? e) }
+  }
+}
+</script>
+
+<template>
+  <div class="modal-mask" @click.self="!saving && emit('close')">
+    <div class="modal host-modal">
+      <div class="spread" style="margin-bottom:18px">
+        <div>
+          <b style="font-size:14px">{{ isEdit ? '编辑服务器' : '添加服务器' }}</b>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">
+            密码和口令存在系统钥匙串，不进配置文件
+          </div>
+        </div>
+        <button class="icon-btn" title="关闭" @click="emit('close')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+        </button>
+      </div>
+
+      <div class="hm-grid">
+        <label class="hm-f">
+          <span>名称</span>
+          <input v-model="form.name" class="input" placeholder="留空就用 用户名@地址" />
+        </label>
+
+        <label class="hm-f">
+          <span>分组</span>
+          <input v-model="form.group" class="input" placeholder="可选，比如「内网」" />
+        </label>
+
+        <label class="hm-f hm-wide">
+          <span>地址</span>
+          <div class="hm-addr">
+            <input v-model="form.host" class="input mono" placeholder="100.x / 域名 / IP" />
+            <div class="hm-port">
+              <input v-model="form.port" class="input mono" type="number" placeholder="22" />
+            </div>
+            <div class="menu-wrap">
+              <button class="btn sm" @click="peerOpen = !peerOpen" :title="'从 tailnet 设备里选'">
+                从设备选
+              </button>
+              <div v-if="peerOpen" class="hm-peers">
+                <div v-if="!peerList.length" class="faint" style="padding:8px 10px;font-size:11px">
+                  隧道没连着，拿不到设备列表
+                </div>
+                <button v-for="p in peerList" :key="p.ip" class="hm-peer" @click="pickPeer(p)">
+                  <span class="th-dot" :class="{ on: p.online }"></span>
+                  <b>{{ p.name }}</b>
+                  <small class="mono">{{ p.ip }}</small>
+                </button>
+              </div>
+            </div>
+          </div>
+        </label>
+
+        <label class="hm-f hm-wide">
+          <span>用户名</span>
+          <input v-model="form.user" class="input mono" placeholder="root" />
+        </label>
+      </div>
+
+      <div class="hm-seg">
+        <button :class="{ on: form.auth === 'password' }" @click="form.auth = 'password'">密码登录</button>
+        <button :class="{ on: form.auth === 'key' }" @click="form.auth = 'key'">私钥登录</button>
+      </div>
+
+      <div v-if="form.auth === 'password'" class="hm-block">
+        <label class="hm-f">
+          <span>密码</span>
+          <input v-model="password" class="input" type="password" autocomplete="new-password"
+                 :placeholder="hasSavedPw ? '已保存，留空表示不改' : '现在不填也行，第一次连的时候会问'" />
+        </label>
+      </div>
+
+      <div v-else class="hm-block">
+        <div class="hm-seg sm">
+          <button :class="{ on: !pasteMode }" @click="pasteMode = false">用文件</button>
+          <button :class="{ on: pasteMode }" @click="pasteMode = true">粘贴内容</button>
+        </div>
+        <div v-if="!pasteMode" class="hm-addr" style="margin-top:8px">
+          <input v-model="form.keyPath" class="input mono" placeholder="~/.ssh/id_ed25519" />
+          <button class="btn sm" @click="pickKey">选择</button>
+        </div>
+        <textarea v-else v-model="form.keyData" class="input hm-key mono" rows="6"
+                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
+        <label class="hm-f" style="margin-top:8px">
+          <span>私钥口令</span>
+          <input v-model="passphrase" class="input" type="password" autocomplete="new-password"
+                 placeholder="没设口令就留空" />
+        </label>
+      </div>
+
+      <div v-if="testing" class="hm-test" :class="testing.state">
+        <span v-if="testing.state === 'busy'" class="spinner"></span>
+        {{ testing.text }}
+      </div>
+
+      <div class="row" style="justify-content:space-between;margin-top:20px">
+        <div class="row" style="gap:8px">
+          <button class="btn" :disabled="saving || testing?.state === 'busy'" @click="test">测试连接</button>
+        </div>
+        <div class="row" style="gap:8px">
+          <button class="btn" :disabled="saving" @click="emit('close')">取消</button>
+          <button class="btn primary" :disabled="saving" @click="save">
+            <span v-if="saving" class="spinner" style="margin-right:6px"></span>保存
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.host-modal { width: min(560px, 100%); }
+.hm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hm-f { display: flex; flex-direction: column; gap: 5px; }
+.hm-f > span { font-size: 10.5px; color: var(--faint); }
+.hm-wide { grid-column: 1 / -1; }
+.hm-addr { display: flex; gap: 6px; align-items: center; }
+.hm-port { width: 78px; flex: none; }
+.hm-seg {
+  display: inline-flex; padding: 2px; gap: 2px; margin: 14px 0 10px;
+  background: var(--line-soft); border-radius: 8px;
+}
+.hm-seg button {
+  border: 0; background: transparent; color: var(--muted);
+  font-size: 11px; padding: 5px 12px; border-radius: 6px; cursor: pointer;
+}
+.hm-seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1, 0 1px 2px rgba(0,0,0,.06)); }
+.hm-seg.sm { margin: 0 0 0 0; }
+.hm-block { margin-bottom: 4px; }
+.hm-key { margin-top: 8px; resize: vertical; font-size: 11px; line-height: 1.5; }
+.hm-test {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 12px; padding: 8px 11px; border-radius: 8px; font-size: 11.5px;
+}
+.hm-test.busy { background: var(--line-soft); color: var(--muted); }
+.hm-test.ok { background: var(--ok-soft); color: var(--ok); }
+.hm-test.bad { background: var(--danger-soft); color: var(--danger); }
+
+.hm-peers {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;
+  width: 250px; max-height: 260px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 4px; box-shadow: var(--shadow-pop);
+}
+.hm-peer {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  border: 0; background: transparent; padding: 7px 8px; border-radius: 7px;
+  cursor: pointer; text-align: left;
+}
+.hm-peer:hover { background: var(--surface-3); }
+.hm-peer b { font-size: 11.5px; font-weight: 600; flex: 1; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.hm-peer small { font-size: 10px; color: var(--faint); }
+</style>

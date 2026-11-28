@@ -262,6 +262,59 @@ export interface AppBookmark {
   // 最近一次打开的时间，只在本机有意义，不参与同步
   lastOpen: string
 }
+// ---------- 内置终端 ----------
+export interface SshHost {
+  id: string
+  name: string
+  host: string
+  port: number
+  user: string
+  // password | key
+  auth: string
+  keyPath: string
+  keyData: string
+  group: string
+  color: string
+  note: string
+  // 首次连上记下的主机密钥指纹，为空表示还没连过
+  fingerprint: string
+  keyType: string
+  lastUsed: string
+  sort: number
+  // 钥匙串里有没有存密码。密码本身不会传到界面
+  hasPassword: boolean
+}
+export interface SshOpenResult {
+  ok: boolean
+  sessionId: string
+  // 空表示成功；need-password | need-passphrase | bad-password |
+  // hostkey-changed | unreachable | auth | other
+  code: string
+  message: string
+  fingerprint: string
+  keyType: string
+  home: string
+}
+export interface SshFile {
+  name: string
+  path: string
+  dir: boolean
+  size: number
+  mode: string
+  modTime: string
+  link: boolean
+}
+export interface SshDir { path: string; files: SshFile[] | null }
+export interface SshTransfer {
+  sessionId: string
+  name: string
+  // up = 上传到远端，down = 下载到本机
+  dir: string
+  done: number
+  total: number
+  error: string
+  at: string
+}
 // SyncInfo 是应用书签同步的当前状态，和 Go 侧 SyncInfo 对应。
 export interface SyncInfo {
   enabled: boolean
@@ -452,6 +505,44 @@ export const api = {
   updateInfo: () => parse<UpdateStatus>(WeftService.UpdateInfo()),
   downloadInstaller: () => WeftService.DownloadInstaller(),
   openReleasePage: () => WeftService.OpenReleasePage(),
+
+  // 内置终端
+  sshHosts: () => parse<SshHost[]>((WeftService as any).SshHosts()),
+  sshSaveHost: (raw: string) => parse<SshHost>((WeftService as any).SshSaveHost(raw)),
+  sshDeleteHost: (id: string) => (WeftService as any).SshDeleteHost(id),
+  sshSetPassword: (id: string, password: string) => (WeftService as any).SshSetPassword(id, password),
+  sshSetPassphrase: (id: string, passphrase: string) => (WeftService as any).SshSetPassphrase(id, passphrase),
+  // 忘掉记下的指纹，下次连接重新信任（只在确认机器重装过时用）
+  sshTrustHost: (id: string) => (WeftService as any).SshTrustHost(id),
+  sshOpen: (hostID: string, password: string, cols: number, rows: number) =>
+    parse<SshOpenResult>((WeftService as any).SshOpen(hostID, password, cols, rows)),
+  sshTest: (hostID: string, password: string) =>
+    parse<SshOpenResult>((WeftService as any).SshTest(hostID, password)),
+  // data 是 base64：终端里什么字节都可能有
+  sshWrite: (sessionID: string, data: string) => (WeftService as any).SshWrite(sessionID, data),
+  sshResize: (sessionID: string, cols: number, rows: number) => (WeftService as any).SshResize(sessionID, cols, rows),
+  sshClose: (sessionID: string) => (WeftService as any).SshClose(sessionID),
+  sshListDir: (sessionID: string, dir: string) =>
+    parse<SshDir>((WeftService as any).SshListDir(sessionID, dir)),
+  sshMkdir: (sessionID: string, dir: string) => (WeftService as any).SshMkdir(sessionID, dir),
+  sshRemove: (sessionID: string, target: string, isDir: boolean) =>
+    (WeftService as any).SshRemove(sessionID, target, isDir),
+  sshRename: (sessionID: string, from: string, to: string) =>
+    (WeftService as any).SshRename(sessionID, from, to),
+  sshPickFiles: () => parse<string[]>((WeftService as any).SshPickFiles()),
+  sshPickKeyFile: () => (WeftService as any).SshPickKeyFile() as Promise<string>,
+  // 终端里点链接：只放行 http/https，其他协议后端会拒
+  openExternal: (url: string) => (WeftService as any).OpenExternalURL(url),
+  sshPickDir: () => (WeftService as any).SshPickDir() as Promise<string>,
+  sshUpload: (sessionID: string, remoteDir: string, paths: string[]) =>
+    parse<string[]>((WeftService as any).SshUpload(sessionID, remoteDir, JSON.stringify(paths))),
+  sshDownload: (sessionID: string, remotePath: string, localDir: string) =>
+    (WeftService as any).SshDownload(sessionID, remotePath, localDir) as Promise<string>,
+  sshRevealFile: (p: string) => (WeftService as any).SshRevealFile(p),
+  // ZMODEM：本机文件读成 base64 发过去，收到的内容落盘到下载目录
+  sshReadLocalFile: (p: string) => (WeftService as any).SshReadLocalFile(p) as Promise<string>,
+  sshSaveIncoming: (name: string, data: string) =>
+    (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
 
   // 助手
   helperStatus: () => parse<HelperStatus>(WeftService.GetHelperStatus()),

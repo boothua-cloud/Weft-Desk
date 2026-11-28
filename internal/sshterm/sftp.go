@@ -1,0 +1,244 @@
+package sshterm
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/boothua/weft/internal/model"
+	"github.com/pkg/sftp"
+)
+
+// SFTP 懒加载一个 SFTP 子系统连接，复用到会话结束。
+//
+// 单独一个 channel 而不复用 shell 那条：shell 那条被 PTY 占着，
+// 混着传文件会让两边互相卡。
+func (s *Session) SFTP() (*sftp.Client, error) {
+	s.sftpMu.Lock()
+	defer s.sftpMu.Unlock()
+	if s.sftp != nil {
+		return s.sftp, nil
+	}
+	c, err := sftp.NewClient(s.client)
+	if err != nil {
+		return nil, fmt.Errorf("服务器不支持 SFTP：%v", err)
+	}
+	s.sftp = c
+	return c, nil
+}
+
+// dropSFTP 在传输出错后把连接作废，下次重新建一条。
+// 半死的 SFTP channel 复用起来只会一直报同一个错。
+func (s *Session) dropSFTP() {
+	s.sftpMu.Lock()
+	if s.sftp != nil {
+		_ = s.sftp.Close()
+		s.sftp = nil
+	}
+	s.sftpMu.Unlock()
+}
+
+// ListDir 列目录。p 为空时用 home。
+func (s *Session) ListDir(p string) (string, []model.SshFile, error) {
+	c, err := s.SFTP()
+	if err != nil {
+		return p, nil, err
+	}
+	if strings.TrimSpace(p) == "" {
+		wd, err := c.Getwd()
+		if err != nil {
+			wd = "/"
+		}
+		p = wd
+	}
+	entries, err := c.ReadDir(p)
+	if err != nil {
+		s.dropSFTP()
+		return p, nil, fmt.Errorf("打不开 %s：%v", p, err)
+	}
+	out := make([]model.SshFile, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		// 隐藏文件照常列出：配置文件（.env、.bashrc）恰恰是最常改的，
+		// 这里不做「看起来干净」的过滤。
+		f := model.SshFile{
+			Name:    name,
+			Path:    path.Join(p, name),
+			Dir:     e.IsDir(),
+			Size:    e.Size(),
+			Mode:    e.Mode().String(),
+			ModTime: e.ModTime().Format("2006-01-02 15:04"),
+			Link:    e.Mode()&os.ModeSymlink != 0,
+		}
+		out = append(out, f)
+	}
+	// 目录在前，然后按名字排（不区分大小写，名字里的数字按字面排——
+	// 自然排序在文件管理器里值得做，在这里只会让「怎么排的」变得难以预期）。
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Dir != out[j].Dir {
+			return out[i].Dir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return p, out, nil
+}
+
+// Mkdir 建目录。
+func (s *Session) Mkdir(p string) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	if err := c.Mkdir(p); err != nil {
+		return fmt.Errorf("建不了目录：%v", err)
+	}
+	return nil
+}
+
+// Remove 删文件或空目录。目录用 RemoveDirectory，否则 SFTP 会报错。
+func (s *Session) Remove(p string, dir bool) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	if dir {
+		if err := c.RemoveDirectory(p); err != nil {
+			return fmt.Errorf("删不掉目录（要先把里面的东西删空）：%v", err)
+		}
+		return nil
+	}
+	if err := c.Remove(p); err != nil {
+		return fmt.Errorf("删不掉文件：%v", err)
+	}
+	return nil
+}
+
+// Rename 重命名/移动。同盘是原子的。
+func (s *Session) Rename(from, to string) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	return c.Rename(from, to)
+}
+
+// Upload 把本地文件传到远端目录，返回远端路径。
+// progress 每 100ms 最多调一次，传文件本身比报进度重要。
+func (s *Session) Upload(localPath, remoteDir string, progress func(done, total int64)) (string, error) {
+	c, err := s.SFTP()
+	if err != nil {
+		return "", err
+	}
+	st, err := os.Stat(localPath)
+	if err != nil {
+		return "", err
+	}
+	if st.IsDir() {
+		return "", fmt.Errorf("目录要整个传的话，先在远端建好目录再逐个传文件")
+	}
+	src, err := os.Open(localPath)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	target := path.Join(remoteDir, filepath.Base(localPath))
+	dst, err := c.Create(target)
+	if err != nil {
+		return "", fmt.Errorf("远端写不了 %s：%v", target, err)
+	}
+
+	total := st.Size()
+	r := &progressReader{r: src, total: total, cb: progress}
+	if _, err := io.Copy(dst, r); err != nil {
+		_ = dst.Close()
+		s.dropSFTP()
+		return "", fmt.Errorf("传到一半失败了：%v", err)
+	}
+	if err := dst.Close(); err != nil {
+		return "", fmt.Errorf("收尾失败：%v", err)
+	}
+	if progress != nil {
+		progress(total, total)
+	}
+	// 权限照本地来：脚本传上去还能直接跑，配置文件不会变成人人可读。
+	mode := os.FileMode(0o644)
+	if st.Mode()&0o111 != 0 {
+		mode = 0o755
+	}
+	_ = c.Chmod(target, mode)
+	_ = c.Chtimes(target, time.Now(), st.ModTime())
+	return target, nil
+}
+
+// Download 把远端文件拉到本地路径。localPath 是完整文件路径，不是目录。
+func (s *Session) Download(remotePath, localPath string, progress func(done, total int64)) (int64, error) {
+	c, err := s.SFTP()
+	if err != nil {
+		return 0, err
+	}
+	st, err := c.Stat(remotePath)
+	if err != nil {
+		return 0, fmt.Errorf("读不到 %s：%v", remotePath, err)
+	}
+	if st.IsDir() {
+		return 0, fmt.Errorf("目录不能直接下载")
+	}
+	src, err := c.Open(remotePath)
+	if err != nil {
+		return 0, err
+	}
+	defer src.Close()
+
+	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
+		return 0, err
+	}
+	mode := os.FileMode(0o644)
+	if st.Mode()&0o111 != 0 {
+		mode = 0o755
+	}
+	dst, err := os.OpenFile(localPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+	if err != nil {
+		return 0, err
+	}
+	defer dst.Close()
+
+	total := st.Size()
+	r := &progressReader{r: src, total: total, cb: progress}
+	n, err := io.Copy(dst, r)
+	if err != nil {
+		return n, fmt.Errorf("下到一半失败了：%v", err)
+	}
+	if progress != nil {
+		progress(n, n)
+	}
+	_ = os.Chtimes(localPath, time.Now(), st.ModTime())
+	return n, nil
+}
+
+// progressReader 把读取字节数报出去，但最多每 100ms 一次：
+// 一个 1GB 的文件按每 32KB 报一次会有三万多条事件，界面直接被刷死。
+type progressReader struct {
+	r     io.Reader
+	total int64
+	done  int64
+	last  time.Time
+	cb    func(done, total int64)
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.done += int64(n)
+		if p.cb != nil && time.Since(p.last) >= 100*time.Millisecond {
+			p.last = time.Now()
+			p.cb(p.done, p.total)
+		}
+	}
+	return n, err
+}

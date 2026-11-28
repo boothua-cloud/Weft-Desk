@@ -1,0 +1,348 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
+import { api, type SshFile, type SshTransfer } from '../api'
+import ConfirmDialog from './ConfirmDialog.vue'
+
+// 终端右侧的文件面板：浏览远端目录、上传、下载、删。
+//
+// 双面板（本地+远端）不做：本地这一半在 WebView 里没有真实的文件系统接口，
+// 拖不进也拖不出，画出来只能看。真正的搬运走「选文件 / 存到下载目录」。
+const props = defineProps<{ sessionId: string }>()
+const emit = defineEmits<{ (e: 'notify', m: string): void }>()
+
+const path = ref('')
+const files = ref<SshFile[]>([])
+const loading = ref(false)
+const err = ref('')
+const busy = ref('')
+const showNewDir = ref(false)
+const newDir = ref('')
+const transfers = ref<Record<string, SshTransfer>>({})
+const asking = ref<{
+  title: string; desc: string; ok: string; tone?: 'danger' | 'primary'
+  action: () => Promise<void> | void
+} | null>(null)
+
+const crumbs = computed(() => {
+  const parts = path.value.split('/').filter(Boolean)
+  const out = [{ name: '/', to: '/' }]
+  let acc = ''
+  for (const p of parts) {
+    acc += '/' + p
+    out.push({ name: p, to: acc })
+  }
+  return out
+})
+
+const activeTransfers = computed(() => Object.values(transfers.value))
+
+async function load(p = '', keep = false) {
+  if (!props.sessionId) return
+  loading.value = true
+  err.value = ''
+  try {
+    const res = await api.sshListDir(props.sessionId, p)
+    path.value = res.path
+    files.value = res.files ?? []
+    if (p) keepScroll()
+  } catch (e: any) {
+    err.value = String(e?.message ?? e)
+    files.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+// 进目录后把列表滚回顶部，不然从深层目录退回来还停在中间
+function keepScroll() {
+  requestAnimationFrame(() => {
+    const el = document.querySelector('.fp-list')
+    if (el) el.scrollTop = 0
+  })
+}
+
+function open(f: SshFile) {
+  if (f.dir) void load(f.path)
+  else download(f)
+}
+
+async function up() {
+  if (path.value === '/' || !path.value) return
+  const i = path.value.lastIndexOf('/')
+  await load(i <= 0 ? '/' : path.value.slice(0, i))
+}
+
+async function upload() {
+  if (!props.sessionId || busy.value) return
+  let paths: string[] = []
+  try {
+    paths = await api.sshPickFiles()
+  } catch (e: any) {
+    emit('notify', '选文件失败：' + (e?.message ?? e))
+    return
+  }
+  if (!paths.length) return
+  busy.value = '上传中…'
+  try {
+    const fails = await api.sshUpload(props.sessionId, path.value, paths)
+    if (fails.length) emit('notify', `${paths.length - fails.length} 个传完，${fails.length} 个失败`)
+    else emit('notify', `已上传 ${paths.length} 个文件`)
+    await load(path.value)
+  } catch (e: any) {
+    emit('notify', '上传失败：' + (e?.message ?? e))
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function download(f: SshFile) {
+  if (!props.sessionId) return
+  try {
+    const local = await api.sshDownload(props.sessionId, f.path, '')
+    emit('notify', '已下载到 ' + local)
+  } catch (e: any) {
+    emit('notify', '下载失败：' + (e?.message ?? e))
+  }
+}
+
+async function createDir() {
+  const name = newDir.value.trim()
+  if (!name) { showNewDir.value = false; return }
+  const target = path.value.endsWith('/') ? path.value + name : path.value + '/' + name
+  try {
+    await api.sshMkdir(props.sessionId, target)
+    showNewDir.value = false
+    newDir.value = ''
+    await load(path.value)
+  } catch (e: any) {
+    emit('notify', '新建失败：' + (e?.message ?? e))
+  }
+}
+
+function remove(f: SshFile) {
+  asking.value = {
+    title: `删掉 ${f.name}？`,
+    desc: f.dir ? '目录里还有东西的话删不掉，要先清空。' : '删了找不回来。',
+    ok: '删除',
+    tone: 'danger',
+    action: async () => {
+      await api.sshRemove(props.sessionId, f.path, f.dir)
+      await load(path.value)
+    },
+  }
+}
+
+function fmtSize(n: number): string {
+  if (!n) return ''
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let i = 0
+  let v = n
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
+  return (v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)) + u[i]
+}
+
+function pct(t: SshTransfer): number {
+  if (!t.total) return 0
+  return Math.min(100, Math.round((t.done / t.total) * 100))
+}
+
+const offs: (() => void)[] = []
+
+onMounted(() => {
+  offs.push(Events.On('weft:ssh-progress', (ev: any) => {
+    const t = ev?.data as SshTransfer
+    if (!t || t.sessionId !== props.sessionId) return
+    const key = t.dir + ':' + t.name
+    transfers.value = { ...transfers.value, [key]: t }
+    // 成功的进度条停一秒就收掉；失败的留久一点，让用户看清原因
+    const delay = t.error ? 6000 : 1200
+    if (t.error || (t.total > 0 && t.done >= t.total)) {
+      setTimeout(() => {
+        const next = { ...transfers.value }
+        delete next[key]
+        transfers.value = next
+      }, delay)
+    }
+  }))
+})
+
+onUnmounted(() => {
+  for (const off of offs) { try { off() } catch { /* 忽略 */ } }
+})
+
+watch(() => props.sessionId, (id) => {
+  transfers.value = {}
+  files.value = []
+  path.value = ''
+  if (id) void load('')
+}, { immediate: true })
+</script>
+
+<template>
+  <aside class="fp">
+    <div class="fp-head">
+      <button class="fp-crumb" :disabled="path === '/'" title="上一级" @click="up">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round"><path d="M9.5 3.5 5 8l4.5 4.5" /></svg>
+      </button>
+      <div class="fp-path">
+        <button v-for="(c, i) in crumbs" :key="c.to" class="fp-c"
+                :class="{ last: i === crumbs.length - 1 }" @click="load(c.to)">
+          {{ c.name }}<span v-if="i < crumbs.length - 1" class="sep">/</span>
+        </button>
+      </div>
+      <button class="fp-act" title="刷新" @click="load(path)">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
+      </button>
+    </div>
+
+    <div class="fp-bar">
+      <button class="btn sm" :disabled="!!busy" @click="upload">
+        <span v-if="busy" class="spinner" style="margin-right:5px"></span>上传
+      </button>
+      <button class="btn sm" @click="showNewDir = !showNewDir">新建目录</button>
+    </div>
+
+    <div v-if="showNewDir" class="fp-newdir">
+      <input v-model="newDir" class="input sm mono" placeholder="目录名" autofocus
+             @keydown.enter.prevent="createDir" @keydown.esc.prevent="showNewDir = false" />
+      <button class="btn sm primary" @click="createDir">建</button>
+    </div>
+
+    <div class="fp-list">
+      <div v-if="err" class="fp-err">{{ err }}</div>
+      <template v-else>
+        <div v-for="f in files" :key="f.path" class="fp-row" :class="{ dir: f.dir }"
+             :title="f.path" @dblclick="open(f)">
+          <span class="fp-ico" :class="{ dir: f.dir }">
+            <svg v-if="f.dir" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M2 4.3c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.2c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.3z" />
+            </svg>
+            <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3">
+              <path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3" />
+            </svg>
+          </span>
+          <span class="fp-name">{{ f.name }}</span>
+          <span class="fp-size">{{ f.dir ? '' : fmtSize(f.size) }}</span>
+          <button class="fp-del" title="删除" @click.stop="remove(f)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+          </button>
+        </div>
+        <div v-if="!files.length && !loading" class="fp-empty">
+          空目录
+        </div>
+        <div v-if="loading" class="fp-empty"><span class="spinner"></span></div>
+      </template>
+    </div>
+
+    <div v-if="activeTransfers.length" class="fp-transfers">
+      <div v-for="t in activeTransfers" :key="t.dir + t.name" class="fp-tr" :class="{ bad: !!t.error }">
+        <div class="fp-tr-top">
+          <span class="fp-tr-name">{{ t.dir === 'up' ? '↑' : '↓' }} {{ t.name }}</span>
+          <span class="fp-tr-pct">{{ t.error ? '失败' : pct(t) + '%' }}</span>
+        </div>
+        <div class="fp-tr-bar"><i :style="{ width: (t.error ? 100 : pct(t)) + '%' }"></i></div>
+        <div v-if="t.error" class="fp-tr-err">{{ t.error }}</div>
+      </div>
+    </div>
+
+    <ConfirmDialog v-if="asking" :title="asking.title" :desc="asking.desc"
+                   :ok="asking.ok" :tone="asking.tone" :action="asking.action"
+                   @close="asking = null" />
+  </aside>
+</template>
+
+<style scoped>
+.fp {
+  width: 306px;
+  flex: none;
+  border-left: 1px solid var(--line-soft);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-2, rgba(0, 0, 0, .012));
+  min-height: 0;
+}
+.fp-head {
+  display: flex; align-items: center; gap: 4px;
+  padding: 6px 6px 6px 4px; border-bottom: 1px solid var(--line-soft);
+}
+.fp-crumb {
+  width: 22px; height: 22px; flex: none; border: 0; background: transparent;
+  color: var(--muted); border-radius: 5px; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.fp-crumb:disabled { opacity: .3; cursor: default; }
+.fp-crumb svg { width: 12px; height: 12px; }
+.fp-path {
+  flex: 1; min-width: 0; display: flex; align-items: center;
+  overflow-x: auto; white-space: nowrap;
+}
+.fp-path::-webkit-scrollbar { height: 0; }
+.fp-c {
+  border: 0; background: transparent; color: var(--faint); font-size: 10.5px;
+  cursor: pointer; padding: 2px 1px; font-family: var(--mono);
+}
+.fp-c:hover { color: var(--brand); }
+.fp-c.last { color: var(--text); }
+.sep { color: var(--line); margin: 0 1px; }
+.fp-act {
+  width: 22px; height: 22px; flex: none; border: 0; background: transparent;
+  color: var(--faint); border-radius: 5px; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.fp-act:hover { background: var(--line-soft); color: var(--text); }
+.fp-act svg { width: 12px; height: 12px; }
+
+.fp-bar { display: flex; gap: 6px; padding: 7px 8px; }
+.fp-bar .btn { flex: 1; justify-content: center; }
+.fp-newdir { display: flex; gap: 6px; padding: 0 8px 8px; }
+
+.fp-list { flex: 1; overflow-y: auto; padding: 0 4px 8px; min-height: 0; }
+.fp-row {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 6px; border-radius: 6px; cursor: default;
+  position: relative;
+}
+.fp-row:hover { background: var(--surface-3); }
+.fp-row.dir { cursor: pointer; }
+.fp-ico { width: 13px; height: 13px; flex: none; color: var(--faint); display: flex; }
+.fp-ico svg { width: 13px; height: 13px; }
+.fp-ico.dir { color: var(--brand); }
+.fp-name {
+  flex: 1; min-width: 0; font-size: 11.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fp-size { font-size: 10px; color: var(--faint); flex: none; font-variant-numeric: tabular-nums; }
+.fp-del {
+  width: 17px; height: 17px; flex: none; border: 0; background: transparent;
+  color: var(--faint); border-radius: 4px; cursor: pointer; padding: 0;
+  display: none; align-items: center; justify-content: center;
+}
+.fp-del svg { width: 10px; height: 10px; }
+.fp-row:hover .fp-del { display: flex; }
+.fp-del:hover { background: var(--danger-soft); color: var(--danger); }
+.fp-empty, .fp-err {
+  padding: 20px 10px; text-align: center; font-size: 11px; color: var(--faint);
+  display: flex; align-items: center; justify-content: center;
+}
+.fp-err { color: var(--danger); text-align: left; line-height: 1.6; }
+
+.fp-transfers {
+  border-top: 1px solid var(--line-soft); padding: 8px 10px;
+  max-height: 132px; overflow-y: auto; flex: none;
+}
+.fp-tr { margin-bottom: 7px; }
+.fp-tr:last-child { margin-bottom: 0; }
+.fp-tr-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.fp-tr-name {
+  font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fp-tr-pct { font-size: 10px; color: var(--faint); flex: none; font-variant-numeric: tabular-nums; }
+.fp-tr-bar { height: 3px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
+.fp-tr-bar i { display: block; height: 100%; background: var(--brand); transition: width .18s; }
+.fp-tr.bad .fp-tr-bar i { background: var(--danger); }
+.fp-tr-err { font-size: 10px; color: var(--danger); margin-top: 3px; line-height: 1.5; }
+</style>

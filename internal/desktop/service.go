@@ -24,6 +24,7 @@ import (
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
 	"github.com/boothua/weft/internal/secret"
+	"github.com/boothua/weft/internal/sshterm"
 	"github.com/boothua/weft/internal/store"
 	"github.com/boothua/weft/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -61,6 +62,8 @@ type WeftService struct {
 	// nameSync 是 /etc/hosts 同步的运行态，与 cfg.NameSync（用户开关）分开：
 	// 开关是意图，这里记的是「实际写成了什么样」。
 	nameSync nameSyncState
+	// sshMgr 是内置终端的会话管理器。第一次打开终端页才创建。
+	sshMgr *sshterm.Manager
 }
 
 // callerAllowed 给改配置、看凭证、删除这类方法用。
@@ -217,10 +220,15 @@ func (s *WeftService) reload() {
 // shutdown 由 main 在退出时调用，确保 tsnet 节点和全部 127.0.0.1 端口都被释放。
 func (s *WeftService) shutdown() {
 	s.mu.Lock()
-	e, fw := s.engine, s.fw
+	e, fw, ssh := s.engine, s.fw, s.sshMgr
 	s.forwardOn = false
 	s.mu.Unlock()
 	s.stopSyncServer()
+	// 内置终端的会话先关：服务器那头靠连接断开才知道人走了，
+	// 拖到最后进程被杀，对面要等超时才回收。
+	if ssh != nil {
+		ssh.CloseAll()
+	}
 	if fw != nil {
 		fw.CloseAll()
 	}
