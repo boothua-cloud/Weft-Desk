@@ -1109,6 +1109,10 @@ function fmtSize(n: number): string {
   min-height: 0;
   display: flex;
   background: var(--bg);
+  /* 变量在这一层被换掉，但没写 color 的元素是从 body 继承过来的死颜色：
+     暗色终端下主机名、文件名会沿用亮色主题的 #0F172A，几乎看不见。
+     这行把继承链重新指到当前主题上 */
+  color: var(--text);
 }
 
 /* 终端自己的两套配色。变量在这一层覆盖，标签栏、终端、文件面板、
@@ -1124,7 +1128,9 @@ function fmtSize(n: number): string {
   --line-soft: #1A2330;
   --text: #CBD5E1;
   --muted: #94A3B8;
-  --faint: #64748B;
+  /* 次级文字在 #121A26 上原来是 3.6:1，10px 字号下基本看不出字，
+     提到 #77869B 是 4.8:1，还是弱一档但读得清楚 */
+  --faint: #77869B;
   --brand: #8FB4FF;
   --brand-2: #6B90F0;
   --brand-soft: rgba(107, 144, 240, .16);
@@ -1205,7 +1211,7 @@ function fmtSize(n: number): string {
 .hp-act.quick .hp-ico { color: var(--brand); }
 
 .hp-group {
-  font-size: 10px; color: var(--faint); letter-spacing: .06em;
+  font-size: 10.5px; font-weight: 600; color: var(--muted); letter-spacing: .05em;
   padding: 9px 8px 3px; text-transform: uppercase;
 }
 .hp-row {
