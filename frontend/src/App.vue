@@ -570,7 +570,7 @@ onUnmounted(() => {
     </aside>
 
     <main class="main">
-      <header class="page-head">
+      <header class="page-head" :class="{ slim: page === 'terminal' }">
         <div class="page-id">
           <h1 class="page-title">{{ title }}</h1>
           <span class="page-kicker">{{ crumb }}</span>

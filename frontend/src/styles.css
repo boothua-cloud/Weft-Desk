@@ -365,6 +365,12 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
   position: relative;
   z-index: 1;
 }
+/* 终端页的页头压扁一档：下面紧跟着标签栏，标题不用再摆那么大 */
+.page-head.slim { padding: 6px 14px 5px; gap: 12px; }
+.page-head.slim .page-id { gap: 7px; }
+.page-head.slim .page-id::before { width: 3px; height: 12px; }
+.page-head.slim .page-title { font-size: 14px; font-weight: 640; letter-spacing: -.01em; }
+.page-head.slim .page-kicker { font-size: 9.5px; padding: 1px 6px; }
 .page-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .page-id::before {
   content: ""; width: 3px; height: 17px; border-radius: 2px; flex: none;
