@@ -32,15 +32,33 @@ function toggleSide() {
   sideCollapsed.value = !sideCollapsed.value
   try { localStorage.setItem(SIDE_KEY, sideCollapsed.value ? '1' : '0') } catch { /* 隐私模式写不了 */ }
 }
-// 终端里有会话时整条导航收走，把宽度让给终端。只在这一页生效：
-// 从 ⌘K 跳到别的页，导航得立刻回来，不然连入口都没有
+// 终端页的导航可以随时开关，跟有没有连服务器无关。
+// 默认有会话时自动收走把宽度让给终端，没会话时留着；
+// 用户点过按钮就按用户的选择来，标签全关、切去别的页再复位
 const termBusy = ref(false)
-// 收走之后终端标签栏上有个按钮能临时叫回来，不然不关掉全部连接就出不去。
-// 标签全关、或者跳去别的页，这个开关自动归位
-const sideForced = ref(false)
-const sideGone = computed(() => page.value === 'terminal' && termBusy.value && !sideForced.value)
-watch(termBusy, (on) => { if (!on) sideForced.value = false })
-watch(page, (p) => { if (p !== 'terminal') sideForced.value = false })
+const termSide = ref(true)
+const termSideTouched = ref(false)
+const sideGone = computed(() => page.value === 'terminal' && !termSide.value)
+watch(termBusy, (on) => {
+  if (!on) {
+    termSide.value = true
+    termSideTouched.value = false
+  } else if (!termSideTouched.value) {
+    termSide.value = false
+  }
+})
+watch(page, (p) => {
+  if (p === 'terminal') {
+    if (!termSideTouched.value) termSide.value = !termBusy.value
+  } else {
+    termSide.value = true
+    termSideTouched.value = false
+  }
+})
+function setTermSide(on: boolean) {
+  termSideTouched.value = true
+  termSide.value = on
+}
 function toggleTheme() {
   setTheme(darkMode.value ? 'light' : 'dark')
 }
@@ -564,8 +582,8 @@ onUnmounted(() => {
       <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
         <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->
         <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify"
-                    :side-open="!sideGone"
-                    @immerse="termBusy = $event" @side="sideForced = $event" />
+                    :side-open="termSide"
+                    @immerse="termBusy = $event" @side="setTermSide" />
         <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="page = $event" />

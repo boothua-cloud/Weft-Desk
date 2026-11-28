@@ -105,7 +105,7 @@ async function test() {
   try {
     const res = await api.sshTest(saved.id, '')
     testing.value = res.ok
-      ? { state: 'ok', text: '连上了' + (res.keyType ? `（${res.keyType}）` : '') }
+      ? { state: 'ok', text: '测试成功' }
       : { state: 'bad', text: res.message || '连接失败' }
   } catch (e: any) {
     testing.value = { state: 'bad', text: String(e?.message ?? e) }

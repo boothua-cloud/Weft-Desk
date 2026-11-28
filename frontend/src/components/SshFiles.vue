@@ -188,6 +188,70 @@ async function paste(into: string) {
   }
 }
 
+// ---------- 拖拽移动 ----------
+//
+// 拖一个文件或目录到别的目录行上就是移动。列表空白处算当前目录，
+// 但项本来就在当前目录里，所以拖过去什么也不会发生（canDropTo 会拦掉）。
+// 拖到文件行上不接，看着像能放进去其实不行，容易误操作。
+const dragging = ref<SshFile | null>(null)
+const dropDir = ref<string | null>(null)
+
+function canDropTo(d: SshFile | null, dir: string): boolean {
+  if (!d || !dir || busy.value) return false
+  // 已经在那一级，拖过去也没变化
+  if (parentOf(d.path) === dir) return false
+  // 目录不能放进自己或者自己的子目录，cp/mv 会一直往下套
+  if (d.dir && (dir === d.path || dir.startsWith(d.path + '/'))) return false
+  return true
+}
+
+function onDragStart(e: DragEvent, f: SshFile) {
+  dragging.value = f
+  dropDir.value = null
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move'
+    // WebKit 不写这一句会认为没有数据，dragover 收不到
+    e.dataTransfer.setData('text/plain', f.path)
+  }
+}
+
+function onDragOver(e: DragEvent, dir: string) {
+  if (!canDropTo(dragging.value, dir)) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dropDir.value = dir
+}
+
+function onDragLeave(dir: string) {
+  if (dropDir.value === dir) dropDir.value = null
+}
+
+async function onDrop(e: DragEvent, into: string) {
+  e.preventDefault()
+  e.stopPropagation()
+  const d = dragging.value
+  const ok = canDropTo(d, into)
+  dragging.value = null
+  dropDir.value = null
+  if (!ok || !d || !props.sessionId) return
+  busy.value = '移动中…'
+  try {
+    await api.sshMove(props.sessionId, d.path, joinRemote(into, d.name))
+    emit('notify', `${d.name} 已移动到 ${into}`)
+    await load(path.value)
+  } catch (err: any) {
+    emit('notify', '移动失败：' + (err?.message ?? err))
+  } finally {
+    busy.value = ''
+  }
+}
+
+function onDragEnd() {
+  dragging.value = null
+  dropDir.value = null
+}
+
 function fmtSize(n: number): string {
   if (!n) return ''
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -356,11 +420,20 @@ watch(() => props.sessionId, (id) => {
       </button>
     </div>
 
-    <div class="fp-list" @contextmenu.prevent="openMenu($event, null)">
+    <div class="fp-list" :class="{ dragging: !!dragging }"
+         @contextmenu.prevent="openMenu($event, null)"
+         @dragover="onDragOver($event, path)" @dragleave="onDragLeave(path)"
+         @drop="onDrop($event, path)">
       <div v-if="err" class="fp-err">{{ err }}</div>
       <template v-else>
-        <div v-for="f in files" :key="f.path" class="fp-row" :class="{ dir: f.dir }"
-             :title="f.path" @dblclick="open(f)" @contextmenu="openMenu($event, f)">
+        <div v-for="f in files" :key="f.path" class="fp-row"
+             :class="{ dir: f.dir, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path }"
+             :title="f.path" draggable="true"
+             @dragstart="onDragStart($event, f)" @dragend="onDragEnd"
+             @dragover="f.dir && onDragOver($event, f.path)"
+             @dragleave="f.dir && onDragLeave(f.path)"
+             @drop="f.dir && onDrop($event, f.path)"
+             @dblclick="open(f)" @contextmenu="openMenu($event, f)">
           <span class="fp-ico" :class="{ dir: f.dir }">
             <svg v-if="f.dir" viewBox="0 0 16 16" fill="currentColor">
               <path d="M2 4.3c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.2c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.3z" />
@@ -528,6 +601,12 @@ watch(() => props.sessionId, (id) => {
 }
 .fp-row:hover { background: var(--surface-3); }
 .fp-row.dir { cursor: pointer; }
+/* 拖起来的这一条淡下去，鼠标底下那个目录亮起来 */
+.fp-row.moving { opacity: .38; }
+.fp-row.drop-in {
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+}
 .fp-ico { width: 13px; height: 13px; flex: none; color: var(--faint); display: flex; }
 .fp-ico svg { width: 13px; height: 13px; }
 .fp-ico.dir { color: var(--brand); }
