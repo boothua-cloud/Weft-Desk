@@ -611,6 +611,13 @@ export function SshClose(sessionID: string): $CancellablePromise<void> {
     return $Call.ByID(616594955, sessionID);
 }
 
+/**
+ * SshCopy 在远端复制一份，目录会整个递归过去。
+ */
+export function SshCopy(sessionID: string, $from: string, to: string): $CancellablePromise<void> {
+    return $Call.ByID(293632572, sessionID, $from, to);
+}
+
 export function SshDeleteHost(id: string): $CancellablePromise<void> {
     return $Call.ByID(167937468, id);
 }
@@ -632,6 +639,13 @@ export function SshListDir(sessionID: string, dir: string): $CancellablePromise<
 
 export function SshMkdir(sessionID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(1239802288, sessionID, dir);
+}
+
+/**
+ * SshMove 在远端移动/改名。
+ */
+export function SshMove(sessionID: string, $from: string, to: string): $CancellablePromise<void> {
+    return $Call.ByID(1246970508, sessionID, $from, to);
 }
 
 /**

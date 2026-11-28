@@ -316,6 +316,24 @@ func (s *WeftService) SshRename(sessionID, from, to string) error {
 	return sess.Rename(from, to)
 }
 
+// SshCopy 在远端复制一份，目录会整个递归过去。
+func (s *WeftService) SshCopy(sessionID, from, to string) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return fmt.Errorf("会话已经断了")
+	}
+	return sess.Copy(from, to)
+}
+
+// SshMove 在远端移动/改名。
+func (s *WeftService) SshMove(sessionID, from, to string) error {
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return fmt.Errorf("会话已经断了")
+	}
+	return sess.Move(from, to)
+}
+
 // SshPickFiles 弹系统文件选择框，返回本机路径。
 // WebView 的安全模型下拿不到拖进来的文件路径，所以上传只能走这条路。
 func (s *WeftService) SshPickFiles() (string, error) {

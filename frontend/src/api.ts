@@ -529,6 +529,11 @@ export const api = {
     (WeftService as any).SshRemove(sessionID, target, isDir),
   sshRename: (sessionID: string, from: string, to: string) =>
     (WeftService as any).SshRename(sessionID, from, to),
+  // 远端复制 / 移动，目录整个递归过去
+  sshCopy: (sessionID: string, from: string, to: string) =>
+    (WeftService as any).SshCopy(sessionID, from, to),
+  sshMove: (sessionID: string, from: string, to: string) =>
+    (WeftService as any).SshMove(sessionID, from, to),
   sshPickFiles: () => parse<string[]>((WeftService as any).SshPickFiles()),
   sshPickKeyFile: () => (WeftService as any).SshPickKeyFile() as Promise<string>,
   // 终端里点链接：只放行 http/https，其他协议后端会拒

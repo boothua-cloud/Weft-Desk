@@ -35,7 +35,12 @@ function toggleSide() {
 // 终端里有会话时整条导航收走，把宽度让给终端。只在这一页生效：
 // 从 ⌘K 跳到别的页，导航得立刻回来，不然连入口都没有
 const termBusy = ref(false)
-const sideGone = computed(() => page.value === 'terminal' && termBusy.value)
+// 收走之后终端标签栏上有个按钮能临时叫回来，不然不关掉全部连接就出不去。
+// 标签全关、或者跳去别的页，这个开关自动归位
+const sideForced = ref(false)
+const sideGone = computed(() => page.value === 'terminal' && termBusy.value && !sideForced.value)
+watch(termBusy, (on) => { if (!on) sideForced.value = false })
+watch(page, (p) => { if (p !== 'terminal') sideForced.value = false })
 function toggleTheme() {
   setTheme(darkMode.value ? 'light' : 'dark')
 }
@@ -559,7 +564,8 @@ onUnmounted(() => {
       <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
         <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->
         <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify"
-                    @immerse="termBusy = $event" />
+                    :side-open="!sideGone"
+                    @immerse="termBusy = $event" @side="sideForced = $event" />
         <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="page = $event" />

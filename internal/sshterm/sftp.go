@@ -150,6 +150,69 @@ func (s *Session) Rename(from, to string) error {
 	return c.Rename(from, to)
 }
 
+// execRemote 在远端跑一条命令，失败时把远端自己的报错带回来。
+//
+// 复制/移动走这里：SFTP 协议没有复制，目录递归用 SFTP 自己走一遍既慢，
+// 还要处理符号链接、权限位这些边角。cp -a / mv 是远端本来就有、
+// 行为也最接近用户预期的做法。
+func (s *Session) execRemote(cmd string) error {
+	sess, err := s.client.NewSession()
+	if err != nil {
+		return fmt.Errorf("开不了新的会话：%v", err)
+	}
+	defer sess.Close()
+	out, err := sess.CombinedOutput(cmd)
+	if err == nil {
+		return nil
+	}
+	msg := strings.TrimSpace(string(out))
+	if msg == "" {
+		msg = err.Error()
+	}
+	return fmt.Errorf("%s", msg)
+}
+
+// shellQuote 把路径包进单引号，里面的单引号按 shell 的写法转义。
+func shellQuote(p string) string {
+	return "'" + strings.ReplaceAll(p, "'", `'\''`) + "'"
+}
+
+// Copy 复制文件或目录（递归），保留权限与时间。
+// 目标已有同名项时直接拒绝：cp 遇到同名目录会把源塞进去，
+// 遇到同名文件会静默覆盖，两种都不是「复制一份」的意思。
+func (s *Session) Copy(from, to string) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	if _, err := c.Lstat(to); err == nil {
+		return fmt.Errorf("目标位置已有同名项")
+	}
+	if err := s.execRemote("cp -a -- " + shellQuote(from) + " " + shellQuote(to)); err != nil {
+		return fmt.Errorf("复制失败：%v", err)
+	}
+	return nil
+}
+
+// Move 移动/改名。同一个分区走 SFTP 的 Rename（原子），
+// 跨分区 Rename 会失败，再退回 mv。
+func (s *Session) Move(from, to string) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	if _, err := c.Lstat(to); err == nil {
+		return fmt.Errorf("目标位置已有同名项")
+	}
+	if err := c.Rename(from, to); err == nil {
+		return nil
+	}
+	if err := s.execRemote("mv -- " + shellQuote(from) + " " + shellQuote(to)); err != nil {
+		return fmt.Errorf("移动失败：%v", err)
+	}
+	return nil
+}
+
 // Upload 把本地文件传到远端目录，返回远端路径。
 // progress 每 100ms 最多调一次，传文件本身比报进度重要。
 func (s *Session) Upload(localPath, remoteDir string, progress func(done, total int64)) (string, error) {

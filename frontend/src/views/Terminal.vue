@@ -9,17 +9,18 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { api, type SshHost, type SshOpenResult } from '../api'
 import { ZmodemLink } from '../zmodem'
-import { darkMode } from '../theme'
 import SshHostDialog from '../components/SshHostDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
-const props = defineProps<{ state?: any }>()
+const props = defineProps<{ state?: any; sideOpen?: boolean }>()
 const emit = defineEmits<{
   (e: 'notify', msg: string): void
   // 有终端标签时把左侧导航整条收走，终端占满窗口；标签全关掉再放回来
   (e: 'immerse', on: boolean): void
+  // 导航被收走之后，标签栏上那个按钮可以临时把它叫回来
+  (e: 'side', on: boolean): void
 }>()
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
@@ -271,11 +272,22 @@ function openMenu(e: MouseEvent) {
   e.preventDefault()
   menuSel.value = it.term.getSelection()
   const w = 172
-  const h = 228
+  // 菜单项变多了，估高一点，靠下沿弹时别被窗口裁掉
+  const h = 286
   menu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
   }
+}
+
+// 只有真的连着的时候「断开」才有意义
+const canDisconnect = computed(() => activeTab.value?.state === 'open')
+
+function menuDisconnect() {
+  if (!canDisconnect.value) return
+  const id = activeId.value
+  closeMenu()
+  disconnectTab(id)
 }
 
 function closeMenu() { menu.value = null }
@@ -322,8 +334,8 @@ const tabMenu = ref<{ x: number; y: number; id: string } | null>(null)
 
 function openTabMenu(e: MouseEvent, id: string) {
   e.preventDefault()
-  const w = 168
-  const h = 212
+  const w = 172
+  const h = 276
   tabMenu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
@@ -338,6 +350,9 @@ const tabMenuIndex = computed(() =>
 const canCloseLeft = computed(() => tabMenuIndex.value > 0)
 const canCloseRight = computed(() =>
   tabMenuIndex.value >= 0 && tabMenuIndex.value < tabs.value.length - 1)
+// 右键的那个标签还连着吗——断开只在连着的时候可点
+const canTabDisconnect = computed(() =>
+  tabs.value.find((t) => t.id === tabMenu.value?.id)?.state === 'open')
 
 // 点完菜单先收起来再做事，不然动作里改了标签数组，菜单位置就悬空了
 function runTab(fn: (id: string) => void) {
@@ -384,6 +399,27 @@ function termTheme(dark: boolean) {
       }
 }
 
+// ---------- 终端配色 ----------
+//
+// 跟页面主题分开：终端默认就是暗的，黑底配一屏彩色输出才不刺眼；
+// 页面切亮色也不跟着变。想一起亮起来，用标签栏右侧那个按钮切。
+const TERM_THEME_KEY = 'weft.terminal.theme'
+const termMode = ref<'dark' | 'light'>(readTermMode())
+const termDark = computed(() => termMode.value === 'dark')
+
+function readTermMode(): 'dark' | 'light' {
+  try { return localStorage.getItem(TERM_THEME_KEY) === 'light' ? 'light' : 'dark' } catch { return 'dark' }
+}
+
+function toggleTermTheme() {
+  termMode.value = termDark.value ? 'light' : 'dark'
+  try { localStorage.setItem(TERM_THEME_KEY, termMode.value) } catch { /* 隐私模式写不了 */ }
+}
+
+watch(termDark, (d) => {
+  for (const it of inst.values()) it.term.options.theme = termTheme(d)
+})
+
 function makeTerm(tab: Tab) {
   const term = new Terminal({
     fontFamily: '"SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
@@ -395,7 +431,7 @@ function makeTerm(tab: Tab) {
     scrollback: 8000,
     allowProposedApi: true,
     macOptionIsMeta: true,
-    theme: termTheme(darkMode.value),
+    theme: termTheme(termDark.value),
     // 右键先当普通点击，粘贴走 Cmd+V：单独给右键开菜单会挡住拖选
     rightClickSelectsWord: true,
   })
@@ -492,9 +528,6 @@ const ro = new ResizeObserver(() => {
 })
 
 watch(activeId, (id) => { if (id) showTab(id) })
-watch(darkMode, (d) => {
-  for (const it of inst.values()) it.term.options.theme = termTheme(d)
-})
 
 // ---------- 连接 ----------
 
@@ -632,6 +665,21 @@ function cloneTab(id: string) {
   const h = t ? hosts.value.find((x) => x.id === t.hostId) : undefined
   if (!h) return
   void connect(h, '', true)
+}
+
+// 断开：标签和最后几屏输出都留着，只把连接停掉。
+// 跟「关闭」不一样——标签还在，按任意键或点重连就能回到那台机器。
+function disconnectTab(id: string) {
+  const t = tabs.value.find((x) => x.id === id)
+  if (!t || t.state !== 'open') return
+  if (t.sessionId) void api.sshClose(t.sessionId).catch(() => {})
+  // 先清 sessionId：后端随后会推 ssh-exit，按 id 就找不到这个标签了，
+  // 不会再把「连接已断开」写第二遍
+  t.sessionId = ''
+  t.state = 'closed'
+  t.err = '已断开'
+  inst.get(id)?.zm.abort()
+  inst.get(id)?.term.write('\r\n\x1b[38;5;245m── 已断开，按任意键重连 ──\x1b[0m\r\n')
 }
 
 function retryHost(hostId: string) {
@@ -851,7 +899,7 @@ function fmtSize(n: number): string {
 </script>
 
 <template>
-  <div class="term-page">
+  <div class="term-page" :class="termDark ? 'term-dark' : 'term-light'">
     <section class="term-stage">
       <div class="term-tabs" @contextmenu.prevent>
         <div class="tab-strip" @contextmenu.self.prevent>
@@ -881,6 +929,25 @@ function fmtSize(n: number): string {
         </button>
 
         <div class="tab-tools">
+          <!-- 导航被终端挤走之后，从这里能把它叫回来；再点一下收回 -->
+          <button class="icon-btn" :class="{ active: props.sideOpen }"
+                  :title="props.sideOpen ? '收起导航' : '显示导航'"
+                  @click="emit('side', !props.sideOpen)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                 stroke-linejoin="round"><path d="M2.5 3.5h11v9h-11z" /><path d="M6.3 3.5v9" /></svg>
+          </button>
+          <!-- 终端自己的配色，跟页面主题分开 -->
+          <button class="icon-btn" :title="termDark ? '终端换成亮色' : '终端换成暗色'" @click="toggleTermTheme">
+            <svg v-if="termDark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
+                 stroke-linecap="round">
+              <circle cx="8" cy="8" r="3.1" />
+              <path d="M8 1.4v1.5M8 13.1v1.5M1.4 8h1.5M13.1 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M12.7 3.3l-1.1 1.1M4.4 11.6l-1.1 1.1" />
+            </svg>
+            <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13.5 9.6A5.9 5.9 0 1 1 6.4 2.5a4.7 4.7 0 0 0 7.1 7.1z" />
+            </svg>
+          </button>
           <button class="icon-btn" :class="{ active: filesOpen }" title="文件面板"
                   :disabled="!activeTab || activeTab.state !== 'open'" @click="filesOpen = !filesOpen">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
@@ -922,6 +989,9 @@ function fmtSize(n: number): string {
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="menuClear"><span>清屏</span></button>
         <button class="ctx-i" @click="closeMenu(); reconnectTab(activeId)"><span>重连</span></button>
+        <button class="ctx-i" :class="{ off: !canDisconnect }" @click="menuDisconnect">
+          <span>断开连接</span>
+        </button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="applyFontSize(fontSize + 0.5); closeMenu()">
           <span>放大字号</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
@@ -937,6 +1007,10 @@ function fmtSize(n: number): string {
       <div class="ctx-mask" @click="closeTabMenu" @contextmenu.prevent="closeTabMenu"></div>
       <div class="ctx" :style="{ top: tabMenu.y + 'px', left: tabMenu.x + 'px' }">
         <button class="ctx-i" @click="runTab(reconnectTab)"><span>重连</span></button>
+        <button class="ctx-i" :class="{ off: !canTabDisconnect }"
+                @click="canTabDisconnect && runTab(disconnectTab)">
+          <span>断开连接</span>
+        </button>
         <button class="ctx-i" @click="runTab(cloneTab)"><span>克隆标签</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="runTab(closeTab)"><span>关闭</span></button>
@@ -1035,6 +1109,56 @@ function fmtSize(n: number): string {
   min-height: 0;
   display: flex;
   background: var(--bg);
+}
+
+/* 终端自己的两套配色。变量在这一层覆盖，标签栏、终端、文件面板、
+   菜单和弹窗都跟着走，不会出现「暗色终端套一层亮色工具栏」。
+   跟页面主题无关，页面切亮色时终端还是暗的。 */
+.term-page.term-dark {
+  color-scheme: dark;
+  --bg: #0A0E15;
+  --surface: #121A26;
+  --surface-2: #0E151F;
+  --surface-3: #1A2431;
+  --line: #26313F;
+  --line-soft: #1A2330;
+  --text: #CBD5E1;
+  --muted: #94A3B8;
+  --faint: #64748B;
+  --brand: #8FB4FF;
+  --brand-2: #6B90F0;
+  --brand-soft: rgba(107, 144, 240, .16);
+  --brand-line: rgba(107, 144, 240, .42);
+  --ok: #34D399;
+  --ok-soft: rgba(52, 211, 153, .14);
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, .14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, .14);
+  --shadow-pop: 0 20px 48px -20px rgba(0, 0, 0, .85);
+}
+.term-page.term-light {
+  color-scheme: light;
+  --bg: #FBFCFE;
+  --surface: #FFFFFF;
+  --surface-2: #F7F9FB;
+  --surface-3: #EDF1F6;
+  --line: #E3E8EF;
+  --line-soft: #EEF1F5;
+  --text: #1B2432;
+  --muted: #5B6675;
+  --faint: #8A94A3;
+  --brand: #3A5FD0;
+  --brand-2: #5A82E8;
+  --brand-soft: #E9EFFC;
+  --brand-line: #C6D6F8;
+  --ok: #0F7A5A;
+  --ok-soft: #E3F5EE;
+  --warn: #B45309;
+  --warn-soft: #FDF3E3;
+  --danger: #B42318;
+  --danger-soft: #FDECEA;
+  --shadow-pop: 0 18px 48px -18px rgba(15, 23, 42, .35);
 }
 
 /* ---------- 服务器面板 ---------- */
@@ -1227,17 +1351,22 @@ function fmtSize(n: number): string {
 /* xterm 自己会画滚动条，这里只把默认底色染成主题色 */
 :deep(.xterm) { padding: 2px 0 6px; height: 100%; }
 :deep(.xterm-viewport) { background: transparent !important; }
-:deep(.xterm-viewport)::-webkit-scrollbar { width: 10px; }
-/* xterm 6 的滚动条是 div 画的：默认 14px 宽、方角、颜色按前景色兑 20%，
-   浅色主题下就是右边一条深灰实心竖条，压着最后几个字。
-   收窄一半、两头做圆，只在指针过去时加深 */
-:deep(.xterm .xterm-scrollable-element > .scrollbar.vertical) { width: 11px; }
+:deep(.xterm-viewport)::-webkit-scrollbar { width: 0; }
+/* xterm 6 的滚动条是 div 画的：宽度和滑块宽度都由 JS 写在内联样式上（14px），
+   方角、颜色按前景色兑 20%，浅色主题下就是右边一条深灰实心竖条。
+   内联样式只能靠 !important 压过去：容器和滑块一起收到 6px，两头做圆，
+   指针过去才加深 */
+:deep(.xterm .xterm-scrollable-element > .scrollbar.vertical) { width: 6px !important; }
+:deep(.xterm .xterm-scrollable-element > .scrollbar.vertical > .slider) { width: 6px !important; }
 :deep(.xterm .xterm-scrollable-element > .scrollbar > .slider) {
   border-radius: 999px;
-  background: color-mix(in srgb, var(--text) 13%, transparent) !important;
+  background: color-mix(in srgb, var(--text) 20%, transparent) !important;
 }
 :deep(.xterm .xterm-scrollable-element > .scrollbar:hover > .slider),
 :deep(.xterm .xterm-scrollable-element > .scrollbar > .slider:hover) {
-  background: color-mix(in srgb, var(--text) 26%, transparent) !important;
+  background: color-mix(in srgb, var(--text) 34%, transparent) !important;
+}
+:deep(.xterm .xterm-scrollable-element > .scrollbar > .slider.active) {
+  background: color-mix(in srgb, var(--text) 44%, transparent) !important;
 }
 </style>

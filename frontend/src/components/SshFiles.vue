@@ -78,7 +78,7 @@ async function up() {
   await load(i <= 0 ? '/' : path.value.slice(0, i))
 }
 
-async function upload() {
+async function upload(into: string = path.value) {
   if (!props.sessionId || busy.value) return
   let paths: string[] = []
   try {
@@ -90,10 +90,10 @@ async function upload() {
   if (!paths.length) return
   busy.value = '上传中…'
   try {
-    const fails = await api.sshUpload(props.sessionId, path.value, paths)
+    const fails = await api.sshUpload(props.sessionId, into, paths)
     if (fails.length) emit('notify', `${paths.length - fails.length} 个传完，${fails.length} 个失败`)
     else emit('notify', `已上传 ${paths.length} 个文件`)
-    await load(path.value)
+    if (into === path.value) await load(path.value)
   } catch (e: any) {
     emit('notify', '上传失败：' + (e?.message ?? e))
   } finally {
@@ -138,6 +138,56 @@ function remove(f: SshFile) {
   }
 }
 
+// ---------- 复制 / 剪切 / 粘贴 ----------
+//
+// 远端没有「复制到…」这种一步到位的操作，这里的流程跟文件管理器一样：
+// 右键复制或剪切，进到目标目录，再在空白处右键粘贴。
+// 复制走远端的 cp -a，目录会整个递归过去。
+const clip = ref<{ mode: 'copy' | 'move'; item: SshFile } | null>(null)
+
+function joinRemote(dir: string, name: string): string {
+  return dir.endsWith('/') ? dir + name : dir + '/' + name
+}
+
+function parentOf(p: string): string {
+  const i = p.lastIndexOf('/')
+  return i <= 0 ? '/' : p.slice(0, i)
+}
+
+function setClip(mode: 'copy' | 'move', f: SshFile) {
+  clip.value = { mode, item: f }
+  emit('notify', `${mode === 'copy' ? '已复制' : '已剪切'} ${f.name}，到目标目录右键粘贴`)
+}
+
+async function paste(into: string) {
+  const c = clip.value
+  if (!c || !props.sessionId || busy.value) return
+  const target = joinRemote(into, c.item.name)
+  if (target === c.item.path) {
+    emit('notify', c.mode === 'copy' ? '已经在这个目录里了' : '已经在这个目录里了，不用移动')
+    return
+  }
+  // 目录不能搬进自己里面：cp 会一直往下套，直到把盘写满
+  if (c.item.dir && target.startsWith(c.item.path + '/')) {
+    emit('notify', '不能把文件夹放进它自己里面')
+    return
+  }
+  busy.value = c.mode === 'copy' ? '复制中…' : '移动中…'
+  try {
+    if (c.mode === 'copy') await api.sshCopy(props.sessionId, c.item.path, target)
+    else {
+      await api.sshMove(props.sessionId, c.item.path, target)
+      clip.value = null
+    }
+    emit('notify', `${c.item.name} 已${c.mode === 'copy' ? '复制' : '移动'}到 ${into}`)
+    await load(path.value)
+  } catch (e: any) {
+    emit('notify', (c.mode === 'copy' ? '复制失败：' : '移动失败：') + (e?.message ?? e))
+  } finally {
+    busy.value = ''
+  }
+}
+
 function fmtSize(n: number): string {
   if (!n) return ''
   const u = ['B', 'KB', 'MB', 'GB', 'TB']
@@ -161,8 +211,8 @@ const menu = ref<{ x: number; y: number; file: SshFile | null } | null>(null)
 function openMenu(e: MouseEvent, file: SshFile | null) {
   e.preventDefault()
   e.stopPropagation()
-  const w = 168
-  const h = file ? 168 : 128
+  const w = 176
+  const h = file ? 272 : 156
   menu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
@@ -222,7 +272,10 @@ async function copyPath(p: string) {
 }
 
 function onMenuKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && menu.value) { e.stopPropagation(); closeMenu() }
+  if (e.key !== 'Escape') return
+  if (menu.value) { e.stopPropagation(); closeMenu(); return }
+  // esc 顺手把挂着的复制/剪切也取消掉，不然它会一直等着粘贴
+  if (clip.value) clip.value = null
 }
 
 const offs: (() => void)[] = []
@@ -280,7 +333,7 @@ watch(() => props.sessionId, (id) => {
     </div>
 
     <div class="fp-bar">
-      <button class="btn sm" :disabled="!!busy" @click="upload">
+      <button class="btn sm" :disabled="!!busy" @click="upload()">
         <span v-if="busy" class="spinner" style="margin-right:5px"></span>上传
       </button>
       <button class="btn sm" @click="showNewDir = !showNewDir">新建目录</button>
@@ -290,6 +343,17 @@ watch(() => props.sessionId, (id) => {
       <input v-model="newDir" class="input sm mono" placeholder="目录名" autofocus
              @keydown.enter.prevent="createDir" @keydown.esc.prevent="showNewDir = false" />
       <button class="btn sm primary" @click="createDir">建</button>
+    </div>
+
+    <!-- 剪贴板：复制/剪切之后一直挂着，进到目标目录再粘贴 -->
+    <div v-if="clip" class="fp-clip">
+      <span class="fp-clip-text" :title="clip.item.path">
+        {{ clip.mode === 'copy' ? '复制' : '剪切' }} · {{ clip.item.name }}
+      </span>
+      <button class="fp-clip-x" title="取消（esc）" @click="clip = null">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+      </button>
     </div>
 
     <div class="fp-list" @contextmenu.prevent="openMenu($event, null)">
@@ -347,6 +411,23 @@ watch(() => props.sessionId, (id) => {
           <button class="fp-mi" @click="actOn(open)">
             <span>{{ menu.file.dir ? '打开' : '下载' }}</span>
           </button>
+          <!-- 点目录就传进这个目录；点文件就跟它放同一级 -->
+          <button class="fp-mi" :disabled="!!busy"
+                  @click="actOn((f) => upload(f.dir ? f.path : parentOf(f.path)))">
+            <span>上传到这里</span>
+          </button>
+          <button v-if="menu.file.dir && clip" class="fp-mi" :disabled="!!busy"
+                  @click="actOn((f) => paste(f.path))">
+            <span>粘贴到此处</span>
+          </button>
+          <div class="fp-msep"></div>
+          <button class="fp-mi" @click="actOn((f) => setClip('copy', f))">
+            <span>复制</span>
+          </button>
+          <button class="fp-mi" @click="actOn((f) => setClip('move', f))">
+            <span>剪切</span>
+          </button>
+          <div class="fp-msep"></div>
           <button class="fp-mi" @click="actOn(startRename)">
             <span>重命名</span>
           </button>
@@ -359,7 +440,10 @@ watch(() => props.sessionId, (id) => {
           </button>
         </template>
         <template v-else>
-          <button class="fp-mi" :disabled="!!busy" @click="runMenu(upload)">
+          <button class="fp-mi" :disabled="!clip || !!busy" @click="runMenu(() => paste(path))">
+            <span>{{ clip ? `粘贴 ${clip.item.name}` : '粘贴' }}</span>
+          </button>
+          <button class="fp-mi" :disabled="!!busy" @click="runMenu(() => upload())">
             <span>上传文件…</span>
           </button>
           <button class="fp-mi" @click="runMenu(() => { showNewDir = true })">
@@ -418,6 +502,24 @@ watch(() => props.sessionId, (id) => {
 .fp-bar .btn { flex: 1; justify-content: center; }
 .fp-newdir { display: flex; gap: 6px; padding: 0 8px 8px; }
 
+/* 挂着的复制/剪切。贴在列表上方，明确告诉人「还在等粘贴」 */
+.fp-clip {
+  display: flex; align-items: center; gap: 6px;
+  margin: 0 8px 6px; padding: 4px 4px 4px 8px;
+  border: 1px dashed var(--brand-line); border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand); font-size: 10.5px;
+}
+.fp-clip-text {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fp-clip-x {
+  width: 16px; height: 16px; flex: none; border: 0; background: transparent;
+  color: inherit; border-radius: 4px; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.fp-clip-x svg { width: 9px; height: 9px; }
+.fp-clip-x:hover { background: rgba(0, 0, 0, .08); }
+
 .fp-list { flex: 1; overflow-y: auto; padding: 0 4px 8px; min-height: 0; }
 .fp-row {
   display: flex; align-items: center; gap: 7px;
@@ -475,7 +577,7 @@ watch(() => props.sessionId, (id) => {
 /* ---------- 右键菜单 ---------- */
 .fp-mask { position: fixed; inset: 0; z-index: 44; }
 .fp-menu {
-  position: fixed; z-index: 45; width: 160px; padding: 4px;
+  position: fixed; z-index: 45; width: 176px; padding: 4px;
   background: var(--surface); border: 1px solid var(--line);
   border-radius: 10px; box-shadow: var(--shadow-pop);
 }
@@ -485,6 +587,7 @@ watch(() => props.sessionId, (id) => {
   font-size: 11.5px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
   text-align: left; font-family: inherit;
 }
+.fp-mi span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fp-mi:hover { background: var(--surface-3); }
 .fp-mi:disabled { color: var(--faint); cursor: default; }
 .fp-mi:disabled:hover { background: transparent; }
