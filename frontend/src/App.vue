@@ -32,6 +32,10 @@ function toggleSide() {
   sideCollapsed.value = !sideCollapsed.value
   try { localStorage.setItem(SIDE_KEY, sideCollapsed.value ? '1' : '0') } catch { /* 隐私模式写不了 */ }
 }
+// 终端里有会话时整条导航收走，把宽度让给终端。只在这一页生效：
+// 从 ⌘K 跳到别的页，导航得立刻回来，不然连入口都没有
+const termBusy = ref(false)
+const sideGone = computed(() => page.value === 'terminal' && termBusy.value)
 function toggleTheme() {
   setTheme(darkMode.value ? 'light' : 'dark')
 }
@@ -419,7 +423,7 @@ onUnmounted(() => {
 
 <template>
   <div class="app-shell">
-    <aside class="side" :class="{ collapsed: sideCollapsed }">
+    <aside class="side" :class="{ collapsed: sideCollapsed, gone: sideGone }">
       <div class="brand">
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
         <div><b>云栈</b><small>Headscale 桌面端 v{{ state?.appVersion || '' }}</small></div>
@@ -554,7 +558,8 @@ onUnmounted(() => {
 
       <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
         <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->
-        <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify" />
+        <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify"
+                    @immerse="termBusy = $event" />
         <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="page = $event" />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type SshFile, type SshTransfer } from '../api'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -152,9 +152,83 @@ function pct(t: SshTransfer): number {
   return Math.min(100, Math.round((t.done / t.total) * 100))
 }
 
+// ---------- 右键菜单 ----------
+//
+// 不拦的话 WKWebView 会弹自己那套英文菜单（查询 / 翻译 / 用百度搜索），
+// 在这一列文件名上全是废项。这里只留真能用上的几条。
+const menu = ref<{ x: number; y: number; file: SshFile | null } | null>(null)
+
+function openMenu(e: MouseEvent, file: SshFile | null) {
+  e.preventDefault()
+  e.stopPropagation()
+  const w = 168
+  const h = file ? 168 : 128
+  menu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
+    file,
+  }
+}
+
+function closeMenu() { menu.value = null }
+
+// 点完先收菜单再做事：动作里会重载列表，菜单留着就悬在旧位置上了
+function runMenu(fn: () => void) {
+  closeMenu()
+  fn()
+}
+
+// 针对某一行的那几项：取到菜单记下的文件再收菜单，别在闭包里读响应式对象
+function actOn(fn: (f: SshFile) => void) {
+  const f = menu.value?.file
+  closeMenu()
+  if (f) fn(f)
+}
+
+// ---------- 重命名 ----------
+const renaming = ref<{ path: string; name: string } | null>(null)
+
+function startRename(f: SshFile) {
+  renaming.value = { path: f.path, name: f.name }
+  void nextTick(() => {
+    const el = document.querySelector('.fp-rename') as HTMLInputElement | null
+    el?.focus()
+    el?.select()
+  })
+}
+
+async function commitRename() {
+  const r = renaming.value
+  renaming.value = null
+  if (!r) return
+  const name = r.name.trim()
+  if (!name || name === r.path.split('/').pop()) return
+  const dir = path.value.endsWith('/') ? path.value : path.value + '/'
+  try {
+    await api.sshRename(props.sessionId, r.path, dir + name)
+    await load(path.value)
+  } catch (e: any) {
+    emit('notify', '重命名失败：' + (e?.message ?? e))
+  }
+}
+
+async function copyPath(p: string) {
+  try {
+    await api.clipboardWrite(p)
+    emit('notify', '已复制路径')
+  } catch (e: any) {
+    emit('notify', '复制失败：' + (e?.message ?? e))
+  }
+}
+
+function onMenuKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && menu.value) { e.stopPropagation(); closeMenu() }
+}
+
 const offs: (() => void)[] = []
 
 onMounted(() => {
+  window.addEventListener('keydown', onMenuKey, true)
   offs.push(Events.On('weft:ssh-progress', (ev: any) => {
     const t = ev?.data as SshTransfer
     if (!t || t.sessionId !== props.sessionId) return
@@ -173,6 +247,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onMenuKey, true)
   for (const off of offs) { try { off() } catch { /* 忽略 */ } }
 })
 
@@ -217,11 +292,11 @@ watch(() => props.sessionId, (id) => {
       <button class="btn sm primary" @click="createDir">建</button>
     </div>
 
-    <div class="fp-list">
+    <div class="fp-list" @contextmenu.prevent="openMenu($event, null)">
       <div v-if="err" class="fp-err">{{ err }}</div>
       <template v-else>
         <div v-for="f in files" :key="f.path" class="fp-row" :class="{ dir: f.dir }"
-             :title="f.path" @dblclick="open(f)">
+             :title="f.path" @dblclick="open(f)" @contextmenu="openMenu($event, f)">
           <span class="fp-ico" :class="{ dir: f.dir }">
             <svg v-if="f.dir" viewBox="0 0 16 16" fill="currentColor">
               <path d="M2 4.3c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.2c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.3z" />
@@ -230,7 +305,12 @@ watch(() => props.sessionId, (id) => {
               <path d="M4 2.5h5l3 3v8H4z" /><path d="M9 2.5v3h3" />
             </svg>
           </span>
-          <span class="fp-name">{{ f.name }}</span>
+          <input v-if="renaming && renaming.path === f.path" v-model="renaming.name"
+                 class="fp-rename mono" spellcheck="false" autocomplete="off"
+                 @keydown.enter.prevent="commitRename"
+                 @keydown.esc.prevent="renaming = null"
+                 @blur="commitRename" />
+          <span v-else class="fp-name">{{ f.name }}</span>
           <span class="fp-size">{{ f.dir ? '' : fmtSize(f.size) }}</span>
           <button class="fp-del" title="删除" @click.stop="remove(f)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -258,6 +338,40 @@ watch(() => props.sessionId, (id) => {
     <ConfirmDialog v-if="asking" :title="asking.title" :desc="asking.desc"
                    :ok="asking.ok" :tone="asking.tone" :action="asking.action"
                    @close="asking = null" />
+
+    <!-- 右键菜单：列表里点文件名、点空白各有各的项 -->
+    <template v-if="menu">
+      <div class="fp-mask" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
+      <div class="fp-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }">
+        <template v-if="menu.file">
+          <button class="fp-mi" @click="actOn(open)">
+            <span>{{ menu.file.dir ? '打开' : '下载' }}</span>
+          </button>
+          <button class="fp-mi" @click="actOn(startRename)">
+            <span>重命名</span>
+          </button>
+          <button class="fp-mi" @click="actOn((f) => copyPath(f.path))">
+            <span>复制路径</span>
+          </button>
+          <div class="fp-msep"></div>
+          <button class="fp-mi bad" @click="actOn(remove)">
+            <span>删除</span>
+          </button>
+        </template>
+        <template v-else>
+          <button class="fp-mi" :disabled="!!busy" @click="runMenu(upload)">
+            <span>上传文件…</span>
+          </button>
+          <button class="fp-mi" @click="runMenu(() => { showNewDir = true })">
+            <span>新建目录</span>
+          </button>
+          <div class="fp-msep"></div>
+          <button class="fp-mi" @click="runMenu(() => load(path))">
+            <span>刷新</span>
+          </button>
+        </template>
+      </div>
+    </template>
   </aside>
 </template>
 
@@ -349,4 +463,32 @@ watch(() => props.sessionId, (id) => {
 .fp-tr-bar i { display: block; height: 100%; background: var(--brand); transition: width .18s; }
 .fp-tr.bad .fp-tr-bar i { background: var(--danger); }
 .fp-tr-err { font-size: 10px; color: var(--danger); margin-top: 3px; line-height: 1.5; }
+
+/* 行内重命名：把文件名原地变成输入框，字号和列表一致，看不出换了个控件 */
+.fp-rename {
+  flex: 1; min-width: 0; height: 20px; padding: 0 4px; margin: -2px 0;
+  font-size: 11.5px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--brand-line); border-radius: 4px;
+  outline: none;
+}
+
+/* ---------- 右键菜单 ---------- */
+.fp-mask { position: fixed; inset: 0; z-index: 44; }
+.fp-menu {
+  position: fixed; z-index: 45; width: 160px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: var(--shadow-pop);
+}
+.fp-mi {
+  width: 100%; display: flex; align-items: center;
+  border: 0; background: transparent; color: var(--text);
+  font-size: 11.5px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  text-align: left; font-family: inherit;
+}
+.fp-mi:hover { background: var(--surface-3); }
+.fp-mi:disabled { color: var(--faint); cursor: default; }
+.fp-mi:disabled:hover { background: transparent; }
+.fp-mi.bad { color: var(--danger); }
+.fp-mi.bad:hover { background: var(--danger-soft); }
+.fp-msep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
 </style>

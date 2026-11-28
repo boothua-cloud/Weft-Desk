@@ -148,7 +148,7 @@ button { cursor: pointer; }
   overflow: visible;
   /* 高于正文，突出的按钮才不会被内容盖住 */
   z-index: 4;
-  transition: width .2s ease, padding .2s ease;
+  transition: width .2s ease, padding .2s ease, margin .2s ease, opacity .12s ease;
 }
 /* 导航自己滚，脚注和按钮不动。窗口矮的时候也不会把底下的状态挤出去 */
 .side-nav { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; }
@@ -177,6 +177,15 @@ button { cursor: pointer; }
 .side.collapsed .profile-btn { border-color: var(--line-soft); }
 .side.collapsed .profile-btn:hover { border-color: var(--line); }
 html[data-theme="dark"] .side { background: rgba(13, 19, 27, .72); }
+/* 终端里有会话：整条侧栏连把手一起退场，宽度归零，不给终端留一条边。
+   内部宽度是固定的，必须一起裁掉，否则内容会从 0 宽的盒子里溢出来 */
+.side.gone {
+  width: 0; padding: 0; margin-left: 0; margin-right: 0;
+  border-width: 0; border-radius: 0; box-shadow: none;
+  opacity: 0; pointer-events: none; overflow: hidden;
+}
+.side.gone > * { visibility: hidden; }
+.side.gone .side-toggle { display: none; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 

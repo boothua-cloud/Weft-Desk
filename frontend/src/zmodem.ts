@@ -103,6 +103,7 @@ type Transfer = any
 
 export class ZmodemLink {
   private sentry: any
+  private opts: any
   private hooks: ZmodemHooks
   // 正在进行的发送会话：远端敲了 rz 之后它一直在等文件
   private sending: Session | null = null
@@ -113,7 +114,7 @@ export class ZmodemLink {
 
   constructor(hooks: ZmodemHooks) {
     this.hooks = hooks
-    this.sentry = new (Zmodem as any).Sentry({
+    this.opts = {
       // 没有 ZMODEM 的时候，所有字节原样回到终端
       to_terminal: (octets: number[] | Uint8Array) => {
         this.feedTerm(octets instanceof Uint8Array ? octets : new Uint8Array(octets))
@@ -124,7 +125,8 @@ export class ZmodemLink {
       },
       on_detect: (detection: any) => void this.onDetect(detection),
       on_retract: () => { /* 认错了，字节已经回流到终端，什么都不用做 */ },
-    })
+    }
+    this.sentry = new (Zmodem as any).Sentry(this.opts)
   }
 
   // ---------- 终端输出的过滤 ----------
@@ -192,12 +194,16 @@ export class ZmodemLink {
   }
 
   private async onDetect(detection: any) {
-    // 已经有一场传输在进行：拒绝新的，不然两个会话会互相抢字节
-    if (this.busy) {
+    // 上一场还没收尾：库里还挂着一个活跃会话，这时候接新的会把字节拆坏。
+    // 但 busy 也可能是上一场没等到 session_end 留下的死标记，用库里真实的
+    // 会话再核一次——连续 sz / rz 卡在第二次，多半就是标记没清。
+    const live = this.sentry?.get_confirmed_session?.() ?? null
+    if (this.busy && live) {
       detection.deny()
-      this.hooks.notify('已有一个文件传输在进行', 'bad')
+      this.hooks.notify('上一个文件还没传完，等它结束再来一次')
       return
     }
+    this.busy = false
     const session: Session = detection.confirm()
     // 从本机看：type === 'receive' 表示远端在发（sz），'send' 表示远端在收（rz）
     if (session.type === 'receive') {
@@ -205,6 +211,13 @@ export class ZmodemLink {
     } else {
       void this.send(session)
     }
+  }
+
+  // 一场传输结束就把检测器整个换掉。库只清掉自己的 _zsession，
+  // 扫描缓存里还留着上次的尾巴，连续传第二个文件时它可能把这几个字节
+  // 当普通输出吐出来（屏幕上那行 `**B00…`），也可能干脆认不出来。
+  private resetSentry() {
+    if (this.opts) this.sentry = new (Zmodem as any).Sentry(this.opts)
   }
 
   // ---------- 收（远端 sz）----------
@@ -224,7 +237,7 @@ export class ZmodemLink {
           // skip 会回一个 ZSKIP，远端接着问下一个文件；不关会话，
           // 免得远端还有别的文件时直接断掉
           try { xfer.skip() } catch { /* 会话可能已经结束 */ }
-          this.hooks.notify('已拒绝接收 ' + name)
+          this.hooks.notify('已跳过 ' + name)
           return
         }
         try {
@@ -237,9 +250,9 @@ export class ZmodemLink {
           received++
           const bytes = concatPayloads(payloads || [])
           const at = await this.hooks.save(name, bytes)
-          this.hooks.notify(`已收到 ${name}（${fmtSize(bytes.length)}）→ ${at}`, 'ok')
+          this.hooks.notify(`${name} 已保存到 ${at}（${fmtSize(bytes.length)}）`, 'ok')
         } catch (e: any) {
-          this.hooks.notify('接收中断：' + (e?.message ?? e), 'bad')
+          this.hooks.notify('接收失败：' + (e?.message ?? e), 'bad')
         }
       })()
     })
@@ -247,7 +260,9 @@ export class ZmodemLink {
     session.on('session_end', () => {
       this.busy = false
       this.sending = null
-      if (!received && !declined) this.hooks.notify('传输结束，没有收到文件')
+      // 会话收尾之后把检测器换新：下一个 sz / rz 才会被重新扫到
+      this.resetSentry()
+      if (!received && !declined) this.hooks.notify('远端没有发文件就结束了')
     })
     session.start()
   }
@@ -262,7 +277,7 @@ export class ZmodemLink {
       this.abortSend(session, '已拒绝发送')
       return
     }
-    this.hooks.notify('远端在等文件，选一个发过去')
+    this.hooks.notify('等待选择要上传的文件')
 
     let pick: { name: string; bytes: Uint8Array } | null = null
     try {
@@ -270,7 +285,7 @@ export class ZmodemLink {
     } catch { pick = null }
 
     if (!pick) {
-      this.abortSend(session, '已取消发送')
+      this.abortSend(session, '已取消上传')
       return
     }
 
@@ -287,7 +302,7 @@ export class ZmodemLink {
         // rz 回 ZSKIP。lrzsz 默认不覆盖同名文件，这是最常见的原因，
         // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了
         this.hooks.notify(
-          `远端跳过了 ${pick.name}：那里已经有同名文件，远端用 rz -y 才会覆盖。`,
+          `${pick.name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖`,
           'bad',
         )
         await session.close()
@@ -301,12 +316,13 @@ export class ZmodemLink {
       }
       await xfer.end(new Uint8Array(0))
       await session.close()
-      this.hooks.notify(`已发送 ${pick.name}（${fmtSize(pick.bytes.length)}）`, 'ok')
+      this.hooks.notify(`已上传 ${pick.name}（${fmtSize(pick.bytes.length)}）`, 'ok')
     } catch (e: any) {
-      this.hooks.notify('发送失败：' + (e?.message ?? e), 'bad')
+      this.hooks.notify('上传中断：' + (e?.message ?? e), 'bad')
     } finally {
       this.busy = false
       this.sending = null
+      this.resetSentry()
     }
   }
 
@@ -318,6 +334,7 @@ export class ZmodemLink {
     try { this.hooks.toPeer(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
     // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
     void Promise.resolve(session.close()).catch(() => { /* 远端已经放弃 */ })
+    this.resetSentry()
     this.hooks.notify(msg)
   }
 
@@ -325,6 +342,7 @@ export class ZmodemLink {
   abort() {
     this.busy = false
     this.sending = null
+    this.resetSentry()
     clearTimeout(this.holdTimer)
     const rest = this.hold
     this.hold = new Uint8Array(0)

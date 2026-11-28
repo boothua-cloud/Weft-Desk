@@ -16,7 +16,11 @@ import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const props = defineProps<{ state?: any }>()
-const emit = defineEmits<{ (e: 'notify', msg: string): void }>()
+const emit = defineEmits<{
+  (e: 'notify', msg: string): void
+  // 有终端标签时把左侧导航整条收走，终端占满窗口；标签全关掉再放回来
+  (e: 'immerse', on: boolean): void
+}>()
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 // 一个标签 = 一条会话。sessionId 要等后端连上才有，先占位。
@@ -435,15 +439,15 @@ function makeTerm(tab: Tab) {
       if (ask.dir === 'download') {
         const size = ask.size ? `（${fmtSize(ask.size)}）` : ''
         return askConfirm({
-          title: `接收 ${ask.name || '文件'}？`,
-          desc: `远端要发一个文件${size}过来，收下之后放在下载目录。`,
+          title: '接收文件',
+          desc: `远端准备发送 ${ask.name || '一个文件'}${size}，接收后保存到下载目录。`,
           ok: '接收',
         })
       }
       return askConfirm({
-        title: '远端在等文件',
-        desc: '对面敲了 rz，要往那台机器上传东西。同意后选一个本机文件发过去。',
-        ok: '选文件',
+        title: '上传文件',
+        desc: '远端执行了 rz，正在等待接收。选一个本机文件发过去。',
+        ok: '选择文件',
       })
     },
     notify: (m) => emit('notify', m),
@@ -681,6 +685,10 @@ function closeAll() {
   for (const t of [...tabs.value]) closeTab(t.id)
 }
 
+// 标签进出时同步「沉浸」状态：有会话就把侧栏收走，最后一个标签关掉再放回来。
+// 空标签页（还没连任何机器）不收，那时候正是要挑一台服务器
+watch(() => tabs.value.length, (n) => emit('immerse', n > 0))
+
 // ---------- 主机 ----------
 
 async function loadHosts() {
@@ -797,6 +805,7 @@ onUnmounted(() => {
   ro.disconnect()
   for (const off of offs) { try { off() } catch { /* 忽略 */ } }
   closeAll()
+  emit('immerse', false)
 })
 
 // ---------- 编码 ----------
@@ -1219,4 +1228,16 @@ function fmtSize(n: number): string {
 :deep(.xterm) { padding: 2px 0 6px; height: 100%; }
 :deep(.xterm-viewport) { background: transparent !important; }
 :deep(.xterm-viewport)::-webkit-scrollbar { width: 10px; }
+/* xterm 6 的滚动条是 div 画的：默认 14px 宽、方角、颜色按前景色兑 20%，
+   浅色主题下就是右边一条深灰实心竖条，压着最后几个字。
+   收窄一半、两头做圆，只在指针过去时加深 */
+:deep(.xterm .xterm-scrollable-element > .scrollbar.vertical) { width: 11px; }
+:deep(.xterm .xterm-scrollable-element > .scrollbar > .slider) {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 13%, transparent) !important;
+}
+:deep(.xterm .xterm-scrollable-element > .scrollbar:hover > .slider),
+:deep(.xterm .xterm-scrollable-element > .scrollbar > .slider:hover) {
+  background: color-mix(in srgb, var(--text) 26%, transparent) !important;
+}
 </style>
