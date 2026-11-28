@@ -239,6 +239,21 @@ function onFontKey(e: KeyboardEvent) {
   else if (k === '0') { e.preventDefault(); applyFontSize(FONT_DEFAULT) }
 }
 
+// 断线后按任意键重连。终端有焦点时走 onData，这里补上焦点不在终端的情况
+// （刚点过标签栏、工具按钮）。输入框和弹窗里的按键不算，免得打字打到一半被拽走。
+function onAnyKey(e: KeyboardEvent) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape') return
+  if (dialogOpen.value || authAsk.value || asking.value) return
+  // 只在终端页露着的时侯接管按键，切到别的页按空格不该在后台偷偷重连
+  if (!canvas.value || canvas.value.offsetWidth < 60) return
+  const el = e.target as HTMLElement | null
+  const tag = el?.tagName
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return
+  const t = tabs.value.find((x) => x.id === activeId.value)
+  if (!t || t.state !== 'closed') return
+  reconnectTab(t.id)
+}
+
 // ---------- 右键菜单 ----------
 //
 // WebView 自带的是系统菜单（Look Up / Translate / Services…），中文环境里
@@ -391,6 +406,9 @@ function makeTerm(tab: Tab) {
   term.loadAddon(new WebLinksAddon((_, uri) => { void openLink(uri) }))
 
   term.onData((d) => {
+    // 断线之后终端还留着最后几屏，敲任意键就当重连，
+    // 不用再伸手去点标签上的 ↻。放到下一拍再做，别在输入回调里拆掉自己
+    if (tab.state === 'closed') { setTimeout(() => reconnectTab(tab.id), 0); return }
     if (tab.state !== 'open') return
     void api.sshWrite(tab.sessionId, strToB64(d)).catch(() => { /* 断线瞬间丢几个键无所谓 */ })
   })
@@ -749,6 +767,7 @@ onMounted(async () => {
   await loadHosts()
   if (canvas.value) ro.observe(canvas.value)
   window.addEventListener('keydown', onFontKey, true)
+  window.addEventListener('keydown', onAnyKey)
 
   offs.push(Events.On('weft:ssh-data', (ev: any) => {
     const { id, data } = (ev?.data ?? {}) as { id: string; data: string }
@@ -767,13 +786,14 @@ onMounted(async () => {
     tab.state = 'closed'
     tab.err = reason || ''
     inst.get(tab.id)?.zm.abort()
-    inst.get(tab.id)?.term.write(`\r\n\x1b[38;5;245m── ${reason || '连接已断开'}，点标签上的 ↻ 重连 ──\x1b[0m\r\n`)
+    inst.get(tab.id)?.term.write(`\r\n\x1b[38;5;245m── ${reason || '连接已断开'}，按任意键重连 ──\x1b[0m\r\n`)
   }))
 
 })
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onFontKey, true)
+  window.removeEventListener('keydown', onAnyKey)
   ro.disconnect()
   for (const off of offs) { try { off() } catch { /* 忽略 */ } }
   closeAll()
