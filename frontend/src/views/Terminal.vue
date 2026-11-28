@@ -17,6 +17,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const props = defineProps<{ state?: any }>()
 const emit = defineEmits<{ (e: 'notify', msg: string): void }>()
+const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
 // 一个标签 = 一条会话。sessionId 要等后端连上才有，先占位。
 type Tab = {
@@ -147,6 +148,122 @@ type Inst = { term: Terminal; fit: FitAddon; pane: HTMLElement; zm: ZmodemLink }
 const inst = new Map<string, Inst>()
 let seq = 0
 
+// 会话刚建好、标签还没拿到 sessionId 时先到的输出。见 applyResult。
+const orphan = new Map<string, Uint8Array[]>()
+function keepOrphan(id: string, chunk: Uint8Array) {
+  const list = orphan.get(id)
+  if (!list) {
+    orphan.set(id, [chunk])
+    // 一直没人认领就是标签已经没了，别一直占着
+    setTimeout(() => orphan.delete(id), 30000)
+    return
+  }
+  let total = 0
+  for (const c of list) total += c.length
+  if (total > 256 * 1024) return
+  list.push(chunk)
+}
+
+// ---------- 字号 ----------
+//
+// 终端字号是个人偏好，存本地，不分设备也不进配置库。
+const FONT_KEY = 'weft.terminal.font-size'
+const FONT_MIN = 8
+const FONT_MAX = 26
+const FONT_DEFAULT = 12.5
+
+function readFontSize(): number {
+  const v = Number(localStorage.getItem(FONT_KEY))
+  return v >= FONT_MIN && v <= FONT_MAX ? v : FONT_DEFAULT
+}
+
+const fontSize = ref(readFontSize())
+
+function applyFontSize(v: number) {
+  const next = Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(v * 2) / 2))
+  fontSize.value = next
+  try { localStorage.setItem(FONT_KEY, String(next)) } catch { /* 隐私模式写不进去，无所谓 */ }
+  for (const it of inst.values()) {
+    it.term.options.fontSize = next
+    // 隐藏的标签量出来是 0 列，fit 会把终端算坏，等它切回来再量
+    if (it.pane.offsetWidth < 60) continue
+    try { it.fit.fit() } catch { /* 尺寸还在变 */ }
+  }
+  const tab = tabs.value.find((t) => t.id === activeId.value)
+  const d = inst.get(activeId.value)?.fit.proposeDimensions?.()
+  if (tab?.sessionId && d && d.cols > 0) {
+    void api.sshResize(tab.sessionId, d.cols, d.rows).catch(() => {})
+  }
+}
+
+// ⌘/Ctrl + = / - / 0 调字号。Capture 阶段拦，不然 xterm 先把按键当成输入吃掉。
+// esc 顺手把右键菜单收掉。
+function onFontKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && menu.value) { closeMenu(); return }
+  if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+  if (!canvas.value || canvas.value.offsetWidth < 60) return
+  const k = e.key
+  if (k === '=' || k === '+') { e.preventDefault(); applyFontSize(fontSize.value + 0.5) }
+  else if (k === '-' || k === '_') { e.preventDefault(); applyFontSize(fontSize.value - 0.5) }
+  else if (k === '0') { e.preventDefault(); applyFontSize(FONT_DEFAULT) }
+}
+
+// ---------- 右键菜单 ----------
+//
+// WebView 自带的是系统菜单（Look Up / Translate / Services…），中文环境里
+// 既看不懂也不跟主题走。这里全拦下来，换成自己的一份。
+const menu = ref<{ x: number; y: number } | null>(null)
+const menuSel = ref('')
+
+function openMenu(e: MouseEvent) {
+  const it = inst.get(activeId.value)
+  if (!it) return
+  e.preventDefault()
+  menuSel.value = it.term.getSelection()
+  const w = 172
+  const h = 196
+  menu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
+  }
+}
+
+function closeMenu() { menu.value = null }
+
+async function menuCopy() {
+  const text = inst.get(activeId.value)?.term.getSelection() || menuSel.value
+  closeMenu()
+  if (!text) return
+  try {
+    await api.clipboardWrite(text)
+    emit('notify', '已复制')
+  } catch (e: any) {
+    emit('notify', '复制失败：' + (e?.message ?? e))
+  }
+}
+
+async function menuPaste() {
+  closeMenu()
+  const it = inst.get(activeId.value)
+  if (!it) return
+  try {
+    const text = await api.clipboardRead()
+    if (text) it.term.paste(text)
+  } catch (e: any) {
+    emit('notify', '读剪贴板失败：' + (e?.message ?? e))
+  }
+}
+
+function menuSelectAll() {
+  closeMenu()
+  inst.get(activeId.value)?.term.selectAll()
+}
+
+function menuClear() {
+  closeMenu()
+  inst.get(activeId.value)?.term.clear()
+}
+
 // 深浅两套配色。终端背景不用页面底色：那身灰蓝配一屏彩色文字会发花，
 // 用的是比页面稍深一档的中性色。
 function termTheme(dark: boolean) {
@@ -174,7 +291,7 @@ function termTheme(dark: boolean) {
 function makeTerm(tab: Tab) {
   const term = new Terminal({
     fontFamily: '"SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
-    fontSize: 12.5,
+    fontSize: fontSize.value,
     lineHeight: 1.34,
     letterSpacing: 0,
     cursorBlink: true,
@@ -307,6 +424,14 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
     tab.sessionId = res.sessionId
     tab.state = 'open'
     tab.err = ''
+    // 服务端一上 shell 就把提示符吐出来了，那几帧往往比 sshOpen 返回到界面还早，
+    // 事件到的时候标签还没绑 sessionId，按 id 找不到人收——表现为连上了但一片空白，
+    // 非得敲个回车才刷出提示符。先把这些先到的字节补写进去。
+    const early = orphan.get(res.sessionId)
+    if (early) {
+      orphan.delete(res.sessionId)
+      for (const chunk of early) it?.zm.consume(chunk)
+    }
     // 连上之后按实际尺寸再核一次：建连时用的尺寸可能和真正显示出来的差几列，
     // 差一两列时 vim、top 这类全屏程序会画歪
     requestAnimationFrame(() => {
@@ -508,14 +633,16 @@ const offs: (() => void)[] = []
 onMounted(async () => {
   await loadHosts()
   if (canvas.value) ro.observe(canvas.value)
+  window.addEventListener('keydown', onFontKey, true)
 
   offs.push(Events.On('weft:ssh-data', (ev: any) => {
     const { id, data } = (ev?.data ?? {}) as { id: string; data: string }
     if (!id || !data) return
+    const bytes = b64ToBytes(data)
     const tab = tabs.value.find((t) => t.sessionId === id)
-    if (!tab) return
+    if (!tab) { keepOrphan(id, bytes); return }
     const it = inst.get(tab.id)
-    if (it) it.zm.consume(b64ToBytes(data))
+    if (it) it.zm.consume(bytes)
   }))
 
   offs.push(Events.On('weft:ssh-exit', (ev: any) => {
@@ -531,6 +658,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('keydown', onFontKey, true)
   ro.disconnect()
   for (const off of offs) { try { off() } catch { /* 忽略 */ } }
   closeAll()
@@ -617,7 +745,7 @@ function fmtSize(n: number): string {
       </div>
 
       <div class="term-body">
-        <div class="term-canvas" ref="canvas">
+        <div class="term-canvas" ref="canvas" @contextmenu="openMenu">
           <div v-if="!tabs.length" class="term-blank">
             <p class="tb-title">还没有打开的终端</p>
             <p class="tb-sub">点标签栏末尾的 + ，选一台机器连上去。</p>
@@ -634,6 +762,29 @@ function fmtSize(n: number): string {
                   :session-id="activeTab.sessionId" @notify="(m: string) => emit('notify', m)" />
       </div>
     </section>
+
+    <!-- 终端右键菜单：屏蔽系统菜单，只留常用的几项 -->
+    <template v-if="menu">
+      <div class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
+      <div class="ctx" :style="{ top: menu.y + 'px', left: menu.x + 'px' }">
+        <button class="ctx-i" :class="{ off: !menuSel }" @click="menuCopy">
+          <span>复制</span><kbd>{{ isMac ? '⌘C' : 'Ctrl C' }}</kbd>
+        </button>
+        <button class="ctx-i" @click="menuPaste">
+          <span>粘贴</span><kbd>{{ isMac ? '⌘V' : 'Ctrl V' }}</kbd>
+        </button>
+        <button class="ctx-i" @click="menuSelectAll"><span>全选</span></button>
+        <div class="ctx-sep"></div>
+        <button class="ctx-i" @click="menuClear"><span>清屏</span></button>
+        <div class="ctx-sep"></div>
+        <button class="ctx-i" @click="applyFontSize(fontSize + 0.5); closeMenu()">
+          <span>放大字号</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
+        </button>
+        <button class="ctx-i" @click="applyFontSize(fontSize - 0.5); closeMenu()">
+          <span>缩小字号</span><kbd>{{ isMac ? '⌘−' : 'Ctrl −' }}</kbd>
+        </button>
+      </div>
+    </template>
 
     <!-- 服务器面板：贴着 + 展开，搜索、新建、分组都在里面 -->
     <template v-if="pickerOpen">
@@ -813,6 +964,28 @@ function fmtSize(n: number): string {
   color: var(--muted);
 }
 
+/* ---------- 右键菜单 ---------- */
+.ctx-mask { position: fixed; inset: 0; z-index: 44; }
+.ctx {
+  position: fixed; z-index: 45; width: 172px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: var(--shadow-pop);
+}
+.ctx-i {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; border: 0; background: transparent; color: var(--text);
+  font-size: 11.5px; padding: 6px 8px; border-radius: 6px; cursor: pointer;
+  text-align: left; font-family: inherit;
+}
+.ctx-i:hover { background: var(--surface-3); }
+.ctx-i.off { color: var(--faint); cursor: default; }
+.ctx-i.off:hover { background: transparent; }
+.ctx-i kbd {
+  font-family: inherit; font-size: 9.5px; color: var(--faint);
+  letter-spacing: .02em;
+}
+.ctx-sep { height: 1px; background: var(--line-soft); margin: 4px 6px; }
+
 /* ---------- 舞台 ---------- */
 .term-stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .term-tabs {
@@ -829,9 +1002,14 @@ function fmtSize(n: number): string {
 }
 .tab-strip::-webkit-scrollbar { height: 0; width: 0; }
 .tab-add {
-  width: 26px; height: 26px; flex: none; border: 0; background: transparent;
+  width: 26px; height: 29px; flex: none; border: 0; background: transparent;
   border-radius: 6px; color: var(--faint); cursor: pointer; padding: 0;
   display: flex; align-items: center; justify-content: center;
+  /* 和标签同高、同样贴栏底，中线才对得上；按整条栏居中会差 4px。
+     标签自己还往下挪了 1px（top），加号跟着挪 */
+  align-self: flex-end;
+  position: relative;
+  top: 1px;
 }
 .tab-add svg { width: 14px; height: 14px; }
 .tab-add:hover { background: var(--surface-3); color: var(--text); }

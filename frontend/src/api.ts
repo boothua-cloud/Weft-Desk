@@ -533,6 +533,9 @@ export const api = {
   sshPickKeyFile: () => (WeftService as any).SshPickKeyFile() as Promise<string>,
   // 终端里点链接：只放行 http/https，其他协议后端会拒
   openExternal: (url: string) => (WeftService as any).OpenExternalURL(url),
+  // 系统剪贴板：右键菜单的复制/粘贴走这里，不依赖 WebView 的 navigator.clipboard
+  clipboardRead: () => (WeftService as any).ClipboardRead() as Promise<string>,
+  clipboardWrite: (text: string) => (WeftService as any).ClipboardWrite(text),
   sshPickDir: () => (WeftService as any).SshPickDir() as Promise<string>,
   sshUpload: (sessionID: string, remoteDir: string, paths: string[]) =>
     parse<string[]>((WeftService as any).SshUpload(sessionID, remoteDir, JSON.stringify(paths))),

@@ -24,16 +24,20 @@ const asking = ref<{
   action: () => Promise<void> | void
 } | null>(null)
 
-const crumbs = computed(() => {
-  const parts = path.value.split('/').filter(Boolean)
-  const out = [{ name: '/', to: '/' }]
-  let acc = ''
-  for (const p of parts) {
-    acc += '/' + p
-    out.push({ name: p, to: acc })
-  }
-  return out
-})
+// 路径直接敲：输入框平时显示当前路径，回车就跳过去。
+// 认 `~`、`~/xxx`、相对路径（按 home 展开）和绝对路径，展开在后端做。
+const pathBox = ref('')
+
+function syncPathBox() { pathBox.value = path.value }
+
+async function goto(raw: string) {
+  const want = raw.trim()
+  if (!want) { syncPathBox(); return }
+  await load(want)
+  syncPathBox()
+}
+
+watch(path, syncPathBox)
 
 const activeTransfers = computed(() => Object.values(transfers.value))
 
@@ -51,6 +55,7 @@ async function load(p = '', keep = false) {
     files.value = []
   } finally {
     loading.value = false
+    syncPathBox()
   }
 }
 
@@ -186,12 +191,13 @@ watch(() => props.sessionId, (id) => {
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
              stroke-linecap="round"><path d="M9.5 3.5 5 8l4.5 4.5" /></svg>
       </button>
-      <div class="fp-path">
-        <button v-for="(c, i) in crumbs" :key="c.to" class="fp-c"
-                :class="{ last: i === crumbs.length - 1 }" @click="load(c.to)">
-          {{ c.name }}<span v-if="i < crumbs.length - 1" class="sep">/</span>
-        </button>
-      </div>
+      <input v-model="pathBox" class="fp-path-input mono"
+             :title="path" spellcheck="false" autocomplete="off"
+             placeholder="路径，回车跳过去"
+             @focus="($event.target as HTMLInputElement).select()"
+             @blur="syncPathBox()"
+             @keydown.enter.prevent="goto(pathBox)"
+             @keydown.esc.prevent="syncPathBox(); ($event.target as HTMLInputElement).blur()" />
       <button class="fp-act" title="刷新" @click="load(path)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
@@ -276,18 +282,16 @@ watch(() => props.sessionId, (id) => {
 }
 .fp-crumb:disabled { opacity: .3; cursor: default; }
 .fp-crumb svg { width: 12px; height: 12px; }
-.fp-path {
-  flex: 1; min-width: 0; display: flex; align-items: center;
-  overflow-x: auto; white-space: nowrap;
+.fp-path-input {
+  flex: 1; min-width: 0; height: 22px; padding: 0 6px;
+  font-size: 10.5px; color: var(--text);
+  background: var(--surface); border: 1px solid var(--line-soft); border-radius: 5px;
+  outline: none;
 }
-.fp-path::-webkit-scrollbar { height: 0; }
-.fp-c {
-  border: 0; background: transparent; color: var(--faint); font-size: 10.5px;
-  cursor: pointer; padding: 2px 1px; font-family: var(--mono);
+.fp-path-input:hover { border-color: var(--line); }
+.fp-path-input:focus {
+  border-color: var(--brand-line); background: var(--surface);
 }
-.fp-c:hover { color: var(--brand); }
-.fp-c.last { color: var(--text); }
-.sep { color: var(--line); margin: 0 1px; }
 .fp-act {
   width: 22px; height: 22px; flex: none; border: 0; background: transparent;
   color: var(--faint); border-radius: 5px; cursor: pointer; padding: 0;

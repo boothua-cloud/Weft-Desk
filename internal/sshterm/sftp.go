@@ -44,18 +44,15 @@ func (s *Session) dropSFTP() {
 }
 
 // ListDir 列目录。p 为空时用 home。
+//
+// 界面上路径可以直接敲，所以这里要认三种写法：`~`（含 `~/x`）、
+// 相对路径（按 home 展开）、绝对路径。SFTP 的 ReadDir 只认绝对路径。
 func (s *Session) ListDir(p string) (string, []model.SshFile, error) {
 	c, err := s.SFTP()
 	if err != nil {
 		return p, nil, err
 	}
-	if strings.TrimSpace(p) == "" {
-		wd, err := c.Getwd()
-		if err != nil {
-			wd = "/"
-		}
-		p = wd
-	}
+	p = ResolveRemotePath(p, s.Home, c)
 	entries, err := c.ReadDir(p)
 	if err != nil {
 		s.dropSFTP()
@@ -86,6 +83,32 @@ func (s *Session) ListDir(p string) (string, []model.SshFile, error) {
 		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
 	})
 	return p, out, nil
+}
+
+// ResolveRemotePath 把界面上敲的路径变成绝对路径。
+// home 为空时退回 SFTP 的 Getwd（登录目录）。
+func ResolveRemotePath(p, home string, c *sftp.Client) string {
+	p = strings.TrimSpace(p)
+	if home == "" && c != nil {
+		if wd, err := c.Getwd(); err == nil {
+			home = wd
+		}
+	}
+	if home == "" {
+		home = "/"
+	}
+	switch {
+	case p == "":
+		return path.Clean(home)
+	case p == "~":
+		return path.Clean(home)
+	case strings.HasPrefix(p, "~/"):
+		return path.Join(home, p[2:])
+	case strings.HasPrefix(p, "/"):
+		return path.Clean(p)
+	default:
+		return path.Join(home, p)
+	}
 }
 
 // Mkdir 建目录。

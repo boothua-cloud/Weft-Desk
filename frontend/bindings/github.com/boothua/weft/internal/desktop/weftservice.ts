@@ -75,6 +75,20 @@ export function ClearAppIcon(id: string): $CancellablePromise<void> {
     return $Call.ByID(2441498240, id);
 }
 
+/**
+ * ClipboardRead 读系统剪贴板。空剪贴板返回空字符串，不算错。
+ */
+export function ClipboardRead(): $CancellablePromise<string> {
+    return $Call.ByID(1641120261);
+}
+
+/**
+ * ClipboardWrite 把文字放进系统剪贴板。
+ */
+export function ClipboardWrite(text: string): $CancellablePromise<void> {
+    return $Call.ByID(3970917788, text);
+}
+
 export function Connect(): $CancellablePromise<string> {
     return $Call.ByID(2885969597);
 }
