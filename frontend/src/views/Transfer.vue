@@ -1,8 +1,8 @@
 <script setup lang="ts">
-// 数据传输：跟一台设备换数据。
+// 数据传输：跟一台设备换数据，或者拿文件搬。
 //
-// 一屏两行工具 + 一张表，表格里一行一类数据。行右边的 › 展开条目，
-// 取消勾选的就这次不搬；对方那一列要读过清单才有数。
+// 左边三类各一行（开关决定这次搬不搬），右边是当前这一类的明细，
+// 勾哪条搬哪条。动作就三个：读取对方、推送、取回，都在顶部一行。
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   api, type State, type AppBookmark, type ForwardRule, type SshHost,
@@ -31,16 +31,20 @@ const forwards = ref<ForwardRule[]>([])
 const hosts = ref<SshHost[]>([])
 const logs = ref<SyncLog[]>([])
 
-const scopeOn = ref<ScopeID[]>(['apps'])
+// 三类默认都勾：换设备时一般是整份搬
+const scopeOn = ref<ScopeID[]>(['apps', 'forwards', 'ssh'])
+const current = ref<ScopeID>('apps')
+const q = ref('')
+
 const mode = ref<'code' | 'ask'>('code')
 const target = ref('')
 const code = ref('')
-const busy = ref<'' | 'peek' | 'pull' | 'push'>('')
+const busy = ref<'' | 'peek' | 'pull' | 'push' | 'file'>('')
 const msg = ref('')
 const bad = ref(false)
 const showToken = ref(false)
+const showSelf = ref(false)
 const port = ref(4160)
-const openScope = ref<'' | ScopeID>('')
 const peerMenu = ref(false)
 
 const remote = ref<SyncPreview | null>(null)
@@ -78,18 +82,49 @@ const localItems = computed<SyncItem[]>(() => {
   return out
 })
 
-function localOf(id: ScopeID) { return localItems.value.filter(i => i.scope === id) }
+// 抽屉里的条目按类别取全量，不受开关影响——开关关掉的类别也要能看有什么
+function itemsOfScope(id: ScopeID): SyncItem[] {
+  if (id === 'apps') return apps.value.map(a => ({ scope: 'apps', key: 'apps:' + a.url, name: a.name, sub: a.url, at: a.updatedAt }))
+  if (id === 'forwards') {
+    return forwards.value.map(f => ({
+      scope: 'forwards', key: 'forwards:' + f.localPort, name: f.name,
+      sub: `127.0.0.1:${f.localPort} → ${f.target}:${f.targetPort}`, at: '',
+    }))
+  }
+  return hosts.value.map(h => ({ scope: 'ssh', key: 'ssh:' + sshAddr(h), name: h.name, sub: sshAddr(h), at: h.updatedAt }))
+}
+
+function match(i: SyncItem) {
+  const k = q.value.trim().toLowerCase()
+  if (!k) return true
+  return (i.name || '').toLowerCase().includes(k) || (i.sub || '').toLowerCase().includes(k)
+}
+
+// 抽屉里列的东西：本机这一类，加读回来的对方这一类
+const drawerLocal = computed(() => itemsOfScope(current.value).filter(match))
+const drawerRemote = computed(() => (remote.value?.items ?? [])
+  .filter(i => i.scope === current.value).filter(match))
+
+function countOf(id: ScopeID) { return itemsOfScope(id).length }
 function remoteOf(id: ScopeID) { return (remote.value?.items ?? []).filter(i => i.scope === id) }
-function countOf(id: ScopeID) { return info.value?.counts?.[id] ?? 0 }
 function has(id: ScopeID) { return scopeOn.value.includes(id) }
 function isPickedLocal(key: string) { return pickedLocal.value.includes(key) }
 function isPickedRemote(key: string) { return pickedRemote.value.includes(key) }
-function pickedNum(id: ScopeID) { return localOf(id).filter(i => isPickedLocal(i.key)).length }
 
-// 改动时间只到分钟：这一列是给人扫一眼「哪类刚动过」，不需要秒
+const currentLabel = computed(() => SCOPES.find(s => s.id === current.value)?.label ?? '')
+
+// 抽屉底部那句话：勾了几条，取回时说的是对方的、推送说的是本机的
+const pickedNum = computed(() => {
+  const local = pickedLocal.value.filter(k => itemsOfScope(current.value).some(i => i.key === k)).length
+  const peer = remoteOf(current.value).filter(i => isPickedRemote(i.key)).length
+  if (remote.value && peer) return `本机 ${local} 条 · 对方 ${peer} 条`
+  return `选中 ${local} 条`
+})
+
+// 改动时间只到月日：这一列是给人扫一眼「哪类刚动过」，不需要秒
 function lastChange(id: ScopeID) {
   let max = ''
-  for (const i of localOf(id)) if (i.at && i.at > max) max = i.at
+  for (const i of itemsOfScope(id)) if (i.at && i.at > max) max = i.at
   if (!max) return ''
   const d = new Date(max)
   if (Number.isNaN(d.getTime())) return ''
@@ -97,13 +132,16 @@ function lastChange(id: ScopeID) {
   return `${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
-const remoteN = computed(() => (remote.value?.items ?? [])
-  .filter(i => scopeOn.value.includes(i.scope as ScopeID)).length)
-
 const tokenShown = computed(() => {
   const t = info.value?.token ?? ''
-  if (!t) return ''
-  return showToken.value ? t : t.replace(/[A-Z0-9]/g, '•')
+  if (!t) return '—'
+  return showToken.value ? t : t.slice(0, 4) + '-••••'
+})
+
+const statusText = computed(() => {
+  if (!info.value?.enabled) return '本机不对外，别人取不到'
+  if (!info.value.listening) return '隧道还没连上'
+  return `本机可被读取 · ${info.value.selfIP || '100.x'}:${info.value.port}`
 })
 
 function say(text: string, isBad = false) {
@@ -142,24 +180,17 @@ function toggleScope(id: ScopeID) {
   scopeOn.value = has(id)
     ? scopeOn.value.filter(s => s !== id)
     : SCOPES.map(s => s.id).filter(s => has(s) || s === id)
-  // 已经读回来的对方清单留着：勾上一类不该让另一类的清单白读一遍，
-  // 只是把新的这一类里对方那几条也勾上
+  // 已经读回来的对方清单留着：勾上一类不该让另一类的清单白读一遍
   if (remote.value) {
     pickedRemote.value = remote.value.items
       .filter(i => scopeOn.value.includes(i.scope as ScopeID))
       .map(i => i.key)
   }
   pickedLocal.value = localItems.value.map(i => i.key)
-  if (!has(id) && openScope.value === id) openScope.value = ''
-}
-
-function toggleDetail(id: ScopeID) {
-  if (openScope.value === id) { openScope.value = ''; return }
-  if (!has(id)) toggleScope(id)
-  openScope.value = id
 }
 
 function togglePickLocal(key: string) {
+  if (!has(current.value)) return
   pickedLocal.value = pickedLocal.value.includes(key)
     ? pickedLocal.value.filter(k => k !== key)
     : [...pickedLocal.value, key]
@@ -169,13 +200,20 @@ function togglePickRemote(key: string) {
     ? pickedRemote.value.filter(k => k !== key)
     : [...pickedRemote.value, key]
 }
-function pickAllLocal(id: ScopeID) {
-  const keys = localOf(id).map(i => i.key)
-  const all = keys.every(k => pickedLocal.value.includes(k))
+
+function pickAll() {
+  if (!has(current.value)) return
+  const keys = drawerLocal.value.map(i => i.key)
+  const all = keys.length > 0 && keys.every(k => pickedLocal.value.includes(k))
   pickedLocal.value = all
     ? pickedLocal.value.filter(k => !keys.includes(k))
     : Array.from(new Set([...pickedLocal.value, ...keys]))
 }
+
+const allPicked = computed(() => {
+  const keys = drawerLocal.value.map(i => i.key)
+  return keys.length > 0 && keys.every(k => pickedLocal.value.includes(k))
+})
 
 // 换目标、换方式、改同步码，对方那份清单就过期了
 watch([target, mode, code], () => {
@@ -186,7 +224,7 @@ watch([target, mode, code], () => {
 function checkTarget() {
   if (!target.value.trim()) { say('先填对方地址', true); return false }
   if (mode.value === 'code' && !code.value.trim()) { say('还差对方的同步码', true); return false }
-  if (!scopeOn.value.length) { say('先勾一类数据', true); return false }
+  if (!scopeOn.value.length) { say('左边三类都关着，没东西可搬', true); return false }
   return true
 }
 
@@ -200,8 +238,7 @@ async function peek() {
       ? await api.previewSync(t, code.value, scopeOn.value)
       : await api.requestPreview(t, scopeOn.value)
     remote.value = p
-    // 只把勾中的那几类的条目放进来：其余类的条目这次不会搬，留着会让
-    // 「取回选中 N 条」虚高
+    // 只把勾中的那几类的条目放进来：其余类这次不会搬
     pickedRemote.value = p.items.filter(i => scopeOn.value.includes(i.scope as ScopeID)).map(i => i.key)
     say('')
   } catch (err: any) {
@@ -225,8 +262,7 @@ async function pull() {
     await load()
     remote.value = null
     pickedRemote.value = []
-    openScope.value = ''
-    say(result(r))
+    say(result(r, '取回'))
     loadLog()
   } catch (err: any) {
     say('取回失败：' + (err?.message ?? err), true)
@@ -245,7 +281,7 @@ async function push() {
     const r = mode.value === 'ask'
       ? await api.requestSync(t, 'push', scopeOn.value, keys)
       : await api.pushSync(t, code.value, scopeOn.value, keys)
-    say(result(r))
+    say(result(r, '推送'))
   } catch (err: any) {
     say('推送失败：' + (err?.message ?? err), true)
   } finally {
@@ -254,8 +290,8 @@ async function push() {
   }
 }
 
-// 一行说完：应用书签 +3 ~1 · 端口转发 +1
-function result(r: { added: number; updated: number; scopes?: { scope: string; added: number; updated: number }[] }) {
+// 一行说完：完成：应用书签 +3 改 1 · 端口转发 +1
+function result(r: { added: number; updated: number; scopes?: { scope: string; added: number; updated: number }[] }, verb: string) {
   const parts: string[] = []
   for (const s of r.scopes ?? []) {
     if (!s.added && !s.updated) continue
@@ -265,8 +301,43 @@ function result(r: { added: number; updated: number; scopes?: { scope: string; a
     if (s.updated) bits.push(`改 ${s.updated}`)
     parts.push(`${label} ${bits.join(' ')}`)
   }
-  return parts.length ? '完成：' + parts.join(' · ') : '完成：两边一致'
+  return parts.length ? `${verb}完成：` + parts.join(' · ') : `${verb}完成：两边一致`
 }
+
+// ---------- 文件 ----------
+
+async function exportFile() {
+  if (!scopeOn.value.length) { say('左侧三类都关着，没东西可导出', true); return }
+  const keys = pickedLocal.value.filter(k => localItems.value.some(i => i.key === k))
+  busy.value = 'file'
+  say('')
+  try {
+    const path = await api.exportConfig(scopeOn.value, keys)
+    if (!path) return
+    const priv = scopeOn.value.includes('ssh')
+    say(`已导出到 ${path}` + (priv ? '，文件里有明文私钥，别外传' : ''))
+  } catch (err: any) {
+    say('导出失败：' + (err?.message ?? err), true)
+  } finally { busy.value = '' }
+}
+
+async function importFile() {
+  busy.value = 'file'
+  say('')
+  try {
+    const raw = await api.importConfig()
+    if (!raw) return
+    const r = JSON.parse(raw)
+    await load()
+    loadLog()
+    say(result(r, '导入'))
+  } catch (err: any) {
+    say('导入失败：' + (err?.message ?? err), true)
+    loadLog()
+  } finally { busy.value = '' }
+}
+
+// ---------- 本机 ----------
 
 async function toggleEnabled() {
   const next = !(info.value?.enabled ?? false)
@@ -322,7 +393,9 @@ function rotateToken() {
 
 // ---------- 记录 ----------
 
-const DIR_LABEL: Record<string, string> = { pull: '取回', push: '推送', in: '写入' }
+const DIR_LABEL: Record<string, string> = {
+  pull: '取回', push: '推送', in: '写入', export: '导出', import: '导入',
+}
 
 function fmtWhen(raw: string): string {
   const d = new Date(raw)
@@ -332,23 +405,6 @@ function fmtWhen(raw: string): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
-// 侧栏只放得下月日，年份和时分在记录页里看
-function shortDay(raw: string): string {
-  const d = new Date(raw)
-  if (Number.isNaN(d.getTime())) return raw.slice(0, 5)
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
-// 侧栏窄，只留「+4 改1」这种；跳过几条在记录页看
-function sideSummary(l: SyncLog) {
-  if (!l.ok) return '失败'
-  const bits: string[] = []
-  if (l.added) bits.push(`+${l.added}`)
-  if (l.updated) bits.push(`改${l.updated}`)
-  return bits.length ? bits.join(' ') : '一致'
-}
-
 function logScopes(l: SyncLog) {
   const list = (l.scopes ?? []).map(id => SCOPES.find(s => s.id === id)?.label ?? id)
   return list.length ? list.join('、') : '全部'
@@ -356,6 +412,8 @@ function logScopes(l: SyncLog) {
 
 function logSummary(l: SyncLog) {
   if (!l.ok) return ''
+  // 导出没有新增/更新的说法，只说写了多少条
+  if (l.dir === 'export') return l.added ? `${l.added} 条` : ''
   const bits: string[] = []
   if (l.added) bits.push(`+${l.added}`)
   if (l.updated) bits.push(`改 ${l.updated}`)
@@ -389,15 +447,15 @@ function clearLog() {
       </button>
     </div>
 
-    <div v-if="tab === 'run'" class="cols">
-      <div class="pane">
+    <template v-if="tab === 'run'">
       <!-- 对方与授权 -->
-      <div class="bar">
-        <div class="peer-wrap">
-          <input class="input mono" v-model="target" placeholder="对方地址" spellcheck="false" />
-          <button v-if="peers.length" class="peer-caret" title="在线设备" @click="peerMenu = !peerMenu">▾</button>
-          <div v-if="peerMenu" class="peer-menu">
-            <button v-for="p in peers" :key="p.ip" class="peer-item" @click="target = p.ip; peerMenu = false">
+      <div class="devbar">
+        <div class="dev">
+          <span class="dot" :class="target ? 'ok' : 'off'"></span>
+          <input v-model="target" class="devip mono" placeholder="对方地址，或从右边选一台" spellcheck="false" />
+          <button v-if="peers.length" class="devcaret" title="在线设备" @click="peerMenu = !peerMenu">▾</button>
+          <div v-if="peerMenu" class="peermenu">
+            <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">
               <span>{{ p.name || p.ip }}</span>
               <small>{{ p.ip }}</small>
             </button>
@@ -410,14 +468,8 @@ function clearLog() {
         </div>
 
         <input v-if="mode === 'code'" class="input mono code" v-model="code" placeholder="同步码" spellcheck="false" />
-        <span v-else class="seg-hint">对方会收到一次确认</span>
-      </div>
+        <span v-else class="seghint">对方会收到一次确认</span>
 
-      <!-- 动作 -->
-      <div class="acts">
-        <span class="acts-info">
-          <template v-if="remote">对方 {{ remoteN }} 条</template>
-        </span>
         <button class="btn sm ghost" :disabled="!!busy" @click="peek">
           <span v-if="busy === 'peek'" class="spinner"></span>
           {{ busy === 'peek' ? (mode === 'ask' ? '等确认' : '读取中') : '读取对方' }}
@@ -428,121 +480,123 @@ function clearLog() {
         </button>
         <button class="btn sm primary" :disabled="!!busy" @click="pull">
           <span v-if="busy === 'pull'" class="spinner"></span>
-          {{ busy === 'pull' ? (mode === 'ask' ? '等确认' : '取回中')
-            : remote ? `取回选中 ${pickedRemote.length} 条` : '取回' }}
+          {{ busy === 'pull' ? (mode === 'ask' ? '等确认' : '取回中') : '取回' }}
         </button>
       </div>
 
       <p v-if="msg" class="msg" :class="{ bad }">{{ msg }}</p>
 
-      <!-- 数据表 -->
-      <div class="card list">
-        <div class="line head data">
-          <span></span>
-          <span>数据</span>
-          <span class="num">本机</span>
-          <span class="num">对方</span>
-          <span class="when">改动</span>
-          <span></span>
-        </div>
-
-        <div v-for="s in SCOPES" :key="s.id" class="group">
-          <div class="line data" :class="{ on: has(s.id) }" @click="toggleDetail(s.id)">
-            <span class="box" :class="{ on: has(s.id) }" @click.stop="toggleScope(s.id)"></span>
-            <span class="name">
-              {{ s.label }}
-              <span v-if="has(s.id) && pickedNum(s.id) !== countOf(s.id)" class="part">
-                {{ pickedNum(s.id) }}/{{ countOf(s.id) }}
-              </span>
+      <div class="split">
+        <!-- 左：三类 -->
+        <div class="cats">
+          <div v-for="s in SCOPES" :key="s.id" class="cat"
+               :class="{ off: !has(s.id), current: current === s.id }"
+               @click="current = s.id">
+            <span class="ico" :class="'i-' + s.id">
+              <svg v-if="s.id === 'apps'" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" /></svg>
+              <svg v-else-if="s.id === 'forwards'" viewBox="0 0 24 24"><path d="M4 8h13M17 8l-3-3M17 8l-3 3M20 16H7M7 16l3-3M7 16l3 3" /></svg>
+              <svg v-else viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l2.5 2.5L7 15M12 15h4" /></svg>
             </span>
-            <span class="num">{{ countOf(s.id) }}</span>
-            <span class="num" :class="{ none: !remote }">{{ remote ? remoteOf(s.id).length : '—' }}</span>
-            <span class="when">{{ lastChange(s.id) }}</span>
-            <button class="more" :class="{ open: openScope === s.id }"
-                    @click.stop="toggleDetail(s.id)">›</button>
+            <span class="cattxt">
+              <b>{{ s.label }}</b>
+              <small>{{ countOf(s.id) }} 条<template v-if="lastChange(s.id)"> · 改于 {{ lastChange(s.id) }}</template></small>
+            </span>
+            <span class="pair">
+              <b>{{ countOf(s.id) }}</b>
+              <small>本机</small>
+            </span>
+            <span class="pair">
+              <b :class="{ none: !remote }">{{ remote ? remoteOf(s.id).length : '—' }}</b>
+              <small>对方</small>
+            </span>
+            <button class="switch" :class="{ on: has(s.id) }" @click.stop="toggleScope(s.id)"></button>
           </div>
 
-          <div v-if="openScope === s.id" class="detail">
-            <div class="detail-head">
-              <span>本机</span>
-              <button class="mini" @click="pickAllLocal(s.id)">
-                {{ localOf(s.id).length && localOf(s.id).every(i => isPickedLocal(i.key)) ? '全不选' : '全选' }}
-              </button>
-            </div>
-            <div v-for="i in localOf(s.id)" :key="i.key" class="item" @click="togglePickLocal(i.key)">
-              <span class="box sm" :class="{ on: isPickedLocal(i.key) }"></span>
-              <span class="item-name">{{ i.name || i.sub }}</span>
-              <span class="item-sub mono">{{ i.sub }}</span>
-            </div>
-            <div v-if="!localOf(s.id).length" class="detail-empty">本机没有这一类数据</div>
+          <div class="catsfoot">
+            <button class="mini" :disabled="busy === 'file'" @click="exportFile">导出配置</button>
+            <span class="sep"></span>
+            <button class="mini" :disabled="busy === 'file'" @click="importFile">导入配置</button>
+            <span class="foot-note">不联网，ACL 拦不到</span>
+          </div>
+        </div>
 
-            <template v-if="remote">
-              <div class="detail-head"><span>对方</span></div>
-              <div v-for="i in remoteOf(s.id)" :key="i.key" class="item" @click="togglePickRemote(i.key)">
-                <span class="box sm" :class="{ on: isPickedRemote(i.key) }"></span>
-                <span class="item-name">{{ i.name || i.sub }}</span>
-                <span class="item-sub mono">{{ i.sub }}</span>
+        <!-- 右：当前这一类的明细 -->
+        <div class="tf-drawer">
+          <div class="drhead">
+            <div class="drrow">
+              <b>{{ currentLabel }}</b>
+              <small>本机 {{ countOf(current) }}<template v-if="remote"> · 对方 {{ remoteOf(current).length }}</template></small>
+              <button v-if="has(current)" class="mini drall" @click="pickAll">{{ allPicked ? '全不选' : '全选' }}</button>
+            </div>
+            <div class="drsearch">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5 21 21" /></svg>
+              <input v-model="q" placeholder="搜索名称或地址" spellcheck="false" />
+            </div>
+          </div>
+
+          <div class="drbody" :class="{ off: !has(current) }">
+            <div v-if="!has(current)" class="drnote">这一类这次不搬，打开左边的开关才参与。</div>
+            <template v-if="drawerLocal.length">
+              <div class="drsec">本机</div>
+              <div v-for="i in drawerLocal" :key="i.key" class="dritem"
+                   :class="{ sel: isPickedLocal(i.key) }" @click="togglePickLocal(i.key)">
+                <span class="ck" :class="{ on: isPickedLocal(i.key) }">✓</span>
+                <span class="drtxt">
+                  <b>{{ i.name || i.sub }}</b>
+                  <small class="mono">{{ i.sub }}</small>
+                </span>
               </div>
-              <div v-if="!remoteOf(s.id).length" class="detail-empty">对方没有这一类</div>
+            </template>
+            <div v-else-if="!q" class="drnote">本机还没有这一类数据。</div>
+            <div v-else class="drnote">没找到匹配的条目。</div>
+
+            <template v-if="remote && drawerRemote.length">
+              <div class="drsec">对方</div>
+              <div v-for="i in drawerRemote" :key="i.key" class="dritem"
+                   :class="{ sel: isPickedRemote(i.key) }" @click="togglePickRemote(i.key)">
+                <span class="ck" :class="{ on: isPickedRemote(i.key) }">✓</span>
+                <span class="drtxt">
+                  <b>{{ i.name || i.sub }}</b>
+                  <small class="mono">{{ i.sub }}</small>
+                </span>
+              </div>
             </template>
           </div>
+
+          <div class="drfoot">{{ pickedNum }}</div>
         </div>
       </div>
 
-      </div>
-
-      <!-- 本机：常驻一栏，不藏着 -->
-      <aside class="me">
-        <div class="me-head">
-          <span class="dot" :class="info?.enabled ? (info?.listening ? 'ok' : 'warn') : 'off'"></span>
-          <b>本机</b>
-          <button class="switch" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
-        </div>
-
+      <!-- 本机 -->
+      <div class="self">
+        <span class="dot" :class="info?.enabled ? (info?.listening ? 'ok' : 'warn') : 'off'"></span>
+        <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
         <template v-if="info?.enabled">
-          <div class="me-row">
-            <span>地址</span>
-            <code>{{ info.selfIP || '100.x' }}:{{ info.port }}</code>
-          </div>
-          <div class="me-row">
-            <span>同步码</span>
-            <code class="tk" :title="showToken ? '点一下藏起来' : '点一下显示'"
-                  @click="showToken = !showToken">{{ tokenShown }}</code>
-          </div>
-          <div class="me-acts">
-            <button class="mini" :disabled="!info?.token" @click="copyToken">复制</button>
-            <button class="mini" @click="rotateToken">换一个</button>
-          </div>
-          <div class="me-row">
-            <span>端口</span>
-            <input class="input mono port" type="number" v-model.number="port" @change="savePort" />
-          </div>
-          <p v-if="!info.listening" class="me-note">{{ info.error || '隧道还没连上' }}</p>
+          <span class="selfsep"></span>
+          <span class="faint">同步码</span>
+          <button class="tk" :title="showToken ? '点一下藏起来' : '点一下显示'"
+                  @click="showToken = !showToken">{{ tokenShown }}</button>
+          <button class="mini" :disabled="!info?.token" @click="copyToken">复制</button>
+          <button class="mini" @click="rotateToken">换一个</button>
         </template>
-        <p v-else class="me-note">打开后其他设备才能来取或写。</p>
+        <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
+      </div>
 
-        <div v-if="logs.length" class="me-recent">
-          <div class="me-recent-head">
-            <span>最近传输</span>
-            <button class="mini" @click="tab = 'log'">全部</button>
-          </div>
-          <div v-for="l in logs.slice(0, 3)" :key="l.id" class="me-line">
-            <span class="t">{{ shortDay(l.at) }}</span>
-            <span class="d">{{ DIR_LABEL[l.dir] ?? l.dir }} {{ l.peer || '' }}</span>
-            <span class="r" :class="{ bad: !l.ok }">{{ sideSummary(l) }}</span>
-          </div>
-        </div>
-      </aside>
-    </div>
+      <div v-if="showSelf && info?.enabled" class="selfmore">
+        <span class="faint">端口</span>
+        <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
+        <span class="faint">{{ info.error || (info.listening ? '对方按这个端口连过来' : '隧道连上后才开放') }}</span>
+      </div>
+    </template>
 
     <!-- 记录 -->
     <template v-else>
-      <div class="log-bar">
+      <div class="logbar">
         <span class="faint">{{ logs.length ? `${logs.length} 次` : '' }}</span>
         <button class="btn sm ghost" :disabled="!logs.length" style="margin-left:auto" @click="clearLog">清空</button>
       </div>
 
-      <div class="card list">
+      <div class="card tf-list">
         <div class="line head log">
           <span>时间</span>
           <span>方向</span>
@@ -550,7 +604,7 @@ function clearLog() {
           <span>内容</span>
           <span class="num">结果</span>
         </div>
-        <div v-for="l in logs" :key="l.id" class="log-row-wrap">
+        <div v-for="l in logs" :key="l.id" class="logwrap">
           <div class="line log">
             <span class="mono time">{{ fmtWhen(l.at) }}</span>
             <span class="dir" :class="[l.dir, { bad: !l.ok }]">{{ DIR_LABEL[l.dir] ?? l.dir }}</span>
@@ -562,10 +616,10 @@ function clearLog() {
           </div>
           <div v-if="!l.ok && l.error" class="line log err">
             <span></span><span></span><span></span>
-            <span class="err-text">{{ l.error }}</span><span></span>
+            <span class="errtext">{{ l.error }}</span><span></span>
           </div>
         </div>
-        <div v-if="!logs.length" class="detail-empty pad">还没有传输记录</div>
+        <div v-if="!logs.length" class="drempty">还没有传输记录</div>
       </div>
     </template>
 
@@ -574,189 +628,210 @@ function clearLog() {
 </template>
 
 <style scoped>
-.tp { display: flex; flex-direction: column; gap: 10px; max-width: 1160px; padding-bottom: 8px; }
-.tabs { margin-bottom: 2px; }
-/* 主列放表和操作，右列常驻本机状态：宽窗口下不再大片留白 */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 18px; align-items: start; }
-.pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tp { display: flex; flex-direction: column; gap: 11px; max-width: 1120px; padding-bottom: 8px; }
+.tabs { margin-bottom: 1px; }
 .tab-num {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px;
   background: var(--surface-3); color: var(--muted);
   font-size: 10px; line-height: 15px; font-variant-numeric: tabular-nums;
 }
 
-/* ---- 工具行 ---- */
-.bar { display: flex; align-items: center; gap: 8px; }
-.peer-wrap { position: relative; flex: 1; min-width: 0; }
-.peer-wrap .input { padding-right: 28px; }
-.peer-caret {
-  position: absolute; right: 1px; top: 1px; bottom: 1px; width: 26px;
-  border: 0; border-left: 1px solid var(--line); border-radius: 0 7px 7px 0;
-  background: var(--surface); color: var(--faint); font-size: 10px; cursor: pointer;
+/* ---- 对方与授权 ---- */
+.devbar { display: flex; align-items: center; gap: 7px; }
+.dev {
+  position: relative; display: flex; align-items: center; gap: 8px;
+  flex: 1 1 200px; min-width: 150px;
+  height: 36px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
 }
-.peer-caret:hover { color: var(--text); background: var(--surface-3); }
-.peer-menu {
-  position: absolute; z-index: 30; top: 39px; left: 0; right: 0;
+.dev .dot { flex: none; }
+.devip {
+  flex: 1; min-width: 0; height: 100%; border: 0; background: none; outline: none;
+  color: var(--text); font-family: var(--mono); font-size: 12px;
+}
+.devip::placeholder { color: var(--faint); font-family: inherit; }
+.devcaret {
+  flex: none; width: 22px; height: 24px; border: 0; border-radius: 5px;
+  background: none; color: var(--faint); font-size: 10px; cursor: pointer;
+}
+.devcaret:hover { background: var(--surface-3); color: var(--text); }
+.peermenu {
+  position: absolute; z-index: 30; top: 38px; left: 0; right: 0;
   padding: 4px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 9px; box-shadow: 0 10px 28px rgba(16, 24, 40, .12); max-height: 220px; overflow: auto;
+  border-radius: 9px; box-shadow: 0 12px 30px rgba(16, 24, 40, .13); max-height: 220px; overflow: auto;
 }
-.peer-item {
+.peeritem {
   display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px;
   border: 0; border-radius: 6px; background: none; color: var(--text);
   font: inherit; font-size: 12px; text-align: left; cursor: pointer;
 }
-.peer-item:hover { background: var(--surface-2); }
-.peer-item small { margin-left: auto; color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
-.code { width: 200px; flex: none; }
-.seg-hint { flex: 1; font-size: 11px; color: var(--faint); }
+.peeritem:hover { background: var(--surface-2); }
+.peeritem small { margin-left: auto; color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
 
 .seg {
   display: flex; align-items: center; flex: none; height: 36px; padding: 2px; gap: 2px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
 }
 .seg button {
-  height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
+  height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
   color: var(--faint); font: inherit; font-size: 11.5px; cursor: pointer;
 }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.code { width: 176px; flex: none; }
+.seghint { flex: none; font-size: 11px; color: var(--faint); }
+.devbar .btn:last-child { margin-left: auto; }
 
-/* ---- 动作 ---- */
-.acts { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
-.acts-info { flex: 1; font-size: 11px; color: var(--faint); }
 .msg { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .msg.bad { color: var(--danger); }
 
-/* ---- 表 ---- */
-.list { padding: 4px 0; }
-.line { display: grid; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; }
-.line.data { grid-template-columns: 20px 1fr 48px 48px 56px 20px; height: 38px; }
-.line.head {
-  height: 30px; font-size: 10.5px; color: var(--faint); letter-spacing: .02em;
-  border-bottom: 1px solid var(--line-soft);
-}
-.line.on { background: color-mix(in srgb, var(--brand) 5%, transparent); }
-.group + .group .line:not(.head) { border-top: 1px solid var(--line-soft); }
-.line:not(.head) { cursor: pointer; }
-.line:not(.head):hover { background: var(--surface-2); }
-.line.on:not(.head):hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
-.name { font-weight: 600; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.part { font-weight: 400; font-size: 10.5px; color: var(--brand); font-variant-numeric: tabular-nums; }
-.num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.num.none { color: var(--faint); }
-.when { text-align: right; font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* ---- 左清单 + 右明细 ---- */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 322px; gap: 12px; align-items: start; }
 
-.box {
-  display: grid; place-items: center; width: 14px; height: 14px;
-  border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+.cats {
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  overflow: hidden; box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
 }
-.box.sm { width: 13px; height: 13px; }
-.box.on { background: var(--brand); border-color: var(--brand); }
-.box.on:after { content: "✓"; color: #fff; font-size: 10px; line-height: 12px; }
+.cat { display: flex; align-items: center; gap: 11px; padding: 12px 14px; cursor: pointer; }
+.cat + .cat { border-top: 1px solid var(--line-soft); }
+.cat:hover { background: var(--surface-2); }
+.cat.current { background: color-mix(in srgb, var(--brand) 4%, transparent); box-shadow: inset 2px 0 0 var(--brand); }
+.cat.off .cattxt b { color: var(--muted); }
+.cat.off .ico { filter: grayscale(1); opacity: .5; }
 
-.more {
-  width: 20px; height: 20px; border: 0; border-radius: 5px; background: none;
-  color: var(--faint); font: inherit; font-size: 13px; line-height: 1; cursor: pointer;
-  transition: transform .15s, color .15s;
-}
-.more:hover { color: var(--text); background: var(--surface-3); }
-.more.open { transform: rotate(90deg); color: var(--text); }
+.ico { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+.ico svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.i-apps { background: var(--brand-soft); color: var(--brand); }
+.i-forwards { background: var(--info-soft); color: var(--info); }
+.i-ssh { background: var(--warn-soft, #FDF3E3); color: var(--warn, #B45309); }
 
-/* 展开的条目 */
-.detail { padding: 2px 14px 8px 42px; background: var(--surface-2); }
-.detail-head {
+.cattxt { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.cattxt b { font-size: 12.5px; font-weight: 600; }
+.cattxt small { font-size: 10.5px; color: var(--faint); }
+.pair { margin-left: auto; text-align: right; flex: none; width: 40px; }
+.pair b { display: block; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pair b.none { color: var(--faint); }
+.pair small { display: block; margin-top: 2px; font-size: 9.5px; color: var(--faint); letter-spacing: .04em; }
+.cat .switch { flex: none; margin-left: 4px; }
+
+.catsfoot {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 0 2px; font-size: 10.5px; color: var(--faint); letter-spacing: .02em;
+  margin-top: auto; padding: 9px 14px;
+  border-top: 1px solid var(--line-soft); background: var(--surface-2);
 }
+.catsfoot .sep { width: 1px; height: 11px; background: var(--line); }
+.foot-note { margin-left: auto; font-size: 10.5px; color: var(--faint); }
 .mini {
-  border: 0; background: none; color: var(--brand); font: inherit; font-size: 10.5px; cursor: pointer; padding: 0;
+  border: 0; background: none; color: var(--brand); font: inherit; font-size: 11px;
+  cursor: pointer; padding: 0;
 }
 .mini:hover { text-decoration: underline; }
-.item {
-  display: flex; align-items: center; gap: 8px;
-  padding: 4px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer;
+.mini:disabled { color: var(--faint); cursor: default; text-decoration: none; }
+
+.tf-drawer {
+  display: flex; flex-direction: column; min-width: 0; max-height: 468px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04); overflow: hidden;
 }
-.item:hover { background: var(--surface-3); }
-.item-name { font-size: 11.5px; white-space: nowrap; }
-.item-sub {
-  min-width: 0; font-size: 10.5px; color: var(--faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.drhead { flex: none; padding: 12px 13px 10px; border-bottom: 1px solid var(--line-soft); }
+.drrow { display: flex; align-items: baseline; gap: 8px; }
+.drrow b { font-size: 12.5px; font-weight: 600; }
+.drrow small { font-size: 10.5px; color: var(--faint); }
+.drall { margin-left: auto; }
+.drsearch {
+  display: flex; align-items: center; gap: 7px; height: 30px; margin-top: 9px; padding: 0 9px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); color: var(--faint);
 }
-.detail-empty { padding: 6px 0; font-size: 11px; color: var(--faint); }
-.detail-empty.pad { padding: 20px 14px; }
+.drsearch svg { width: 12px; height: 12px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.drsearch input {
+  flex: 1; min-width: 0; border: 0; background: none; outline: none;
+  color: var(--text); font: inherit; font-size: 11.5px;
+}
+.drsearch input::placeholder { color: var(--faint); }
+
+.drbody { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 7px 8px; }
+.drbody.off { opacity: .55; }
+.drnote { padding: 10px 8px; font-size: 11px; color: var(--faint); line-height: 1.6; }
+.drsec {
+  padding: 8px 8px 4px; font-size: 9.5px; letter-spacing: .06em;
+  color: var(--faint); text-transform: uppercase;
+}
+.dritem { display: flex; align-items: center; gap: 9px; padding: 6px 7px; border-radius: 7px; cursor: pointer; }
+.dritem:hover { background: var(--surface-2); }
+.dritem.sel { background: color-mix(in srgb, var(--brand) 5%, transparent); }
+.dritem.sel:hover { background: color-mix(in srgb, var(--brand) 8%, transparent); }
+.ck {
+  flex: none; width: 15px; height: 15px; border-radius: 50%;
+  border: 1.5px solid var(--line); display: grid; place-items: center;
+  color: transparent; font-size: 9px; line-height: 1;
+}
+.ck.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.drtxt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.drtxt b { font-size: 11.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drtxt small { font-size: 10px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drfoot {
+  flex: none; padding: 10px 13px; border-top: 1px solid var(--line-soft);
+  background: var(--surface-2); font-size: 11px; color: var(--muted);
+}
 
 /* ---- 本机 ---- */
-.me {
-  display: flex; flex-direction: column; gap: 9px;
-  padding: 12px 13px 13px;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+.self {
+  display: flex; align-items: center; gap: 9px;
+  padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px;
+  background: var(--surface); font-size: 11.5px;
 }
-.me-head { display: flex; align-items: center; gap: 7px; font-size: 12px; }
-.me-head b { font-weight: 600; }
-.me-head .switch { margin-left: auto; }
-.me-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
-.me-row > span { flex: none; width: 38px; font-size: 10.5px; color: var(--faint); }
-.me-row code {
-  min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.selfst { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
+.selfst:hover { color: var(--text); }
+.selfsep { width: 1px; height: 11px; background: var(--line); }
+.tk {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font-family: var(--mono); font-size: 11px; color: var(--text); letter-spacing: .04em;
 }
-.me-row .tk { cursor: pointer; letter-spacing: .04em; }
-.me-row .tk:hover { color: var(--brand); }
-.me-acts { display: flex; align-items: center; gap: 12px; padding-left: 46px; }
-.me-acts .mini:disabled { color: var(--faint); cursor: default; text-decoration: none; }
-.me-row .port { width: 74px; height: 26px; font-size: 11px; }
-.me-note { margin: 0; font-size: 11px; color: var(--faint); line-height: 1.55; }
-.me-recent {
-  display: flex; flex-direction: column; gap: 2px;
-  margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--line-soft);
+.tk:hover { color: var(--brand); }
+.selfsw { margin-left: auto; }
+.selfmore {
+  display: flex; align-items: center; gap: 8px; margin-top: -4px; padding: 0 12px;
+  font-size: 11px;
 }
-.me-recent-head {
-  display: flex; align-items: center; justify-content: space-between;
-  margin-bottom: 3px; font-size: 10.5px; color: var(--faint);
-}
-.me-line {
-  display: flex; align-items: center; gap: 7px;
-  height: 21px; font-size: 10.5px; color: var(--muted);
-}
-.me-line .t { flex: none; font-family: var(--mono); color: var(--faint); }
-.me-line .d {
-  flex: 1; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.me-line .r { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
-.me-line .r.bad { color: var(--danger); }
+.portnum { width: 76px; height: 26px; font-size: 11px; }
 
 /* ---- 记录 ---- */
-.log-bar { display: flex; align-items: center; }
-.line.log { grid-template-columns: 92px 44px 130px 1fr 52px; height: 40px; cursor: default; }
-.line.log:hover { background: none; }
+.logbar { display: flex; align-items: center; }
+.tf-list { padding: 4px 0; }
+.line { display: grid; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; }
+.line.head { height: 30px; font-size: 10.5px; color: var(--faint); border-bottom: 1px solid var(--line-soft); }
+.line.log { grid-template-columns: 92px 44px 130px 1fr 52px; height: 40px; }
 .line.log .time { color: var(--faint); font-size: 10.5px; }
 .line.log .peer { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line.log .what { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .line.log .what em { font-style: normal; color: var(--faint); margin-left: 8px; }
-.log-row-wrap + .log-row-wrap { border-top: 1px solid var(--line-soft); }
+.num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.logwrap + .logwrap { border-top: 1px solid var(--line-soft); }
 .dir {
   justify-self: start; padding: 1px 6px; border-radius: 5px;
   background: var(--surface-2); border: 1px solid var(--line);
   color: var(--muted); font-size: 10px;
 }
 .dir.pull { color: var(--brand); border-color: var(--brand-line); background: var(--brand-soft); }
-.dir.in { color: var(--info); border-color: color-mix(in srgb, var(--info) 24%, transparent); background: var(--info-soft); }
+.dir.in, .dir.import { color: var(--info); border-color: color-mix(in srgb, var(--info) 24%, transparent); background: var(--info-soft); }
 .dir.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 26%, transparent); background: var(--danger-soft); }
 .line.log.err { height: auto; padding-bottom: 10px; align-items: start; }
-.line.log.err:hover { background: none; }
-.err-text { grid-column: 4 / 5; font-size: 11px; color: var(--danger); line-height: 1.6; word-break: break-word; }
+.errtext { grid-column: 4 / 5; font-size: 11px; color: var(--danger); line-height: 1.6; word-break: break-word; }
 .tag { margin: 0; font-size: 10px; padding: 1px 7px; }
+.drempty { padding: 20px 14px; font-size: 11px; color: var(--faint); }
 
-@media (max-width: 1000px) {
-  .cols { grid-template-columns: minmax(0, 1fr); }
-  .me { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-  .me-head { width: 100%; }
-  .me-note { width: 100%; }
-  .me-recent { width: 100%; margin-top: 0; padding-top: 0; border-top: 0; }
+@media (max-width: 1040px) {
+  .split { grid-template-columns: minmax(0, 1fr); }
+  .tf-drawer { max-height: 300px; }
 }
-@media (max-width: 880px) {
-  .line.data { grid-template-columns: 20px 1fr 44px 44px 20px; }
-  .line.data .when { display: none; }
+@media (max-width: 960px) {
+  .devbar { flex-wrap: wrap; }
+  .dev { flex: 1 1 100%; }
+  .code { flex: 1 1 140px; width: auto; }
+  .devbar .btn:last-child { margin-left: 0; }
+  .line.log { grid-template-columns: 92px 44px 1fr 52px; }
+  .line.log .what { display: none; }
+  .line.head.log span:nth-child(3) { grid-column: 3 / 5; }
 }
 </style>

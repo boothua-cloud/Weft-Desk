@@ -543,6 +543,10 @@ export const api = {
   // 传输记录：谁跟谁、搬了哪几类、成没成
   syncLog: (limit = 200) => parse<SyncLog[]>(WeftService.SyncLog(limit)),
   clearSyncLog: () => WeftService.ClearSyncLog(),
+  // 不联网的搬法：写成文件、另一台读进去。取消对话框时回空串
+  exportConfig: (scopes: string[], keys: string[]) =>
+    WeftService.ExportConfig(scopes, keys) as unknown as Promise<string>,
+  importConfig: () => WeftService.ImportConfig() as unknown as Promise<string>,
 
   // 端口转发
   forwards: () => parse<ForwardView>(WeftService.ListForwards()),

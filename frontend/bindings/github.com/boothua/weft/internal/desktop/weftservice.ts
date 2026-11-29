@@ -220,6 +220,17 @@ export function ExpireDevice(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * ExportConfig 把挑中的数据写成一个文件，返回落盘路径；
+ * 用户在保存框里取消时返回空串，界面据此不吭声。
+ * 
+ * 这条路径不联网：ACL 把两台设备隔开、子网路由没批、两边版本对不上，
+ * 都能靠它把配置搬过去。
+ */
+export function ExportConfig(scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(3853594445, scopes, keys);
+}
+
+/**
  * ExportDiagBundle 生成一个可以直接发给别人看的诊断包。
  * 
  * 生成过程不发任何网络请求（除了本机已有的状态），自检和分层诊断各有超时，
@@ -306,6 +317,14 @@ export function GetState(): $CancellablePromise<string> {
  */
 export function GetSync(): $CancellablePromise<string> {
     return $Call.ByID(3459382812);
+}
+
+/**
+ * ImportConfig 选一个配置文件，按合并规则并进本机。
+ * 返回结果 JSON；取消时返回空串。
+ */
+export function ImportConfig(): $CancellablePromise<string> {
+    return $Call.ByID(1624616510);
 }
 
 /**

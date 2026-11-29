@@ -7,10 +7,15 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/boothua/weft/internal/appsync"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // syncToken 取本机同步码。mint 为 true 时没有就生成一个。
@@ -214,6 +219,92 @@ func (s *WeftService) SyncLog(limit int) (string, error) {
 
 func (s *WeftService) ClearSyncLog() error {
 	return s.store.ClearSyncLog()
+}
+
+// ExportConfig 把挑中的数据写成一个文件，返回落盘路径；
+// 用户在保存框里取消时返回空串，界面据此不吭声。
+//
+// 这条路径不联网：ACL 把两台设备隔开、子网路由没批、两边版本对不上，
+// 都能靠它把配置搬过去。
+func (s *WeftService) ExportConfig(scopes, keys []string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("还没准备好，稍等一下")
+	}
+	data, err := ss.Export(scopes, keys)
+	if err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("云栈配置-%s.weft.json", time.Now().Format("20060102-1504"))
+	path, err := s.pickSavePath("导出配置", name, []application.FileFilter{
+		{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
+		{DisplayName: "JSON 文件", Pattern: "*.json"},
+	})
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", nil
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return "", fmt.Errorf("写不了这个位置：%v", err)
+	}
+	// 文件权限只给本人：里面是明文私钥
+	_ = os.Chmod(path, 0o600)
+	_, host := s.selfPlace()
+	s.store.AddSyncLog(model.SyncLog{
+		Dir: "export", Peer: host, Scopes: scopes, OK: true,
+		Added: strings.Count(string(data), "\"id\":"),
+	})
+	return path, nil
+}
+
+// ImportConfig 选一个配置文件，按合并规则并进本机。
+// 返回结果 JSON；取消时返回空串。
+func (s *WeftService) ImportConfig() (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("还没准备好，稍等一下")
+	}
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", fmt.Errorf("没找到主窗口")
+	}
+	path, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "导入配置",
+		CanChooseFiles:          true,
+		CanChooseDirectories:    false,
+		AllowsMultipleSelection: false,
+		Filters: []application.FileFilter{
+			{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
+			{DisplayName: "JSON 文件", Pattern: "*.json"},
+		},
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("读不了 %s", filepath.Base(path))
+	}
+	res, err := ss.Import(data)
+	if err != nil {
+		s.logSync("import", filepath.Base(path), nil, res, err)
+		return "", err
+	}
+	var scopes []string
+	for _, one := range res.Scopes {
+		scopes = append(scopes, one.Scope)
+	}
+	s.logSync("import", filepath.Base(path), scopes, res, nil)
+	s.store.AddAudit("", "导入配置",
+		fmt.Sprintf("从 %s 导入：新增 %d、更新 %d", filepath.Base(path), res.Added, res.Updated), nil)
+	return toJSON(res)
 }
 
 // RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和
