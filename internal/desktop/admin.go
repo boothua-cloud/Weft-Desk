@@ -2,9 +2,11 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 )
@@ -247,13 +249,20 @@ func (s *WeftService) BatchAPIKeys(ctx context.Context, keys []KeyRef, op string
 
 func (s *WeftService) GetPolicy() (string, error) {
 	p, err := s.cp.Policy()
+	// 服务端库里还没有策略：空就是空。不能拿缓存顶替——用户会以为自己看到的是
+	// 线上内容，保存又被「连不上」拦住，明明接口是通的
+	if errors.Is(err, controlplane.ErrNoPolicy) {
+		return wrapOne(model.Policy{Content: "", Source: "empty"})
+	}
 	if err != nil {
-		// 服务端连不上时给最后一次拿到的原文。策略是改坏代价最大的东西，
-		// 界面上宁可标着「这是某时的缓存」，也别让人对着空白页发呆
+		// 读不到时给最后一次拿到的原文。策略是改坏代价最大的东西，
+		// 界面上宁可标着「这是某时的缓存」，也别让人对着空白页发呆。
+		// 原因一并带出去：401 和超时不是一回事，界面要说得出是哪一种
 		var cached model.Policy
 		if ts, ok := s.store.CacheRead(s.cacheKey("policy"), &cached); ok {
 			cached.UpdatedAt = fmtTime(parseTS(ts))
 			cached.Source = "cache"
+			cached.Reason = policyFailReason(err)
 			return wrapOne(cached)
 		}
 		return "", err
@@ -261,6 +270,27 @@ func (s *WeftService) GetPolicy() (string, error) {
 	p.Source = "live"
 	_ = s.store.CachePut(s.cacheKey("policy"), p)
 	return wrapOne(p)
+}
+
+// policyFailReason 把读策略失败的原因压成一句能直接放进横幅的话。
+// 401/403 是钥匙的问题，换网络、等一会儿都不会好，得说清是这一种；
+// 其余给原始报错的摘要，别用「服务端连不上」把不同的毛病说成一件事。
+func policyFailReason(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case controlplane.IsRejected(err):
+		return "服务端不接受这把管理 API Key（401），去「设置 → 连接」重新填一把"
+	}
+	// 报错里常带整条 URL，横幅放不下，取第一行再截断
+	msg := err.Error()
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		msg = msg[:i]
+	}
+	if r := []rune(msg); len(r) > 120 {
+		msg = string(r[:119]) + "…"
+	}
+	return msg
 }
 
 func (s *WeftService) SavePolicy(ctx context.Context, content string) error {

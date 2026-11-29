@@ -260,7 +260,7 @@ export interface APIKey {
   id: string; prefix: string; expires: string; created: string; lastSeen: string; status: string
   isCurrent?: boolean
 }
-export interface PolicyDoc { content: string; updatedAt: string; source?: string }
+export interface PolicyDoc { content: string; updatedAt: string; source?: string; reason?: string }
 export interface HealthInfo { database: boolean }
 export interface AppBookmark {
   id: string

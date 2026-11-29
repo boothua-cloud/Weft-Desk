@@ -196,9 +196,13 @@ type PolicyVersion struct {
 type Policy struct {
 	Content   string `json:"content"`
 	UpdatedAt string `json:"updatedAt"`
-	// live 是刚从服务端读到的；cache 表示服务端不通，内容是本地缓存，
-	// UpdatedAt 也就是缓存的写入时间
+	// live 是刚从服务端读到的；cache 表示读不到线上，内容是本地缓存，
+	// UpdatedAt 也就是缓存的写入时间；empty 表示服务端库里还没有策略，
+	// 这时 Content 是空的，不是缓存，也不该拦住保存
 	Source string `json:"source"`
+	// Reason 只在 cache 时有值：读不到线上的原因（401、500 原文、超时）。
+	// 界面据此说清是钥匙不对还是网络断了，不再一律写「服务端连不上」
+	Reason string `json:"reason,omitempty"`
 }
 
 type AppBookmark struct {

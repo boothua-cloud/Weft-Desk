@@ -866,16 +866,28 @@ func (c *HeadscaleCP) DeleteAPIKey(prefix, id string) error {
 
 // ---- 策略 ----
 
+// ErrNoPolicy 表示服务端库里还没有策略，不是「连不上」。
+//
+// headscale 的 database 策略模式在一条策略都没存过时会回 500，原文是
+// loading ACL from database: acl policy not found。以前这条和网络错误一样被
+// 当成「服务端连不上」，界面于是拿本地缓存顶上并锁住保存，用户看到的策略
+// 其实是上一次的，还以为是线上内容。空就是空，得让界面能分开处理。
+var ErrNoPolicy = errors.New("服务端还没有 ACL 策略")
+
 func (c *HeadscaleCP) Policy() (model.Policy, error) {
 	var v struct {
 		Policy    string `json:"policy"`
 		UpdatedAt string `json:"updatedAt"`
 	}
 	if _, err := DoJSON("GET", c.url("/api/v1/policy"), c.bearer(), nil, &v); err != nil {
+		msg := err.Error()
+		// database 模式下的「一条策略都没有」：不是故障，是还没写
+		if strings.Contains(msg, "acl policy not found") {
+			return model.Policy{}, ErrNoPolicy
+		}
 		// headscale 在没配策略文件时会回 500，原文是
 		// reading policy from path "": open : no such file or directory
 		// 这不是客户端问题，直接告诉用户去哪改
-		msg := err.Error()
 		if strings.Contains(msg, "reading policy from path") || strings.Contains(msg, "no such file or directory") {
 			return model.Policy{}, fmt.Errorf("服务端未配置 ACL 策略文件。在 headscale 的 config.yaml 里加上：\n" +
 				"policy:\n  mode: file\n  path: /etc/headscale/acl.hujson\n" +

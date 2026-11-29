@@ -69,12 +69,15 @@ const check = ref<{ kind: 'ok' | 'warn' | 'err'; text: string } | null>(null)
 const busy = ref(false)
 const loading = ref(false)
 const checking = ref(false)
-// 服务端不通时读到的是本地缓存，页面顶部要标出来
-const cacheInfo = ref<{ updatedAt: string } | null>(null)
+// 服务端不通时读到的是本地缓存，页面顶部要标出来；原因一并收着，
+// 401 和超时不是一回事，说法得分开
+const cacheInfo = ref<{ updatedAt: string; reason: string } | null>(null)
+// 服务端库里一条策略都没有：这不是故障，界面给张白纸让人写第一份
+const noPolicy = ref(false)
 // 手里是缓存就不能存：这时候的线上现状不知道，写回去会盖掉别人的改动。
 // 页面里的编辑照旧允许，只是「保存并应用」按不动。
 const stale = computed(() => !!cacheInfo.value)
-const staleHint = '服务端连不上，先恢复连接再保存'
+const staleHint = computed(() => (cacheInfo.value?.reason ? `读不到线上策略：${cacheInfo.value.reason}` : '服务端连不上，先恢复连接再保存'))
 // 服务端 policy.mode: file 时接口只能读不能写。存一次就记住，
 // 免得用户反复点「保存并应用」看同一个 500。
 const policyLocked = ref(false)
@@ -231,7 +234,8 @@ async function load() {
       api.users().catch(() => null),
     ])
     doc.value = p
-    cacheInfo.value = p.source === 'cache' ? { updatedAt: p.updatedAt } : null
+    cacheInfo.value = p.source === 'cache' ? { updatedAt: p.updatedAt, reason: p.reason ?? '' } : null
+    noPolicy.value = p.source === 'empty'
     devices.value = dv?.items ?? []
     users.value = us?.items ?? []
     text.value = doc.value.content
@@ -359,8 +363,9 @@ async function save() {
     if (doc.source === 'cache') {
       // 拿到的是本地缓存，等于不知道线上现在长什么样，这时候写回去
       // 会把别人期间改的内容整份盖掉
-      check.value = { kind: 'err', text: '服务端连不上，读不到线上策略。恢复连接再保存，免得把别人的改动盖掉。' }
-      emit('notify', '服务端连不上，未保存')
+      const why = doc.reason || '服务端没有响应'
+      check.value = { kind: 'err', text: `读不到线上策略：${why}。恢复后再保存，免得把别人的改动盖掉。` }
+      emit('notify', '读不到线上策略，未保存')
       return
     }
     live = doc.content
@@ -674,8 +679,12 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       </div>
 
       <div v-if="cacheInfo" class="notice info acl-notice cache-line">
-        <span>服务端连不上，读到的是 {{ cacheInfo.updatedAt || '上次' }} 的缓存。要保存得先恢复连接。</span>
+        <span>读不到线上策略：{{ cacheInfo.reason || '服务端没有响应' }}。下面是 {{ cacheInfo.updatedAt || '上次' }} 的缓存，恢复前不能保存。</span>
         <button class="link-btn" :disabled="loading" @click="load">重试</button>
+      </div>
+      <div v-else-if="noPolicy" class="notice info acl-notice cache-line">
+        <span>服务端还没有 ACL 策略，下面是空白。写完点「保存并应用」就生效。</span>
+        <button class="link-btn" :disabled="loading" @click="load">重新读取</button>
       </div>
       <div v-if="policyLocked" class="notice warn acl-notice">
         这台 headscale 的策略存在文件里（<code>policy.mode: file</code>），接口只能读，这里保存不了。
