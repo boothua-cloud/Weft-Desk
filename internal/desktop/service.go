@@ -64,6 +64,8 @@ type WeftService struct {
 	nameSync nameSyncState
 	// sshMgr 是内置终端的会话管理器。第一次打开终端页才创建。
 	sshMgr *sshterm.Manager
+	// shortcutRefresh 是当前注册在系统层的刷新加速键，换键时先摘掉它。
+	shortcutRefresh string
 }
 
 // callerAllowed 给改配置、看凭证、删除这类方法用。

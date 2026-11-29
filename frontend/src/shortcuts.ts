@@ -1,0 +1,184 @@
+// 全局快捷键：一份动作表 + 用户改过的键位。
+//
+// 存的是规范字符串（mod+shift+l），不是 ⌘⇧L 这种显示形式：显示要按平台
+// 换符号，存成显示形式后面就没法比对了。键位改完立刻落 localStorage，
+// App 的全局监听每次按键现读，所以不需要事件通知。
+import { reactive } from 'vue'
+
+export type Action =
+  | 'palette'
+  | 'refresh'
+  | 'settings'
+  | 'terminal'
+  | 'connect'
+  | 'theme'
+  | 'bundle'
+
+export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
+
+export interface ShortcutDef {
+  action: Action
+  label: string
+  desc: string
+  def: string
+}
+
+// 只收带 mod 的组合：不带修饰键的会跟输入抢键，比如在终端里按 d 就断开
+export const DEFS: ShortcutDef[] = [
+  { action: 'palette', label: '打开搜索', desc: '页面、设备、应用都在一个框里找', def: 'mod+k' },
+  { action: 'refresh', label: '刷新数据', desc: '重新读隧道状态和各页列表', def: 'mod+r' },
+  { action: 'settings', label: '打开设置', desc: '再按一次收起', def: 'mod+,' },
+  { action: 'terminal', label: '终端工具', desc: '直接跳到终端页', def: 'mod+t' },
+  { action: 'connect', label: '连接 / 断开', desc: '建立隧道，或停掉正在连的那条', def: 'mod+shift+c' },
+  { action: 'theme', label: '切换主题', desc: '亮色和暗色之间换一下', def: 'mod+shift+l' },
+  { action: 'bundle', label: '生成诊断包', desc: '脱敏后打包成 zip', def: 'mod+shift+d' },
+]
+
+const STORE_KEY = 'weft.shortcuts.v1'
+
+function defaults(): Record<Action, string> {
+  const out = {} as Record<Action, string>
+  for (const d of DEFS) out[d.action] = d.def
+  return out
+}
+
+function load(): Record<Action, string> {
+  const base = defaults()
+  let raw = ''
+  try { raw = localStorage.getItem(STORE_KEY) || '' } catch { /* 隐私模式读不到就用默认 */ }
+  if (!raw) return base
+  try {
+    const saved = JSON.parse(raw) as Partial<Record<Action, string>>
+    // 表里已经删掉的动作不往回收，只认现在还存在的那些
+    for (const d of DEFS) {
+      if (typeof saved[d.action] === 'string') base[d.action] = saved[d.action] as string
+    }
+  } catch { /* 存坏了就按默认来 */ }
+  return base
+}
+
+export const bindings = reactive<Record<Action, string>>(load())
+
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(bindings)) } catch { /* 写不了就只在本次生效 */ }
+}
+
+export function setBinding(action: Action, chord: string) {
+  bindings[action] = chord
+  persist()
+}
+
+export function resetBinding(action: Action) {
+  const d = DEFS.find((x) => x.action === action)
+  setBinding(action, d?.def ?? '')
+}
+
+// 不挂键位：动作本身还在，从命令面板和点界面都还能用
+export function clearBinding(action: Action) {
+  setBinding(action, '')
+}
+
+export function resetAll() {
+  for (const d of DEFS) bindings[d.action] = d.def
+  persist()
+}
+
+// 哪个动作占着这个键：录制前查重，免得两件事挂在同一个键上
+export function ownerOf(chord: string, except?: Action): Action | null {
+  for (const d of DEFS) {
+    if (d.action === except) continue
+    if (bindings[d.action] === chord) return d.action
+  }
+  return null
+}
+
+const SPECIAL: Record<string, string> = {
+  ' ': 'space',
+  escape: 'esc',
+  enter: 'enter',
+  tab: 'tab',
+  backspace: 'backspace',
+  delete: 'delete',
+  arrowup: 'up',
+  arrowdown: 'down',
+  arrowleft: 'left',
+  arrowright: 'right',
+}
+
+const CODE_KEY: Record<string, string> = {
+  Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'",
+  BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=',
+  Backquote: '`',
+}
+
+function keyName(e: KeyboardEvent): string {
+  const k = e.key.toLowerCase()
+  if (SPECIAL[k]) return SPECIAL[k]
+  if (k.length === 1) return k
+  // Shift 会把 , 变成 <、mac 上 Alt 会变成别的字符，所以再按物理键位兜一次
+  const alpha = /^Key([A-Z])$/.exec(e.code)
+  if (alpha) return alpha[1].toLowerCase()
+  const digit = /^Digit(\d)$/.exec(e.code)
+  if (digit) return digit[1]
+  return CODE_KEY[e.code] ?? ''
+}
+
+// 一次按键的规范写法；只按了修饰键、或者没按修饰键时返回空串
+export function chordOf(e: KeyboardEvent): string {
+  const key = keyName(e)
+  if (!key) return ''
+  const parts: string[] = []
+  // mac 只认 ⌘ 当 mod，别的平台 Ctrl 和 Win 键都算
+  const mod = isMac ? e.metaKey : e.ctrlKey || e.metaKey
+  if (mod) parts.push('mod')
+  if (e.altKey) parts.push('alt')
+  if (e.shiftKey) parts.push('shift')
+  if (!parts.length) return ''
+  parts.push(key)
+  return parts.join('+')
+}
+
+// 命中哪个动作。要求带 mod：不带的话在终端里敲字母就会误触
+export function matchAction(e: KeyboardEvent): Action | null {
+  const chord = chordOf(e)
+  if (!chord || !chord.startsWith('mod+')) return null
+  for (const d of DEFS) {
+    if (bindings[d.action] === chord) return d.action
+  }
+  return null
+}
+
+const MAC_SYM: Record<string, string> = { mod: '⌘', alt: '⌥', shift: '⇧' }
+const PC_SYM: Record<string, string> = { mod: 'Ctrl', alt: 'Alt', shift: 'Shift' }
+const KEY_NAME: Record<string, string> = {
+  space: '空格', up: '↑', down: '↓', left: '←', right: '→',
+  esc: 'Esc', enter: '↵', tab: 'Tab', backspace: '⌫', delete: 'Del',
+}
+
+export function formatChord(chord: string): string {
+  if (!chord) return '未设置'
+  const parts = chord.split('+')
+  const key = parts.pop() ?? ''
+  const label = KEY_NAME[key] ?? key.toUpperCase()
+  if (isMac) return parts.map((p) => MAC_SYM[p] ?? p).join('') + label
+  return [...parts.map((p) => PC_SYM[p] ?? p), label].join('+')
+}
+
+// Wails 的加速键写法（要注册到系统层的那几个用它）：mod 在 mac 上是 cmd、
+// 别处是 ctrl。没配或认不出来时返回空串，调用方就不注册
+export function accelOf(chord: string): string {
+  if (!chord) return ''
+  const parts = chord.split('+')
+  const key = parts.pop() ?? ''
+  if (!key || !parts.includes('mod')) return ''
+  const out: string[] = [isMac ? 'cmd' : 'ctrl']
+  if (parts.includes('alt')) out.push('alt')
+  if (parts.includes('shift')) out.push('shift')
+  // Wails 认的是键名，+ 、, 这类符号得写单词
+  const named: Record<string, string> = {
+    space: 'space', up: 'up', down: 'down', left: 'left', right: 'right',
+    esc: 'escape', enter: 'return', tab: 'tab', backspace: 'backspace', delete: 'delete',
+  }
+  out.push(named[key] ?? key)
+  return out.join('+')
+}

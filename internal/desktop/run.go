@@ -146,16 +146,13 @@ func Run(opt Options) error {
 	}
 	log.Printf("[ui] 调试快捷键已注册（F12 / Cmd+Alt+I）")
 
-	// 帮助里写着 ⌘R 刷新数据，之前只在菜单上标了字，按下去没反应。
-	// 快捷键在后端注册，前端收到事件后统一刷新状态和当前页。
-	refreshKey := "ctrl+r"
+	// 刷新键默认 ⌘R / Ctrl+R，界面里可以改，改完由前端调 SetRefreshShortcut
+	// 重新注册。系统层注册是因为这个组合会被 WebView 当成页面重载先吃掉
+	defaultRefresh := "ctrl+r"
 	if runtime.GOOS == "darwin" {
-		refreshKey = "cmd+r"
+		defaultRefresh = "cmd+r"
 	}
-	app.KeyBinding.Add(refreshKey, func(application.Window) {
-		app.Event.Emit("weft:refresh")
-	})
-	log.Printf("[ui] 刷新快捷键已注册（%s）", refreshKey)
+	svc.SetRefreshShortcut(defaultRefresh)
 
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",

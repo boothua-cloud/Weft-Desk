@@ -47,6 +47,8 @@ const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'diagnose', label: '连接诊断' },
   { key: 'audit', label: '操作记录' },
   { key: 'settings', label: '设置' },
+  { key: 'shortcuts', label: '快捷键' },
+  { key: 'about', label: '关于云栈' },
 ]
 // state 还没到的时候按「有 Key」算，避免面板刚打开那一下页面少了一截
 const hasAPIKey = computed(() => (props.state ? !!props.state.hasApiKey : true))

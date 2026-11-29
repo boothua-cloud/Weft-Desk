@@ -601,6 +601,18 @@ export function SetNameSync(on: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetRefreshShortcut 把界面里配好的刷新键同步到系统层（Wails 加速键写法，
+ * 空串表示不绑）。
+ * 
+ * 为什么只有刷新走这里：⌘R 这类组合会先被 WebView 当成「重载页面」吃掉，
+ * 前端收不到 keydown，只能在窗口这一层拦。其余快捷键前端自己处理，
+ * 改起来也不用重启。
+ */
+export function SetRefreshShortcut(acc: string): $CancellablePromise<void> {
+    return $Call.ByID(3062617964, acc);
+}
+
+/**
  * SetSync 开关同步并立即生效。端口改了会重启监听。
  */
 export function SetSync(enabled: boolean, port: number): $CancellablePromise<string> {

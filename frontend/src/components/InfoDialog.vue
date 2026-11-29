@@ -105,7 +105,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
                 已经配过服务端的机器不会被打扰。
               </p>
               <p style="margin-top:8px">
-                不用向导的话，在「更多 → 设置」的「连接」里点<span class="hl">编辑</span>（或「+ 新增服务端」）打开表单：
+                不用向导的话，在设置窗口的「连接」里点<span class="hl">编辑</span>（或「+ 新增服务端」）打开表单：
                 填服务端地址，比如 <span class="mono">https://hs.example.com</span>；Hostname 是本机在 tailnet 里的名字，可留空。
               </p>
               <figure class="shot">
@@ -457,8 +457,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             <section class="help-sec" id="help-s12">
               <h4><span class="step">12</span>设置</h4>
               <p>
-                点左下角<span class="hl">「更多 → 设置」</span>打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。
-                分<span class="hl">连接</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>四栏，
+                点左下角的<span class="hl">齿轮按钮</span>打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。
+                分<span class="hl">连接</span>、<span class="hl">快捷键</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>五栏，
                 按 esc 或点窗口外面关掉。
               </p>
               <p style="margin-top:8px">
@@ -485,15 +485,15 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <h4><span class="step">13</span>左下角那组按钮与快捷键</h4>
               <p>
                 <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，剩下的都收在左下角
-                <span class="hl">「更多 → 设置」</span>里：连接、连接诊断、操作记录、关于，点进去是一个带左栏的窗口，
+                <span class="hl">齿轮按钮</span>打开的设置窗口里：连接、快捷键、连接诊断、操作记录、关于，
                 左侧换栏、右侧看内容，不用来回跳页。
               </p>
               <p style="margin-top:8px">
                 侧栏最下面是当前<span class="hl">服务端</span>：名字、绿点（连接状态），点开可以切换服务端，
-                菜单底部是「管理服务端…」。它下面一排三枚按钮——主题、刷新、<span class="hl">更多</span>。
+                菜单底部是「管理服务端…」。它下面一排按钮——主题、刷新、<span class="hl">设置</span>，设置点了直接开窗口。
               </p>
               <p style="margin-top:8px">
-                侧栏收起时只剩状态点和「更多」，搜索缩成一枚放大镜。
+                侧栏收起时只剩状态点和设置那枚齿轮，搜索缩成一枚放大镜。
               </p>
               <p style="margin-top:8px">
                 点搜索框或者按 <span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> 打开<span class="hl">命令面板</span>：
@@ -501,9 +501,19 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
                 ↑↓ 选，回车执行，esc 关掉。搜到设备会跳到设备页并把名字填进搜索框，省得再打一遍。
               </p>
               <p style="margin-top:8px">
+                快捷键在「设置 → 快捷键」里改：点右侧的键位，按下新组合键就生效，按退格清空。
+                默认这几组：<span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> 命令面板、
+                <span class="mono">{{ isMac ? '⌘R' : 'Ctrl+R' }}</span> 刷新、
+                <span class="mono">{{ isMac ? '⌘,' : 'Ctrl+,' }}</span> 设置、
+                <span class="mono">{{ isMac ? '⌘T' : 'Ctrl+T' }}</span> 终端、
+                <span class="mono">{{ isMac ? '⌘⇧C' : 'Ctrl+Shift+C' }}</span> 连接 / 断开、
+                <span class="mono">{{ isMac ? '⌘⇧L' : 'Ctrl+Shift+L' }}</span> 切主题、
+                <span class="mono">{{ isMac ? '⌘⇧D' : 'Ctrl+Shift+D' }}</span> 诊断包。
+              </p>
+              <p style="margin-top:8px">
                 窗口内 <span class="mono">F12</span> / <span class="mono">⌘⌥I</span> 打开 WebView 调试器。
-                <template v-if="isMac">快捷键：<span class="mono">⌘K</span> 命令面板，<span class="mono">⌘R</span> 刷新数据，<span class="mono">⌘W</span> 收起窗口，<span class="mono">⌘Q</span> 退出。</template>
-                <template v-else>刷新和主题在左下角那排图标上，退出在托盘菜单里，命令面板是 Ctrl+K。</template>
+                <template v-if="isMac"><span class="mono">⌘W</span> 收起窗口，<span class="mono">⌘Q</span> 退出。</template>
+                <template v-else>退出在托盘菜单里。</template>
               </p>
             </section>
 

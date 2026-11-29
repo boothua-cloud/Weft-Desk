@@ -17,6 +17,7 @@ import InfoDialog from './components/InfoDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
+import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
 
 const page = ref('overview')
 // 侧栏折叠：看矩阵这类宽表格时把左边那一条收起来。记在本地，下次打开还是收着的
@@ -61,45 +62,37 @@ function toggleTheme() {
   setTheme(darkMode.value ? 'light' : 'dark')
 }
 
-// 关于 / 帮助 弹窗，托盘菜单和左下角「更多」都能唤起
+// 关于 / 帮助 弹窗，托盘菜单和设置窗口都能唤起
 const info = ref<'' | 'about' | 'help'>('')
 
 // 检查更新弹窗；updateHint 表示后台已经发现新版但用户还没点开看过
 const updateOpen = ref(false)
 const updateHint = ref(false)
 function openUpdate() {
-  menuOpen.value = false
   info.value = ''
   updateHint.value = false
   updateOpen.value = true
 }
 
-// 左下角「更多」菜单：把不常用的操作收进来，不占地方
-const menuOpen = ref(false)
-// 侧栏带着 backdrop-filter，遮罩留在里面只能盖住侧栏自己，
-// 所以遮罩挂到最外层，点页面任何地方都能收起来
-function closeMenus() { switchOpen.value = false; menuOpen.value = false }
-// 两个菜单只能开一个：切换服务端和「更多」都在左下角，
-// 同时弹出来会叠在一起，还得挨个点掉
-function toggleSwitch() {
-  menuOpen.value = false
-  switchOpen.value = !switchOpen.value
-}
-function toggleMore() {
-  switchOpen.value = false
-  menuOpen.value = !menuOpen.value
-}
-function pickPage(key: string) { closeMenus(); page.value = key }
-
-// 设置不再是侧栏里的一页，而是从「更多」打开的窗口：左边分栏，右边内容。
+// 设置是侧栏最下面那枚按钮点开的窗口：左边分栏，右边内容。
 // 诊断、记录原来也是藏在菜单里的三行，现在都收进这个窗口
 const settingsOpen = ref(false)
 const settingsSec = ref('conn')
 function openSettings(sec = 'conn') {
   closeMenus()
-  settingsSec.value = sec
   settingsOpen.value = true
+  settingsSec.value = sec
 }
+function toggleSettings() {
+  if (settingsOpen.value) { settingsOpen.value = false; return }
+  openSettings('conn')
+}
+// 侧栏带着 backdrop-filter，遮罩留在里面只能盖住侧栏自己，
+// 所以遮罩挂到最外层，点页面任何地方都能收起来
+function closeMenus() { switchOpen.value = false }
+function toggleSwitch() { switchOpen.value = !switchOpen.value }
+function pickPage(key: string) { closeMenus(); settingsOpen.value = false; page.value = key }
+
 // 出问题时最常用的动作：把版本、配置、自检、日志打成一个包，
 // 生成过程不再发网络请求，断网也能出
 async function exportBundle() {
@@ -136,14 +129,21 @@ function maybeSetup() {
   }
   setupOpen.value = true
 }
-async function paletteCommand(name: string) {
+// 命令面板和全局快捷键执行的是同一批动作，所以入口只有一个
+function paletteCommand(name: string) {
   paletteOpen.value = false
+  runAction(name)
+}
+async function runAction(name: string) {
+  if (name === 'palette') { info.value = ''; paletteOpen.value = !paletteOpen.value; return }
   if (name === 'refresh') { refreshAll(); return }
   if (name === 'theme') { toggleTheme(); return }
+  if (name === 'settings') { toggleSettings(); return }
+  if (name === 'terminal') { paletteOpen.value = false; settingsOpen.value = false; page.value = 'terminal'; return }
+  if (name === 'bundle') { exportBundle(); return }
   if (name === 'help') { info.value = 'help'; return }
   if (name === 'setup') { setupOpen.value = true; return }
   if (name === 'update') { openUpdate(); return }
-  if (name === 'bundle') { exportBundle(); return }
   if (name === 'connect' || name === 'disconnect') {
     try {
       state.value = name === 'connect' ? await api.connect() : await api.disconnect()
@@ -153,17 +153,22 @@ async function paletteCommand(name: string) {
     }
   }
 }
+// 全局按键：只认设置里配过、且带 ⌘/Ctrl 的组合，免得跟输入抢键
 function onGlobalKey(e: KeyboardEvent) {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return
+  if (e.isComposing || e.repeat) return
+  const act = matchAction(e)
+  if (!act) return
   e.preventDefault()
-  info.value = ''
-  paletteOpen.value = !paletteOpen.value
+  void runAction(act)
 }
 function openPalette(key: string) {
   paletteOpen.value = false
   if (key === 'settings') { openSettings('conn'); return }
+  if (key === 'shortcuts') { openSettings('keys'); return }
+  if (key === 'about') { openSettings('about'); return }
   if (key === 'diagnose') { openSettings('diag'); return }
   if (key === 'audit') { openSettings('audit'); return }
+  settingsOpen.value = false
   page.value = key
 }
 
@@ -182,7 +187,6 @@ const icons: Record<string, string> = {
   apps: 'M6.5 2.5h7v7M2.5 6.5h7v7h-7z',
   // 一块终端窗口，里面一个 > 和一条提示符
   terminal: 'M2.2 3h11.6v10H2.2zM4.6 6.2 6.8 8l-2.2 1.8M8.6 9.8h2.8',
-  settings: 'M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5 13 13M13 3l-1.5 1.5M4.5 11.5 3 13',
   forwards: 'M2 5h8M8 2l3 3-3 3M14 11H6M8 8l-3 3 3 3',
   diagnose: 'M1 8h3l2-5 3 10 2-5h4',
   audit: 'M3 2.5h10v13H3zM5.5 5.5h5M5.5 8.5h5M5.5 11.5h3',
@@ -221,10 +225,7 @@ const nav = computed(() => {
   })
   return groups
 })
-// 诊断、记录、设置以前是三行菜单项，现在只剩「更多 → 设置」这一项，
-// 点开是带左栏的设置窗口。侧栏只留日常要用的，以后再加功能也不至于拉成长条
-const moreActive = computed(() => settingsOpen.value)
-const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
+// 诊断、记录、快捷键、关于都收在设置窗口里，侧栏只剩一枚齿轮按钮
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '总览'], devices: ['服务端管理', '设备管理'],
   routes: ['服务端管理', '子网路由'],
@@ -362,6 +363,11 @@ function dismissBoot() {
 }
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKey)
+  // 刷新键得在系统层注册：⌘R 会被 WebView 当成重载吃掉，前端收不到。
+  // 改了键就重新注册，其余快捷键前端自己处理，不用后端知道
+  watch(() => bindings.refresh, (c) => {
+    api.setRefreshShortcut(accelOf(c)).catch(() => { /* 预览环境没有后端 */ })
+  }, { immediate: true })
   // 托盘菜单「设置…」直接跳到连接设置页。没有事件通道也不能挡住启动流程。
   try {
     offNavigate = Events.On('weft:navigate', (ev) => {
@@ -391,13 +397,13 @@ onMounted(async () => {
     })
   } catch { /* 忽略 */ }
 
-  // 后台查到的更新：给个轻提示，并在「更多」上加一个小红点，
+  // 后台查到的更新：给个轻提示，并在设置按钮上点一个小红点，
   // 不主动弹窗打断正在做的事。
   try {
     offUpdate = Events.On('weft:update-available', (ev) => {
       const v = (ev?.data as any)?.latestVersion
       updateHint.value = true
-      notify(v ? `有新版本 v${v}，去「更多 → 设置 → 关于」里更新` : '有新版本，去「更多 → 设置 → 关于」里更新')
+      notify(v ? `有新版本 v${v}，去「设置 → 关于」里更新` : '有新版本，去「设置 → 关于」里更新')
     })
   } catch { /* 忽略 */ }
 
@@ -455,14 +461,14 @@ onUnmounted(() => {
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
         <div><b>云栈</b><small :title="`Headscale 桌面端 v${state?.appVersion || ''}`">Headscale 桌面端 v{{ state?.appVersion || '' }}</small></div>
       </div>
-      <!-- ⌘K 藏在「更多」里没人会去找，摆到最上面当入口。
+      <!-- 搜索摆在侧栏最上面当入口，键位跟着设置里的配置走。
            不做成真 input：点一下直接开面板，省得焦点在两边跳 -->
       <button class="side-search" :class="{ on: paletteOpen }" :title="sideCollapsed ? '搜索' : undefined"
               @click="paletteOpen = true">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
              stroke-linecap="round"><circle cx="7" cy="7" r="4.3" /><path d="M10.3 10.3 14 14" /></svg>
         <span class="ss-text">搜索</span>
-        <kbd class="ss-kbd">{{ isMac ? '⌘K' : 'Ctrl K' }}</kbd>
+        <kbd class="ss-kbd">{{ formatChord(bindings.palette) }}</kbd>
       </button>
       <div class="side-nav">
         <template v-for="g in nav" :key="g.label">
@@ -503,14 +509,14 @@ onUnmounted(() => {
                 <span v-if="switching === p.id" class="spinner"></span>
               </button>
               <div class="menu-sep"></div>
-              <button class="menu-item" @click="switchOpen = false; page = 'settings'">
+              <button class="menu-item" @click="switchOpen = false; openSettings('conn')">
                 <span>管理服务端…</span>
               </button>
             </div>
           </template>
         </div>
 
-        <!-- 一排工具。侧栏收起时只留「更多」，刷新和主题在它的菜单里还有一份 -->
+        <!-- 一排工具。侧栏收起时只剩设置那枚齿轮 -->
         <div class="side-tools">
           <button class="icon-btn wide-only" :title="darkMode ? '切换到亮色' : '切换到暗色'" @click="toggleTheme">
             <svg v-if="darkMode" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
@@ -530,23 +536,19 @@ onUnmounted(() => {
               <path d="M13.4 9.2A5.6 5.6 0 1 1 11.7 4.3" /><path d="M13.5 2.2v3.5h-3.5" />
             </svg>
           </button>
-          <button class="icon-btn" :class="{ active: menuOpen || moreActive }" title="更多" @click.stop="toggleMore">
-            <svg viewBox="0 0 16 16" fill="currentColor" width="15" height="15">
-              <circle cx="3" cy="8" r="1.35" /><circle cx="8" cy="8" r="1.35" /><circle cx="13" cy="8" r="1.35" />
+          <!-- 直接开设置窗口，不再先弹一层只有一项的菜单 -->
+          <button class="icon-btn set-btn" :class="{ active: settingsOpen }"
+                  :title="`设置（${formatChord(bindings.settings)}）`" @click="toggleSettings">
+            <!-- 两个滑块的写法：齿轮缩到 15px 会变成一团，跟左边的太阳也容易混 -->
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20 7h-9M14 17H5" />
+              <circle cx="17" cy="17" r="3" />
+              <circle cx="7" cy="7" r="3" />
             </svg>
+            <span class="set-btn-text">设置</span>
+            <i v-if="updateHint" class="set-dot" title="有新版本"></i>
           </button>
-          <template v-if="menuOpen">
-            <div class="menu-panel">
-              <button class="menu-item" @click="openSettings('conn')">
-                <span style="display:flex;align-items:center;gap:8px">
-                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor"
-                       stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path :d="icons.settings" /></svg>
-                  设置
-                </span>
-                <small>v{{ state?.appVersion || '' }}<i v-if="updateHint" class="menu-dot"></i></small>
-              </button>
-            </div>
-          </template>
         </div>
       </div>
       <!-- 从面板右边缘长出来的把手：跟侧栏同材质，不是浮在面上的按钮 -->
@@ -586,7 +588,7 @@ onUnmounted(() => {
       </div>
     </main>
 
-    <div v-if="switchOpen || menuOpen" class="menu-mask" @click="closeMenus"></div>
+    <div v-if="switchOpen" class="menu-mask" @click="closeMenus"></div>
 
     <SettingsWindow v-if="settingsOpen" v-model:section="settingsSec" :state="state"
                     @close="settingsOpen = false" @notify="notify" @refresh="refresh"

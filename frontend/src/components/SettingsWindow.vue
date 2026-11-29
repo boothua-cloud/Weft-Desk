@@ -4,6 +4,7 @@ import { api, type State } from '../api'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
 import Audit from '../views/Audit.vue'
+import ShortcutsPane from './ShortcutsPane.vue'
 
 // 设置窗口：左边分栏，右边内容。
 // 原来这些都摊在「更多」菜单里，一列十项，既挡侧栏又不好找。
@@ -19,9 +20,10 @@ const emit = defineEmits<{
   (e: 'bundle'): void
 }>()
 
-type SecKey = 'conn' | 'diag' | 'audit' | 'about'
+type SecKey = 'conn' | 'keys' | 'diag' | 'audit' | 'about'
 const SECS: { key: SecKey; label: string }[] = [
   { key: 'conn', label: '连接' },
+  { key: 'keys', label: '快捷键' },
   { key: 'diag', label: '连接诊断' },
   { key: 'audit', label: '操作记录' },
   { key: 'about', label: '关于' },
@@ -31,6 +33,30 @@ const fixed = computed(() => sec.value === 'diag' || sec.value === 'audit')
 
 const version = computed(() => props.state?.appVersion || '')
 const previewBuild = computed(() => version.value.includes('-'))
+
+// 关于页要写出来的那几行：平台说人话，别直接把 GOOS 摆上去
+const PLATFORM: Record<string, string> = {
+  darwin: 'macOS', windows: 'Windows', linux: 'Linux',
+}
+const platformName = computed(() => PLATFORM[props.state?.platform ?? ''] ?? (props.state?.platform || '—'))
+
+const REPO = 'https://github.com/boothua-cloud/Weft-Desk'
+const AUTHOR = 'https://github.com/boothua-cloud'
+
+function openURL(url: string) {
+  api.openExternal(url).catch((e: any) => emit('notify', '打开失败：' + (e?.message ?? e)))
+}
+
+function copyInfo() {
+  const text = [
+    `云栈 v${version.value || '—'}`,
+    `${platformName.value} · ${props.state?.dataDir || '—'}`,
+    'Go · Wails v3 · Vue 3',
+  ].join('\n')
+  api.clipboardWrite(text)
+    .then(() => emit('notify', '版本信息已复制'))
+    .catch((e: any) => emit('notify', '复制失败：' + (e?.message ?? e)))
+}
 
 function openPage() {
   api.openReleasePage().catch((e: any) => emit('notify', '打开失败：' + (e?.message ?? e)))
@@ -69,56 +95,68 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         <section class="set-pane" :class="{ tight: fixed }">
           <Settings v-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
                     @notify="(m: string) => emit('notify', m)" />
+          <ShortcutsPane v-else-if="sec === 'keys'" @notify="(m: string) => emit('notify', m)" />
           <Diagnose v-else-if="sec === 'diag'" :state="state"
                     @notify="(m: string) => emit('notify', m)"
                     @navigate="(p: string) => emit('navigate', p)" />
           <Audit v-else-if="sec === 'audit'" @notify="(m: string) => emit('notify', m)" />
 
-          <div v-else class="set-about">
-            <div class="about-brand">
-              <span class="about-mark">云</span>
-              <div>
-                <b>云栈</b>
-                <div class="faint">Headscale 桌面端</div>
+          <div v-else class="about">
+            <header class="ab-top">
+              <img class="ab-logo" src="/appicon.png" alt="云栈" draggable="false" />
+              <div class="ab-id">
+                <div class="ab-name">
+                  云栈
+                  <span class="ab-ver mono">v{{ version || '—' }}</span>
+                  <span v-if="previewBuild" class="tag amber" style="margin:0">预览版</span>
+                </div>
+                <div class="ab-sub">Headscale 桌面端 · 设备、隧道、终端在同一个窗口里</div>
+                <div class="ab-links">
+                  <button class="ab-link" @click="openURL(REPO)">
+                    <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path
+                      d="M8 .8a7.2 7.2 0 0 0-2.3 14c.4.1.5-.2.5-.4v-1.4c-2 .4-2.4-.9-2.4-.9-.3-.8-.8-1-.8-1-.6-.5 0-.5 0-.5.7 0 1.1.7 1.1.7.6 1.1 1.6.8 2 .6 0-.5.2-.8.4-1-1.6-.2-3.3-.8-3.3-3.6 0-.8.3-1.5.7-2 0-.2-.3-1 .1-2 0 0 .6-.2 2 .8a6.9 6.9 0 0 1 3.6 0c1.4-1 2-.8 2-.8.4 1 .1 1.8.1 2 .4.5.7 1.2.7 2 0 2.8-1.7 3.4-3.3 3.6.3.2.5.7.5 1.4v2c0 .2.1.5.5.4A7.2 7.2 0 0 0 8 .8" /></svg>
+                    源码仓库
+                  </button>
+                  <button class="ab-link" @click="openPage">版本发布</button>
+                  <button class="ab-link" @click="emit('open-help')">帮助手册</button>
+                </div>
+              </div>
+            </header>
+
+            <div class="ab-grid">
+              <div class="ab-cell">
+                <span>开发者</span>
+                <button class="ab-val link" @click="openURL(AUTHOR)">boothua-cloud</button>
+              </div>
+              <div class="ab-cell">
+                <span>许可</span>
+                <b class="ab-val">MIT</b>
+              </div>
+              <div class="ab-cell">
+                <span>平台</span>
+                <b class="ab-val">{{ platformName }}</b>
+              </div>
+              <div class="ab-cell">
+                <span>技术栈</span>
+                <b class="ab-val">Go · Wails v3 · Vue 3</b>
+              </div>
+              <div class="ab-cell wide">
+                <span>数据目录</span>
+                <b class="ab-val mono" :title="state?.dataDir || ''">{{ state?.dataDir || '—' }}</b>
               </div>
             </div>
 
-            <div class="set-card">
-              <div class="set-row">
-                <div class="set-row-text">
-                  <b>版本</b>
-                  <div class="faint">
-                    v{{ version || '—' }}<template v-if="previewBuild">，预览版。想回到正式版去「连接」里切</template>
-                  </div>
-                </div>
-                <button class="btn sm" @click="emit('open-update')">检查更新</button>
-              </div>
-              <div class="set-row">
-                <div class="set-row-text">
-                  <b>帮助手册</b>
-                  <div class="faint">每一页在做什么、怎么配、连不上先看哪</div>
-                </div>
-                <button class="btn sm" @click="emit('open-help')">打开</button>
-              </div>
-              <div class="set-row">
-                <div class="set-row-text">
-                  <b>诊断包</b>
-                  <div class="faint">把配置、自检结果、日志脱敏后打成一个 zip，方便贴给别人看</div>
-                </div>
-                <button class="btn sm" @click="emit('bundle')">生成</button>
-              </div>
-              <div class="set-row">
-                <div class="set-row-text">
-                  <b>发布页</b>
-                  <div class="faint">每个版本改了什么、安装包在哪</div>
-                </div>
-                <button class="btn sm" @click="openPage">打开</button>
-              </div>
+            <div class="ab-acts">
+              <button class="btn sm primary" @click="emit('open-update')">检查更新</button>
+              <button class="btn sm" @click="emit('bundle')">生成诊断包</button>
+              <button class="btn sm" @click="copyInfo">复制版本信息</button>
             </div>
 
-            <div class="faint" style="font-size:10.5px;line-height:1.9">
-              凭证只写系统钥匙串，不落数据库。隧道用的是 WireGuard，服务器那头是 Headscale。
+            <div class="ab-note">
+              凭证只写系统钥匙串，不落数据库。隧道走 WireGuard，服务端是 Headscale。
+              名字出自《蜀道难》的「天梯石栈相钩连」。
             </div>
+            <div class="ab-copy">© 2026 boothua-cloud · MIT License</div>
           </div>
         </section>
       </div>
@@ -193,30 +231,66 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
 /* 诊断和记录是「表头固定、只有表格滚」的整页：给它们一个满高容器，自己去滚 */
 .set-pane.tight { display: flex; flex-direction: column; padding: 12px 14px; overflow: hidden; }
 
-.set-about { display: flex; flex-direction: column; gap: 14px; }
-.about-brand { display: flex; align-items: center; gap: 11px; }
-.about-brand b { font-size: 14px; }
-.about-mark {
-  width: 36px; height: 36px; border-radius: 10px;
-  display: grid; place-items: center;
-  background: var(--brand); color: #fff;
-  font-size: 14px; font-weight: 600;
+/* ---------------- 关于 ---------------- */
+
+.about { display: flex; flex-direction: column; gap: 18px; padding: 4px 2px 8px; }
+
+.ab-top { display: flex; align-items: flex-start; gap: 14px; }
+.ab-logo {
+  width: 54px; height: 54px; flex: none;
+  border-radius: 13px;
+  box-shadow: 0 6px 18px rgba(10, 20, 35, .16);
 }
-.set-card {
+.ab-id { min-width: 0; }
+.ab-name { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.ab-ver {
+  font-size: 10.5px; font-weight: 500;
+  color: var(--muted);
+  background: var(--surface-3);
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.ab-sub { color: var(--muted); font-size: 11.5px; margin-top: 5px; line-height: 1.6; }
+
+.ab-links { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.ab-link {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 25px; padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  transition: color .14s, border-color .14s;
+}
+.ab-link:hover { color: var(--brand); border-color: var(--brand); }
+.ab-link svg { width: 12px; height: 12px; }
+
+.ab-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
   border: 1px solid var(--line);
   border-radius: var(--r);
-  background: var(--bg);
   overflow: hidden;
 }
-.set-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line-soft);
+.ab-cell {
+  background: var(--bg);
+  padding: 10px 13px;
+  display: flex; flex-direction: column; gap: 4px;
+  min-width: 0;
 }
-.set-row:last-child { border-bottom: 0; }
-.set-row b { font-size: 11.5px; font-weight: 600; }
-.set-row .faint { font-size: 10.5px; margin-top: 3px; line-height: 1.65; }
-.set-row-text { flex: 1; min-width: 0; }
+/* 数据目录最长，占两格；技术栈留一格，正好把第二行填满 */
+.ab-cell.wide { grid-column: span 2; }
+.ab-cell span { color: var(--faint); font-size: 10px; letter-spacing: .04em; }
+.ab-val { font-size: 11.5px; font-weight: 600; color: var(--text); word-break: break-all; }
+.ab-val.mono { font-family: var(--mono); font-size: 10.5px; font-weight: 500; }
+.ab-val.link { text-align: left; border: 0; background: none; padding: 0; color: var(--brand); cursor: pointer; }
+.ab-val.link:hover { text-decoration: underline; }
+
+.ab-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.ab-note { color: var(--muted); font-size: 10.5px; line-height: 1.9; }
+.ab-copy { color: var(--faint); font-size: 10px; letter-spacing: .03em; }
 </style>

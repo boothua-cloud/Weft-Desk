@@ -350,7 +350,7 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
 .profile-btn .chev { width: 10px; height: 10px; flex: none; color: var(--faint); transition: transform .16s ease; }
 .profile-btn.active .chev { transform: rotate(180deg); }
 
-/* 工具排成三等分：比三枚小圆钮更好点，也不会参差不齐 */
+/* 工具排成一行：比小圆钮更好点，也不会参差不齐 */
 .side-tools { position: relative; display: flex; gap: 4px; }
 .side-tools .icon-btn {
   flex: 1; width: auto; height: 28px; border-radius: 8px;
@@ -360,6 +360,30 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
 .side-tools .icon-btn.done { background: var(--brand-soft); border-color: transparent; }
 .side-tools .icon-btn.active { background: var(--brand-soft); border-color: transparent; }
 .side-tools svg { width: 15px; height: 15px; }
+
+/* 设置是这一排里唯一常驻的：展开时齿轮带字，收起时只剩齿轮。
+   以前这里点开是一层只有一项的菜单，多一次点击没有必要 */
+.side-tools .set-btn {
+  position: relative;
+  flex: 1.5;
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  padding: 0 8px;
+}
+.side-tools .set-btn .set-btn-text {
+  font-size: 11.5px; color: var(--muted); letter-spacing: .01em;
+  transition: color .15s;
+}
+.side-tools .set-btn:hover .set-btn-text { color: var(--text); }
+.side-tools .set-btn.active .set-btn-text { color: var(--brand); font-weight: 600; }
+.side-tools .set-btn svg { flex: none; }
+.side-tools .set-dot {
+  position: absolute; top: 5px; right: 6px;
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--danger);
+}
+/* 收起后只剩图标：文字让位，宽度回到和另外两枚一致 */
+.side.collapsed .side-tools .set-btn { flex: 1; padding: 0; }
+.side.collapsed .side-tools .set-btn .set-btn-text { display: none; }
 
 /* ---------------- 页头 ---------------- */
 
@@ -892,10 +916,6 @@ html[data-theme="dark"] .help-body::-webkit-scrollbar-thumb {
 .about-foot { margin-top: 16px; font-size: 10.5px; text-align: center; }
 
 /* 菜单项上的小红点：后台查到新版本但用户还没点开 */
-.menu-dot {
-  display: inline-block; width: 6px; height: 6px; margin-left: 6px;
-  border-radius: 50%; background: var(--danger); vertical-align: 1px;
-}
 .upd-entry { width: 100%; margin-top: 14px; }
 
 /* ---------------- 检查更新 ---------------- */
