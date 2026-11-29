@@ -89,6 +89,7 @@ func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
 	if enabled {
 		s.syncToken(true)
 		s.startSyncServer()
+		s.startXferServer()
 	}
 	return s.GetSync()
 }
@@ -105,6 +106,7 @@ func (s *WeftService) RotateSyncToken() (string, error) {
 	if ss := s.syncSrv; ss != nil {
 		ss.Stop()
 		s.startSyncServer()
+		s.startXferServer()
 	}
 	return s.GetSync()
 }

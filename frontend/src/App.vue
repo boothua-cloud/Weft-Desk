@@ -9,6 +9,7 @@ import Overview from './views/Overview.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
 import Transfer from './views/Transfer.vue'
+import Files from './views/Files.vue'
 import TerminalView from './views/Terminal.vue'
 import SettingsWindow from './components/SettingsWindow.vue'
 import InfoDialog from './components/InfoDialog.vue'
@@ -213,6 +214,8 @@ const icons: Record<string, string> = {
   forwards: 'M2 5h8M8 2l3 3-3 3M14 11H6M8 8l-3 3 3 3',
   // 两个箭头一上一下，说的是「数据来回搬」
   sync: 'M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5',
+  // 一张纸加一个向右的箭头：把文件送出去
+  files: 'M3 2h6l3 3v9H3zM9 2v3h3M6.2 8.4h4M8.6 6.8l1.6 1.6-1.6 1.6',
 }
 // 「服务端管理」那几页（设备、路由、成员、钥匙、ACL）平时很少动，
 // 已经收进设置窗口，侧栏不再单开一组。这里留一份名单：
@@ -231,6 +234,7 @@ const nav = computed(() => {
       { key: 'terminal', label: '终端工具' },
       { key: 'forwards', label: '端口转发' },
       { key: 'sync', label: '数据传输' },
+      { key: 'files', label: '文件互传' },
     ],
   })
   return groups
@@ -240,6 +244,7 @@ const meta: Record<string, [string, string]> = {
   overview: ['隧道', '总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'], sync: ['工作台', '数据传输'],
+  files: ['工作台', '文件互传'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
 const fixedLayout = computed(() => ['apps'].includes(page.value))
@@ -362,6 +367,7 @@ let offNavigate: (() => void) | undefined
 let offUpdate: (() => void) | undefined
 let offRefresh: (() => void) | undefined
 let offSyncAsk: (() => void) | undefined
+let offFileIn: (() => void) | undefined
 
 // ---------- 同步请求 ----------
 // 别的设备点「请求同步」时，本机得当场给个答复。事件到了就弹；
@@ -424,7 +430,7 @@ onMounted(async () => {
         openSettings('audit')
       } else if (target === 'settings') {
         openSettings('conn')
-      } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         go(target)
       }
     })
@@ -449,6 +455,15 @@ onMounted(async () => {
     offSyncAsk = Events.On('weft:sync-request', (ev) => {
       const req = ev?.data as SyncRequest | undefined
       if (req?.id && !syncAsk.value) syncAsk.value = req
+    })
+  } catch { /* 忽略 */ }
+  // 收到文件：底部提示一句，点开是「文件互传」页。窗口没开时事件会丢，
+  // 那份文件仍然已经落到收件目录，进页面能看到
+  try {
+    offFileIn = Events.On('weft:file-in', (ev) => {
+      const f = (ev?.data as any)?.data ?? ev?.data
+      if (!f?.name) return
+      notify(`${f.peer || '对方'} 发来文件：${f.name}`)
     })
   } catch { /* 忽略 */ }
   syncTimer = window.setInterval(pollSyncInbox, 3000)
@@ -490,6 +505,7 @@ onUnmounted(() => {
   try { offUpdate?.() } catch { /* 忽略 */ }
   try { offRefresh?.() } catch { /* 忽略 */ }
   try { offSyncAsk?.() } catch { /* 忽略 */ }
+  try { offFileIn?.() } catch { /* 忽略 */ }
   window.clearInterval(pollTimer)
   window.clearInterval(syncTimer)
   window.clearTimeout(refreshFlash)
@@ -622,6 +638,7 @@ onUnmounted(() => {
         <Apps v-else-if="page === 'apps'" :state="state" @notify="notify" />
         <Forwards v-else-if="page === 'forwards'" :state="state" @notify="notify" />
         <Transfer v-else-if="page === 'sync'" :state="state" @notify="notify" />
+        <Files v-else-if="page === 'files'" @notify="notify" />
         <Overview v-else :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />
         </template>

@@ -318,6 +318,54 @@ type SyncPreview struct {
 	Ticket string `json:"ticket,omitempty"`
 }
 
+// FileXfer 是一次文件互传。配置传输记在 SyncLog（按条算新增更新），
+// 文件只关心「谁发的、多大、落哪儿、成没成」，所以单独一张表。
+type FileXfer struct {
+	ID int64  `json:"id"`
+	At string `json:"at"`
+	// Dir：in 收到，out 发出
+	Dir  string `json:"dir"`
+	Peer string `json:"peer"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	// Path 只有收到的文件才有：发出去的那份在本机哪儿，界面用不上
+	Path  string `json:"path,omitempty"`
+	OK    bool   `json:"ok"`
+	Error string `json:"error,omitempty"`
+}
+
+// FilePeer 是文件互传能选的对端。Same 表示同一个账号，
+// 发过去直接落盘；不同账号要先在对面点同意。
+type FilePeer struct {
+	Name   string `json:"name"`
+	IP     string `json:"ip"`
+	Online bool   `json:"online"`
+	Same   bool   `json:"same"`
+}
+
+// FileProgress 是一次发送/接收的进度，每 100ms 最多推一条。
+type FileProgress struct {
+	ID    string `json:"id"`
+	Peer  string `json:"peer"`
+	Name  string `json:"name"`
+	Sent  int64  `json:"sent"`
+	Total int64  `json:"total"`
+	Done  bool   `json:"done"`
+	Error string `json:"error,omitempty"`
+}
+
+// FileXferState 是「文件互传」页一次拿全的数据。
+type FileXferState struct {
+	Enabled   bool       `json:"enabled"`
+	Listening bool       `json:"listening"`
+	Error     string     `json:"error,omitempty"`
+	Port      int        `json:"port"`
+	Inbox     string     `json:"inbox"`
+	Self      string     `json:"self"`
+	Peers     []FilePeer `json:"peers"`
+	Items     []FileXfer `json:"items"`
+}
+
 // ForwardRule 一条固定本地端口映射。LocalPort 持久化，重启 App 不变，
 // 外部 SSH / 数据库工具里保存的连接配置因此不会失效。
 // Kind 只影响 UI 图标和默认生成的命令片段，转发层本身不解析协议。

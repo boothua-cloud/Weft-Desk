@@ -1,0 +1,287 @@
+package desktop
+
+// 文件互传的绑定方法。收发在 internal/filexfer，这里只管收件目录、
+// 开关，以及把进度推给界面。
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/model"
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+const xferEnabledKey = "xfer.enabled"
+
+// inboxDir 是收件目录。和浏览器下载同一个地方：用户找文件的第一反应是
+// 「下载」，藏进数据目录等于要人记住一个路径。
+func (s *WeftService) inboxDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(appinfo.DataDir(), "收件")
+	}
+	return filepath.Join(home, "Downloads", "云栈收件")
+}
+
+// displayHome 把收件目录缩成 ~ 开头。界面上只用来显示，
+// 真要点开目录时后端自己算完整路径。
+func displayHome(p string) string {
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" && strings.HasPrefix(p, home) {
+		return "~" + strings.TrimPrefix(p, home)
+	}
+	return p
+}
+
+// fileXferOn 默认开着：这是两台设备之间最基本的动作，
+// 每次都要先去设置里打开一次才算合理的设计。
+func (s *WeftService) fileXferOn() bool {
+	return s.store.GetKV(xferEnabledKey) != "0"
+}
+
+// GetFileXfer 返回整页数据：开关、监听状态、能发给谁、收件箱。
+func (s *WeftService) GetFileXfer() (string, error) {
+	s.mu.Lock()
+	srv, eng := s.xferSrv, s.engine
+	s.mu.Unlock()
+
+	st := model.FileXferState{
+		Enabled: s.fileXferOn(),
+		Port:    filexfer.Port,
+		Inbox:   displayHome(s.inboxDir()),
+	}
+	if srv != nil {
+		st.Listening, st.Error = srv.State()
+	}
+	if eng != nil {
+		_, st.Self, _ = eng.Status()
+		self := eng.TailnetUser()
+		users := eng.TailnetPeerUsers()
+		// Peers 不在 TunnelEngine 接口上（诊断和名字同步也是这样取的）：
+		// 它返回的是一份快照，进接口会让人以为可以当状态用
+		pr, _ := eng.(interface{ Peers() []model.PeerInfo })
+		var peers []model.PeerInfo
+		if pr != nil {
+			peers = pr.Peers()
+		}
+		for _, p := range peers {
+			if p.IP == "" {
+				continue
+			}
+			st.Peers = append(st.Peers, model.FilePeer{
+				Name: p.Name, IP: p.IP, Online: p.Online,
+				Same: self != "" && users[p.IP] == self,
+			})
+		}
+		// 在线的排前面，其余按名字。每次刷新位置都变会比不分先后更晃眼
+		sort.SliceStable(st.Peers, func(i, j int) bool {
+			if st.Peers[i].Online != st.Peers[j].Online {
+				return st.Peers[i].Online
+			}
+			return st.Peers[i].Name < st.Peers[j].Name
+		})
+	}
+	items, err := s.store.ListFileXfer(0)
+	if err != nil {
+		return "", err
+	}
+	st.Items = items
+	return toJSON(st)
+}
+
+// SetFileXfer 开关接收端。关掉之后已经收到的文件不动，只是不再监听。
+func (s *WeftService) SetFileXfer(enabled bool) (string, error) {
+	v := "0"
+	if enabled {
+		v = "1"
+	}
+	if err := s.store.SetKV(xferEnabledKey, v); err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	srv := s.xferSrv
+	connected := s.connected
+	s.mu.Unlock()
+	if srv != nil {
+		srv.Stop()
+	}
+	if enabled && connected {
+		s.startXferServer()
+	}
+	return s.GetFileXfer()
+}
+
+// PickFilesAndSend 选文件并开始发送。返回选了几个；用户取消时返回空串。
+// 传输在后台跑，进度走 weft:file-progress。
+func (s *WeftService) PickFilesAndSend(ip string) (string, error) {
+	if ip == "" {
+		return "", fmt.Errorf("先选一台设备")
+	}
+	s.mu.Lock()
+	app, eng := s.app, s.engine
+	s.mu.Unlock()
+	if app == nil {
+		return "", fmt.Errorf("没找到主窗口")
+	}
+	if eng == nil {
+		return "", fmt.Errorf("隧道还没起来")
+	}
+	paths, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "选择要发送的文件",
+		CanChooseFiles:          true,
+		CanChooseDirectories:    false,
+		AllowsMultipleSelection: true,
+	}).PromptForMultipleSelection()
+	if err != nil {
+		return "", err
+	}
+	if len(paths) == 0 {
+		return "", nil
+	}
+	host := ip
+	if h, _, ok := eng.TailnetPeer(ip); ok && h != "" {
+		host = h
+	}
+	dial := filexfer.DialFunc(eng.Dialer())
+	go s.runSend(ip, host, dial, paths)
+	return toJSON(map[string]any{"count": len(paths)})
+}
+
+func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []string) {
+	for _, p := range paths {
+		id := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(p))
+		name := filepath.Base(p)
+		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name})
+		n, err := filexfer.Send(context.Background(), dial, ip, filexfer.Port, p, func(sent, total int64) {
+			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total})
+		})
+		rec := model.FileXfer{Dir: "out", Peer: host, Name: name, Size: n, OK: err == nil}
+		if err != nil {
+			rec.Error = err.Error()
+			log.Printf("[xfer] 发给 %s 的 %s 失败：%v", host, name, err)
+		} else {
+			log.Printf("[xfer] 已发给 %s：%s（%d 字节）", host, name, n)
+		}
+		s.store.AddFileXfer(rec)
+		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: n, Total: n,
+			Done: true, Error: rec.Error})
+	}
+}
+
+func (s *WeftService) emitFile(p model.FileProgress) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app != nil {
+		app.Event.Emit("weft:file-progress", p)
+	}
+}
+
+// ClearFileXfers 只清历史记录，磁盘上的文件不动。
+func (s *WeftService) ClearFileXfers() error {
+	return s.store.ClearFileXfer()
+}
+
+// OpenInbox 打开收件目录；还没收过东西时先建出来，
+// 否则「打开」会点到一个不存在的路径。
+func (s *WeftService) OpenInbox() error {
+	dir := s.inboxDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	openDir(dir)
+	return nil
+}
+
+// RevealFile 在文件管理器里选中一条收到的文件。
+func (s *WeftService) RevealFile(id int64) error {
+	items, err := s.store.ListFileXfer(0)
+	if err != nil {
+		return err
+	}
+	for _, it := range items {
+		if it.ID != id {
+			continue
+		}
+		if it.Path == "" {
+			return fmt.Errorf("这条没有落盘路径")
+		}
+		if _, err := os.Stat(it.Path); err != nil {
+			return fmt.Errorf("文件已经不在了")
+		}
+		revealFile(it.Path)
+		return nil
+	}
+	return fmt.Errorf("找不到这条记录")
+}
+
+// openDir 直接打开目录本身。revealFile 是「在父目录里选中它」，
+// 对着收件目录用会退到 Downloads，看着像没打开对地方。
+func openDir(path string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", path)
+	case "windows":
+		cmd = exec.Command("explorer", path)
+	default:
+		cmd = exec.Command("xdg-open", path)
+	}
+	_ = cmd.Start()
+}
+
+func (s *WeftService) startXferServer() {
+	s.mu.Lock()
+	srv := s.xferSrv
+	s.mu.Unlock()
+	if srv == nil || !s.fileXferOn() {
+		return
+	}
+	srv.Start(filexfer.Port)
+}
+
+func (s *WeftService) stopXferServer() {
+	s.mu.Lock()
+	srv := s.xferSrv
+	s.mu.Unlock()
+	if srv != nil {
+		srv.Stop()
+	}
+}
+
+// xferPeer 判断来敲门的设备是不是同一个账号。认不出来的一律按「不是」处理：
+// netmap 里没有的地址，本来也不该往本机写文件。
+func (s *WeftService) xferPeer(ip string) (string, bool, error) {
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng == nil {
+		return "", false, fmt.Errorf("隧道还没起来")
+	}
+	// 本机发给自己：netmap 的对端列表里没有自己，单独认一下。
+	// 调试和「发到收件箱」都用得上，账号当然是自己。
+	if _, selfIP, _ := eng.Status(); selfIP != "" && ip == selfIP {
+		return "本机", true, nil
+	}
+	// 本机发给自己：netmap 的对端列表里没有自己，单独认一下。
+	// 调试和「发到收件箱」都用得上，账号当然是自己。
+	if _, selfIP, _ := eng.Status(); selfIP != "" && ip == selfIP {
+		return "本机", true, nil
+	}
+	host, uid, ok := eng.TailnetPeer(ip)
+	if !ok {
+		return "", false, fmt.Errorf("认不出 %s 是哪台设备", ip)
+	}
+	self := eng.TailnetUser()
+	return host, self != "" && uid == self, nil
+}

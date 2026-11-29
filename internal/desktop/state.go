@@ -284,11 +284,13 @@ func (s *WeftService) Connect() (string, error) {
 		log.Printf("拉起端口转发失败: %v", err)
 	}
 	s.startSyncServer()
+	s.startXferServer()
 	return s.GetState()
 }
 
 func (s *WeftService) Disconnect() (string, error) {
 	s.stopSyncServer()
+	s.stopXferServer()
 	s.stopForwards()
 	if err := s.engine.Down(); err != nil {
 		s.audit("断开隧道", s.engine.Name(), err)

@@ -231,6 +231,66 @@ func readPeers(srv *tsnet.Server) ([]model.PeerInfo, error) {
 	return out, nil
 }
 
+// nodeStatus 读一次本地客户端状态。Peers 会缓存，这里不缓存：
+// 文件互传要的是「此刻谁在连我」，拿旧快照判断账号会把陌生请求当成熟客。
+func (e *systemTUNEngine) nodeStatus() (*ipnstate.Status, error) {
+	e.mu.Lock()
+	srv := e.srv
+	e.mu.Unlock()
+	if srv == nil {
+		return nil, errors.New("内嵌节点未启动")
+	}
+	lc, err := srv.LocalClient()
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return lc.Status(ctx)
+}
+
+// TailnetPeer 按 100.x 地址反查对端。文件互传要判断「是不是同一个账号」：
+// 同账号直接落盘，不同账号要先在本机点同意。
+func (e *systemTUNEngine) TailnetPeer(ip string) (host, userID string, ok bool) {
+	st, err := e.nodeStatus()
+	if err != nil {
+		return "", "", false
+	}
+	for _, p := range st.Peer {
+		for _, a := range p.TailscaleIPs {
+			if a.String() == ip {
+				return p.HostName, strconv.FormatInt(int64(p.UserID), 10), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// TailnetUser 是本机节点所属成员。空串表示还没上线，此时一律按「不是同账号」处理。
+func (e *systemTUNEngine) TailnetUser() string {
+	st, err := e.nodeStatus()
+	if err != nil || st.Self == nil {
+		return ""
+	}
+	return strconv.FormatInt(int64(st.Self.UserID), 10)
+}
+
+// TailnetPeerUsers 一次读完所有对端的成员归属，列设备时用。
+func (e *systemTUNEngine) TailnetPeerUsers() map[string]string {
+	out := map[string]string{}
+	st, err := e.nodeStatus()
+	if err != nil {
+		return out
+	}
+	for _, p := range st.Peer {
+		uid := strconv.FormatInt(int64(p.UserID), 10)
+		for _, a := range p.TailscaleIPs {
+			out[a.String()] = uid
+		}
+	}
+	return out
+}
+
 // ResolveURL 原样返回：系统路由已接管，WebView 与任何程序都能直连 100.x。
 // ResolveURL 决定应用窗口最终加载的地址。
 //
@@ -610,6 +670,7 @@ type routePlan struct {
 	keep    []netip.Prefix
 	skipped []string
 }
+
 // collectRoutes 汇总需要装进系统路由表的网段：tailnet 段 + 各 peer 通告的子网路由。
 // 与本机直连网段重叠的一律丢弃 —— 否则会把本地局域网流量导进隧道，直接断网。
 func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) routePlan {

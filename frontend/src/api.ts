@@ -373,6 +373,23 @@ export interface SyncRequest {
   keys: string[]
   at: string
 }
+// FileXfer 是一次文件互传记录。Dir：in 收到、out 发出
+export interface FileXfer {
+  id: number; at: string; dir: string; peer: string
+  name: string; size: number; path?: string; ok: boolean; error?: string
+}
+// FilePeer 是能发文件的目标。Same 表示同一个账号，发过去直接落盘
+export interface FilePeer { name: string; ip: string; online: boolean; same: boolean }
+// FileProgress 是发送进度，Done 为 true 时结尾一次
+export interface FileProgress {
+  id: string; peer: string; name: string
+  sent: number; total: number; done: boolean; error?: string
+}
+export interface FileXferState {
+  enabled: boolean; listening: boolean; error?: string
+  port: number; inbox: string; self: string
+  peers: FilePeer[]; items: FileXfer[]
+}
 // IconFailure 是某一个应用没抓到的原因
 export interface IconFailure { id: string; name: string; reason: string }
 // IconFillResult 是批量抓取的汇总。scope 为 all 表示连已有图标的也重抓了
@@ -552,6 +569,15 @@ export const api = {
     WeftService.PreviewConfig(path, password) as unknown as Promise<string>,
   importConfig: (path: string, password: string) =>
     WeftService.ImportConfig(path, password) as unknown as Promise<string>,
+
+  // 文件互传：和配置传输分开，那边合并配置，这边只落盘
+  fileXfer: () => parse<FileXferState>(WeftService.GetFileXfer()),
+  setFileXfer: (on: boolean) => parse<FileXferState>(WeftService.SetFileXfer(on)),
+  // 选文件并发出去。取消时回空串，否则是 {count}；进度走 weft:file-progress
+  sendFiles: (ip: string) => WeftService.PickFilesAndSend(ip) as unknown as Promise<string>,
+  clearFileXfers: () => WeftService.ClearFileXfers(),
+  openInbox: () => WeftService.OpenInbox(),
+  revealFile: (id: number) => WeftService.RevealFile(id),
 
   // 端口转发
   forwards: () => parse<ForwardView>(WeftService.ListForwards()),

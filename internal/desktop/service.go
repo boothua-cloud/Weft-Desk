@@ -21,6 +21,7 @@ import (
 	"github.com/boothua/weft/internal/appsync"
 	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/filexfer"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
 	"github.com/boothua/weft/internal/secret"
@@ -57,6 +58,8 @@ type WeftService struct {
 	upd *update.Manager
 	// syncSrv 是应用书签同步的 tailnet 监听，只在开关打开时存在。
 	syncSrv *appsync.Server
+	// xferSrv 是文件互传的接收端，和同步服务分端口、分鉴权。
+	xferSrv *filexfer.Server
 	// mainWindowID 是主界面窗口的 ID。0 表示还不知道（放行，避免误伤启动流程）。
 	mainWindowID uint
 	// nameSync 是 /etc/hosts 同步的运行态，与 cfg.NameSync（用户开关）分开：
@@ -146,6 +149,18 @@ func New(store *store.Store) *WeftService {
 			app.Event.Emit("weft:sync-request", req)
 		}
 	})
+	s.xferSrv = filexfer.New(store, s.inboxDir, s.listenTailnet, s.xferPeer)
+	// 收到文件就告诉界面：底部弹一条，点开是收件箱。窗口没开时事件会丢，
+	// 那边下次进页面会重新拉一遍清单，不影响文件本身已经落盘。
+	s.xferSrv.OnFile(func(f model.FileXfer) {
+		// 落盘那条日志在 filexfer 里已经打过，这里只管通知界面
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Event.Emit("weft:file-in", f)
+		}
+	})
 	s.reload()
 	s.mu.Lock()
 	s.fw = netio.New(s.engine.Dialer())
@@ -206,6 +221,7 @@ func (s *WeftService) autoConnect() {
 			log.Printf("自动拉起端口转发失败: %v", err)
 		}
 		s.startSyncServer()
+		s.startXferServer()
 	}()
 }
 
@@ -239,6 +255,7 @@ func (s *WeftService) shutdown() {
 	s.forwardOn = false
 	s.mu.Unlock()
 	s.stopSyncServer()
+	s.stopXferServer()
 	// 内置终端的会话先关：服务器那头靠连接断开才知道人走了，
 	// 拖到最后进程被杀，对面要等超时才回收。
 	if ssh != nil {

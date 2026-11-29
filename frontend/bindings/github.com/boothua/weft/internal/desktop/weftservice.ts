@@ -82,6 +82,13 @@ export function ClearAppIcon(id: string): $CancellablePromise<void> {
     return $Call.ByID(2441498240, id);
 }
 
+/**
+ * ClearFileXfers 只清历史记录，磁盘上的文件不动。
+ */
+export function ClearFileXfers(): $CancellablePromise<void> {
+    return $Call.ByID(447539362);
+}
+
 export function ClearSyncLog(): $CancellablePromise<void> {
     return $Call.ByID(2788819065);
 }
@@ -278,6 +285,13 @@ export function GetDevice(id: string): $CancellablePromise<string> {
     return $Call.ByID(1850463585, id);
 }
 
+/**
+ * GetFileXfer 返回整页数据：开关、监听状态、能发给谁、收件箱。
+ */
+export function GetFileXfer(): $CancellablePromise<string> {
+    return $Call.ByID(1977871024);
+}
+
 export function GetHealth(): $CancellablePromise<string> {
     return $Call.ByID(862477165);
 }
@@ -410,6 +424,14 @@ export function OpenInBrowser(id: string): $CancellablePromise<void> {
     return $Call.ByID(562376354, id);
 }
 
+/**
+ * OpenInbox 打开收件目录；还没收过东西时先建出来，
+ * 否则「打开」会点到一个不存在的路径。
+ */
+export function OpenInbox(): $CancellablePromise<void> {
+    return $Call.ByID(2531246795);
+}
+
 export function OpenReleasePage(): $CancellablePromise<void> {
     return $Call.ByID(3570071733);
 }
@@ -424,6 +446,14 @@ export function OpenReleasePage(): $CancellablePromise<void> {
  */
 export function PeerPorts(): $CancellablePromise<string> {
     return $Call.ByID(2765060823);
+}
+
+/**
+ * PickFilesAndSend 选文件并开始发送。返回选了几个；用户取消时返回空串。
+ * 传输在后台跑，进度走 weft:file-progress。
+ */
+export function PickFilesAndSend(ip: string): $CancellablePromise<string> {
+    return $Call.ByID(3967648674, ip);
 }
 
 /**
@@ -561,6 +591,13 @@ export function RevealCredential(kind: string): $CancellablePromise<string> {
 }
 
 /**
+ * RevealFile 在文件管理器里选中一条收到的文件。
+ */
+export function RevealFile(id: number): $CancellablePromise<void> {
+    return $Call.ByID(911247266, id);
+}
+
+/**
  * RevealWindow 供前端在启动画面渲染完成后调用。
  * 主窗口创建时是隐藏的，这样用户不会先看到一块空白底色。
  */
@@ -633,6 +670,13 @@ export function SetCredential(kind: string, value: string): $CancellablePromise<
 
 export function SetDeviceTags(id: string, tags: string): $CancellablePromise<void> {
     return $Call.ByID(435384944, id, tags);
+}
+
+/**
+ * SetFileXfer 开关接收端。关掉之后已经收到的文件不动，只是不再监听。
+ */
+export function SetFileXfer(enabled: boolean): $CancellablePromise<string> {
+    return $Call.ByID(90898828, enabled);
 }
 
 /**

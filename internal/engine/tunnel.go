@@ -28,6 +28,14 @@ type TunnelEngine interface {
 	// ListenTailnet 在节点的 100.x 地址上监听端口，只有同账号设备能连上。
 	// 节点没上线时会等，最长 90 秒。
 	ListenTailnet(port int) (net.Listener, error)
+	// TailnetPeer 按 100.x 地址反查对端：设备名和所属成员 ID。
+	// 文件互传靠它判断「是不是同一个账号」——同账号直接收，跨账号要先问。
+	TailnetPeer(ip string) (host, userID string, ok bool)
+	// TailnetPeerUsers 一次返回所有对端的 100.x 地址 → 成员 ID。
+	// 列设备时每台都要判账号，逐台调用等于每台读一次 netmap。
+	TailnetPeerUsers() map[string]string
+	// TailnetUser 是本机节点所属成员 ID。
+	TailnetUser() string
 	Shutdown()
 }
 

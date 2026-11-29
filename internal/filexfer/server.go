@@ -1,0 +1,334 @@
+// Package filexfer 是两台设备之间直接发文件。
+//
+// 和 appsync 的分工：那边搬的是配置（结构化，要按条合并），这边搬的是文件
+// （流式，只落盘）。所以不复用它的同步码与合并逻辑，只在同一个 tailnet 地址上
+// 另开一个端口，靠「是不是同一个账号」决定收不收。
+//
+// 传输本身走 tailnet，WireGuard 已经加密，不再套一层 TLS：加一层只会让
+// 自签证书和证书轮换变成本项目的第二个坑。
+package filexfer
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/store"
+)
+
+// Port 是接收文件的默认端口。和同步服务的 4160 分开：
+// 两个服务的启停时机、鉴权方式、出错处理都不一样，混在一个端口上
+// 以后改一侧就会牵动另一侧。
+const Port = 4161
+
+// 单文件上限。不是防恶意（ACL 才是那道门），是防手滑：把整个磁盘镜像拖进来
+// 会把收件目录所在分区写满，之后连日志都写不下。
+const maxSize = 4 << 30
+
+// Peer 判断请求来自哪台设备、是否同一个账号。由桌面层注入——
+// 要读 netmap，这个包不该认识隧道引擎。
+type Peer func(ip string) (host string, sameUser bool, err error)
+
+// Server 是本机在 tailnet 上的收件服务。
+type Server struct {
+	st     *store.Store
+	dir    func() string
+	listen func(port int) (net.Listener, error)
+	peer   Peer
+	onFile func(model.FileXfer)
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
+	ln     net.Listener
+	srv    *http.Server
+	err    string
+}
+
+func New(st *store.Store, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
+	return &Server{st: st, dir: dir, listen: listen, peer: peer}
+}
+
+// OnFile 注册「收到一个文件」的回调：界面用它弹提示、刷新收件箱。
+func (s *Server) OnFile(f func(model.FileXfer)) {
+	s.mu.Lock()
+	s.onFile = f
+	s.mu.Unlock()
+}
+
+// Start 开始监听。节点没上线时会等，成功后才真正服务。
+func (s *Server) Start(port int) {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel, s.err = cancel, ""
+	s.mu.Unlock()
+
+	srv := &http.Server{
+		Handler:           s.Mux(),
+		ReadHeaderTimeout: 5 * time.Second,
+		// 大文件上传可能很慢，别让默认的整请求超时把长传掐掉
+		ReadTimeout:  0,
+		WriteTimeout: 0,
+	}
+	go func() {
+		ln, err := s.listen(port)
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		if ctx.Err() != nil {
+			_ = ln.Close()
+			return
+		}
+		s.mu.Lock()
+		s.ln, s.srv = ln, srv
+		s.mu.Unlock()
+		log.Printf("[xfer] 已在 tailnet 监听 :%d", port)
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			s.fail(err)
+		}
+	}()
+}
+
+func (s *Server) fail(err error) {
+	log.Printf("[xfer] 监听失败: %v", err)
+	s.mu.Lock()
+	s.err = err.Error()
+	s.ln, s.srv, s.cancel = nil, nil, nil
+	s.mu.Unlock()
+}
+
+func (s *Server) Stop() {
+	s.mu.Lock()
+	cancel, h, ln := s.cancel, s.srv, s.ln
+	s.cancel, s.srv, s.ln = nil, nil, nil
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if h != nil {
+		_ = h.Close()
+	}
+	if ln != nil {
+		_ = ln.Close()
+	}
+}
+
+// State 返回是否在监听，以及监听失败的原因。
+func (s *Server) State() (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cancel != nil && s.ln != nil, s.err
+}
+
+func (s *Server) Mux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/file", s.handleFile)
+	mux.HandleFunc("/v1/ping", s.handlePing)
+	return mux
+}
+
+// handlePing 让发送方先确认「对面开着互传」，而不是传完才知道连不上。
+// 只回一个名字和端口，不碰任何数据。
+func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]any{"app": "云栈", "port": Port})
+}
+
+func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "只支持 POST")
+		return
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "认不出来源地址")
+		return
+	}
+	host, same, perr := s.peer(ip)
+	if perr != nil {
+		writeErr(w, http.StatusForbidden, perr.Error())
+		return
+	}
+	if !same {
+		writeErr(w, http.StatusForbidden,
+			"发送方不是同一个账号，本机没有接收。需要的话让对方在「文件互传」里换一台设备，或先把文件搬到同一账号下")
+		return
+	}
+	if host == "" {
+		host = ip
+	}
+
+	name := r.URL.Query().Get("name")
+	r.Body = http.MaxBytesReader(w, r.Body, maxSize)
+
+	path, n, err := s.save(name, r.Body)
+	if err != nil {
+		s.record(model.FileXfer{Dir: "in", Peer: host, Name: name, OK: false, Error: err.Error()})
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rec := model.FileXfer{Dir: "in", Peer: host, Name: filepath.Base(path), Size: n, Path: path, OK: true}
+	s.record(rec)
+	log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", host, filepath.Base(path), n)
+	writeJSON(w, map[string]any{"ok": true, "name": filepath.Base(path), "size": n})
+}
+
+func (s *Server) record(f model.FileXfer) {
+	f.ID = s.st.AddFileXfer(f)
+	s.mu.Lock()
+	hook := s.onFile
+	s.mu.Unlock()
+	if hook != nil && f.OK {
+		go hook(f)
+	}
+}
+
+// save 把请求体落到收件目录，返回最终路径与字节数。
+//
+// 先写同目录下的随机名 .part，写完再换成正式名字：
+// 中途断线、磁盘满、进程被杀，留下的都是一个一看就知道是半截的文件，
+// 不会在收件箱里冒充一个「已经收好」的文件。
+func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
+	dir := s.dir()
+	if dir == "" {
+		return "", 0, errors.New("收件目录不可用")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", 0, fmt.Errorf("建不了收件目录：%v", err)
+	}
+	name := cleanName(rawName)
+	if name == "" {
+		name = "未命名文件"
+	}
+
+	tmp, err := os.CreateTemp(dir, ".incoming-*.part")
+	if err != nil {
+		return "", 0, fmt.Errorf("写不了收件目录：%v", err)
+	}
+	tmpName := tmp.Name()
+	n, copyErr := io.Copy(tmp, body)
+	closeErr := tmp.Close()
+	if copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr != nil {
+		_ = os.Remove(tmpName)
+		return "", n, fmt.Errorf("传输中断：%v", copyErr)
+	}
+	if n == 0 && name == "未命名文件" {
+		_ = os.Remove(tmpName)
+		return "", 0, errors.New("对方发来的是空内容")
+	}
+
+	dst, err := reserve(dir, name)
+	if err != nil {
+		_ = os.Remove(tmpName)
+		return "", n, err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		_ = os.Remove(tmpName)
+		_ = os.Remove(dst)
+		return "", n, fmt.Errorf("落盘失败：%v", err)
+	}
+	return dst, n, nil
+}
+
+// reserve 在收件目录里占一个不冲突的文件名。
+//
+// 用 O_EXCL 而不是「先 Stat 再创建」：两台设备同时发一个同名文件时，
+// Stat 都会说不存在，然后后者把前者覆盖掉。
+func reserve(dir, name string) (string, error) {
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	for i := 0; i < 1000; i++ {
+		cand := name
+		if i > 0 {
+			cand = fmt.Sprintf("%s (%d)%s", base, i, ext)
+		}
+		path := filepath.Join(dir, cand)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			_ = f.Close()
+			return path, nil
+		}
+		if !os.IsExist(err) {
+			return "", fmt.Errorf("建不了文件：%v", err)
+		}
+	}
+	// 同名上千个基本是有人在刷，用随机后缀收下，总比直接丢掉好
+	suffix := make([]byte, 4)
+	_, _ = rand.Read(suffix)
+	return filepath.Join(dir, base+"-"+hex.EncodeToString(suffix)+ext), nil
+}
+
+// cleanName 把对端送来的名字压成一个安全的文件名。
+//
+// 不做「只允许字母数字」：中文名、带空格的名字都是正常文件，
+// 拦掉的应该是路径分隔符和控制字符这类能改变落点或破坏显示的东西。
+func cleanName(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	// 只取最后一段：名字里带 / 或 \ 的一律当路径，忽略前面的目录
+	raw = strings.ReplaceAll(raw, "\\", "/")
+	if i := strings.LastIndex(raw, "/"); i >= 0 {
+		raw = raw[i+1:]
+	}
+	raw = strings.Map(func(r rune) rune {
+		if r == 0 || r < 0x20 || r == 0x7f || r == ':' {
+			return -1
+		}
+		return r
+	}, raw)
+	raw = strings.Trim(raw, " .")
+	if raw == "" || raw == "." || raw == ".." {
+		return ""
+	}
+	// 单条文件名上限是 255 字节，留点余量；超了保住扩展名
+	if len(raw) > 180 {
+		ext := filepath.Ext(raw)
+		if len(ext) > 20 {
+			ext = ""
+		}
+		keep := 180 - len(ext)
+		trimmed := []rune(raw[:0])
+		used := 0
+		for _, r := range raw {
+			if used+len(string(r)) > keep {
+				break
+			}
+			trimmed = append(trimmed, r)
+			used += len(string(r))
+		}
+		raw = string(trimmed) + ext
+	}
+	return raw
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
