@@ -273,7 +273,7 @@ async function uninstallHelper() {
     <div v-if="helper?.running" class="card tight row" style="margin-bottom:14px">
       <span style="font-size:11.5px">{{ t('内核') }}</span>
       <span class="tag green">{{ t('运行中') }}</span>
-      <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('网络接管已就绪，不需要再操作') }}</span>
+      <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('建虚拟网卡、改路由都不会再弹授权') }}</span>
       <button class="btn ghost sm" style="margin-left:auto" :disabled="helperBusy" @click="uninstallHelper">{{ t('移除') }}</button>
     </div>
     <div v-else class="card tight" style="margin-bottom:14px">

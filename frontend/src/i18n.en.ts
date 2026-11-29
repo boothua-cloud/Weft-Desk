@@ -822,7 +822,7 @@ export const EN: Record<string, Translation> = {
     'Click Edit on the server above to change the key, or Clear if you do not need admin features.',
   '内核': 'Kernel',
   '运行中': 'Running',
-  '网络接管已就绪，不需要再操作': 'Network capture is ready, nothing else to do',
+  '建虚拟网卡、改路由都不会再弹授权': 'No more approval prompts for adapters or routes',
   '移除': 'Remove',
   '未安装': 'Not installed',
   '重新安装': 'Reinstall',

@@ -852,8 +852,17 @@ func applyPrefs(ctx context.Context, srv *tsnet.Server, want prefsWant) error {
 	if err != nil {
 		return err
 	}
-	hlog("偏好已下发 accept-routes=%v 通告=%v 出口=%v", p.RouteAll, p.AdvertiseRoutes, p.ExitNodeIP)
+	hlog("偏好已下发 accept-routes=%v 通告=%v 出口=%s", p.RouteAll, p.AdvertiseRoutes, orSelf(p.ExitNodeIP))
 	return nil
+}
+
+// orSelf 把「没有出口节点」打印成「本机」：零值的 netip.Addr 会显示成
+// invalid IP，看日志的人会以为配置坏了。
+func orSelf(a netip.Addr) string {
+	if !a.IsValid() {
+		return "本机"
+	}
+	return a.String()
 }
 
 // parseExitNode 把配置里的 100.x 解析成地址。空串表示不用出口节点，
