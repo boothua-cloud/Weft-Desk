@@ -531,6 +531,17 @@ jobs:
           echo "--- 发布说明 ---"
           cat release-body.md
 
+      - name: 摊平产物目录
+        # artifact 会保留上传时的相对路径（dist/xxx、release/xxx、bin/xxx），
+        # 直接 sha256sum * 会把目录也算进去。先全部挪到一层，后面上传
+        # 和校验文件都按扁平的文件名来。
+        run: |
+          cd dist
+          find . -mindepth 2 -type f -exec mv -f {} . \;
+          find . -mindepth 1 -type d -empty -delete
+          rmdir bin release dist 2>/dev/null || true
+          ls -la
+
       - name: 生成校验文件
         # 下载链路上转一手（代理、CDN、自己的文件传输）偶尔会把二进制弄坏，
         # dpkg 只会甩一句 internal gzip read error，看不出到底是谁的锅。
