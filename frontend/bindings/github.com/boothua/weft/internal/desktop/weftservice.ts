@@ -505,6 +505,14 @@ export function PushSync(target: string, token: string, scopes: string[] | null,
 }
 
 /**
+ * QuickForward 把扫到的一个端口加成转发规则。本地端口自动挑，
+ * 扫完点一下就能用，不用先去转发表手填三个字段。
+ */
+export function QuickForward(ip: string, port: number, name: string): $CancellablePromise<string> {
+    return $Call.ByID(1371797229, ip, port, name);
+}
+
+/**
  * QuitApp 退出应用。
  * 
  * 手动装 dmg 时系统会拒绝替换正在运行的 .app（「因为正在使用」），
@@ -648,6 +656,21 @@ export function SaveProfile(name: string): $CancellablePromise<void> {
  */
 export function SaveProfileRaw(raw: string): $CancellablePromise<string> {
     return $Call.ByID(3444997173, raw);
+}
+
+/**
+ * ScanResults 返回最近一次结果。没扫过时 results 是空数组。
+ */
+export function ScanResults(): $CancellablePromise<string> {
+    return $Call.ByID(1523507466);
+}
+
+/**
+ * ScanServices 扫一遍 tailnet 里在线的设备。扫描是显式动作，
+ * 没有任何定时器：这东西会向每台设备发十来个连接，不该在背后自己跑。
+ */
+export function ScanServices(): $CancellablePromise<string> {
+    return $Call.ByID(3272788652);
 }
 
 /**

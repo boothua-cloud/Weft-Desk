@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { api, type State, type AppBookmark, type IconFailure } from '../api'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { reloadTick } from '../bus'
+import { Events } from '@wailsio/runtime'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -29,6 +30,86 @@ const form = ref<AppBookmark>({ id: '', name: '', url: '', group: '常用', icon
 const editingUrl = ref('')
 const colors = ['#0F6E56', '#185FA5', '#378ADD', '#D85A30', '#BA7517', '#534AB7']
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
+// ---------- 服务发现 ----------
+// 主动探测，只在点按钮时跑。结果留在后端，关掉抽屉再打开还在。
+const scanOpen = ref(false)
+const scanView = ref<ScanView | null>(null)
+const scanning = ref(false)
+const scanDone = ref(0)
+const scanTotal = ref(0)
+const { root: scanRoot } = useEsc(() => { scanOpen.value = false })
+let offScan: (() => void)[] = []
+
+async function openScan() {
+  scanOpen.value = true
+  try {
+    scanView.value = await api.scanResults()
+    scanning.value = scanView.value.running
+  } catch (err: any) {
+    emit('notify', '读不到上次的扫描结果：' + (err?.message ?? err))
+  }
+  if (scanOpen.value && !scanView.value?.results?.length && !scanning.value) runScan()
+}
+
+async function runScan() {
+  if (scanning.value) return
+  scanning.value = true
+  scanDone.value = 0
+  scanTotal.value = 0
+  try {
+    await api.scanServices()
+  } catch (err: any) {
+    scanning.value = false
+    emit('notify', '扫描失败：' + (err?.message ?? err))
+  }
+}
+
+// 扫到的东西点一下就落地：web 端口加书签，其余加转发。
+async function useOpen(h: ScanHost, o: ScanOpen) {
+  const host = h.name || h.ip
+  try {
+    if (o.kind === 'web') {
+      const scheme = o.port === 443 ? 'https' : 'http'
+      const url = `${scheme}://${h.ip}:${o.port}`
+      await api.saveApp({
+        id: '', name: `${host} ${o.service}`, url, group: '扫出来的',
+        icon: '#0F6E56', iconData: '', iconError: '', browser: false,
+        updatedAt: '', lastOpen: '',
+      } as AppBookmark)
+      await load()
+      emit('notify', `已加进应用：${host} ${o.service}`)
+    } else {
+      const rule = await api.quickForward(h.ip, o.port, `${host} ${o.service}`)
+      emit('notify', `已加转发：本地 ${rule.localPort} → ${h.ip}:${o.port}`)
+    }
+  } catch (err: any) {
+    emit('notify', '添加失败：' + (err?.message ?? err))
+  }
+}
+
+onMounted(() => {
+  offScan.push(Events.On('weft:scan-progress', (ev: any) => {
+    const p = ev?.data ?? ev
+    if (typeof p?.done === 'number') scanDone.value = p.done
+    if (typeof p?.total === 'number') scanTotal.value = p.total
+  }))
+  offScan.push(Events.On('weft:scan-done', (ev: any) => {
+    const p = ev?.data ?? ev
+    scanning.value = false
+    if (p?.results) {
+      scanView.value = { at: p.at || '', running: false, results: p.results }
+    } else {
+      openScan()
+    }
+  }))
+})
+// 页面切走就摘掉：不摘的话每进一次应用页就多注册一对监听，
+// 扫描事件会被处理好几遍
+onUnmounted(() => {
+  offScan.forEach((off) => off())
+  offScan = []
+})
+
 
 // 自定义顺序和最近使用是两种看法：一个是你排的，一个是系统记的。
 // 拖动只在前者、且没有筛选时开——筛过的列表里拖动，落点和用户
@@ -255,6 +336,10 @@ async function external(a: AppBookmark) {
           <span v-if="filling && fillScope === 'all'" class="spinner"></span>
           {{ filling && fillScope === 'all' ? '抓取中…' : '重抓全部' }}
         </button>
+        <button class="btn" :disabled="scanning" @click="openScan">
+          <span v-if="scanning" class="spinner"></span>
+          {{ scanning ? '扫描中…' : '扫描服务' }}
+        </button>
         <button class="btn primary" @click="openForm()">＋ 添加应用</button>
       </div>
     </div>
@@ -339,6 +424,48 @@ async function external(a: AppBookmark) {
     </div>
     </div>
 
+    <template v-if="scanOpen">
+      <div class="mask" @click="scanOpen = false"></div>
+      <div ref="scanRoot" data-esc class="drawer">
+        <div class="spread" style="margin-bottom:14px">
+          <b style="font-size:14px">扫到的服务</b>
+          <div class="row" style="gap:6px">
+            <button class="btn sm" :disabled="scanning" @click="runScan">
+              <span v-if="scanning" class="spinner"></span>
+              {{ scanning ? '扫描中…' : '重新扫描' }}
+            </button>
+            <button class="btn ghost sm" @click="scanOpen = false">✕</button>
+          </div>
+        </div>
+        <p class="scan-tip">
+          扫的是 tailnet 里在线设备的常见端口，每台一次。点一下就能用：
+          网页类加进应用书签，其余加成端口转发。
+        </p>
+        <div v-if="scanning" class="scan-progress">
+          正在扫 {{ scanDone }} / {{ scanTotal || '…' }} 台
+        </div>
+        <div v-else-if="scanView?.error" class="scan-tip warn">{{ scanView.error }}</div>
+        <div v-if="!scanning && scanView?.results?.length === 0" class="scan-tip">
+          还没扫过，点「重新扫描」开始。
+        </div>
+        <div v-for="h in scanView?.results || []" :key="h.ip" class="scan-host">
+          <div class="scan-host-head">
+            <b>{{ h.name || h.ip }}</b>
+            <span class="scan-ip">{{ h.ip }}</span>
+          </div>
+          <div v-if="h.open?.length" class="scan-ports">
+            <button v-for="o in h.open" :key="o.port" class="scan-port"
+                    :class="{ web: o.kind === 'web' }"
+                    :title="o.kind === 'web' ? '加进应用书签' : '加一条端口转发'"
+                    @click="useOpen(h, o)">
+              <b>{{ o.port }}</b><span>{{ o.service }}</span>
+            </button>
+          </div>
+          <div v-else class="scan-none">{{ h.err || '没扫到常见端口' }}</div>
+        </div>
+      </div>
+    </template>
+
     <template v-if="drawer">
       <div class="mask" @click="drawer = false"></div>
       <div ref="drawerRoot" data-esc class="drawer">
@@ -398,6 +525,32 @@ async function external(a: AppBookmark) {
 </template>
 
 <style scoped>
+.scan-tip { margin: 0 0 12px; font-size: 11px; line-height: 1.8; color: var(--muted); }
+.scan-tip.warn { color: var(--warn); }
+.scan-progress { margin-bottom: 12px; font-size: 11.5px; color: var(--brand); }
+.scan-host { padding: 10px 0; border-top: 1px solid var(--line-soft); }
+.scan-host-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.scan-host-head b { font-size: 12px; }
+.scan-ip { font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+.scan-ports { display: flex; flex-wrap: wrap; gap: 6px; }
+.scan-port {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  cursor: pointer;
+}
+.scan-port b { font-family: var(--mono); font-weight: 600; }
+.scan-port span { color: var(--muted); font-size: 10.5px; }
+.scan-port:hover { border-color: var(--brand-line); background: var(--brand-soft); }
+.scan-port.web { border-color: var(--brand-line); }
+.scan-none { font-size: 11px; color: var(--faint); }
+
 /* 抓下来的 favicon 直接铺在色块里，等比缩放、跟着圆角裁 */
 .ico { overflow: hidden; }
 .ico img { width: 100%; height: 100%; object-fit: contain; display: block; }

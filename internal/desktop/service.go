@@ -24,6 +24,7 @@ import (
 	"github.com/boothua/weft/internal/filexfer"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
+	"github.com/boothua/weft/internal/scan"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/sshterm"
 	"github.com/boothua/weft/internal/store"
@@ -60,6 +61,12 @@ type WeftService struct {
 	syncSrv *appsync.Server
 	// xferSrv 是文件互传的接收端，和同步服务分端口、分鉴权。
 	xferSrv *filexfer.Server
+	// 服务发现只留最近一次结果：它不是历史数据，重开 App 就该重扫
+	scanMu      sync.Mutex
+	scanRunning bool
+	scanAt      string
+	scanErr     string
+	scanResults []scan.Result
 	// mainWindowID 是主界面窗口的 ID。0 表示还不知道（放行，避免误伤启动流程）。
 	mainWindowID uint
 	// nameSync 是 /etc/hosts 同步的运行态，与 cfg.NameSync（用户开关）分开：

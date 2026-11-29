@@ -390,6 +390,10 @@ export interface FileXferState {
   port: number; inbox: string; self: string
   peers: FilePeer[]; items: FileXfer[]
 }
+// 服务发现：扫的是 tailnet 里在线设备的常见端口
+export interface ScanOpen { port: number; service: string; kind: string; ms: number }
+export interface ScanHost { name: string; ip: string; open: ScanOpen[]; err?: string }
+export interface ScanView { at: string; running: boolean; error?: string; results: ScanHost[] }
 // IconFailure 是某一个应用没抓到的原因
 export interface IconFailure { id: string; name: string; reason: string }
 // IconFillResult 是批量抓取的汇总。scope 为 all 表示连已有图标的也重抓了
@@ -578,6 +582,12 @@ export const api = {
   clearFileXfers: () => WeftService.ClearFileXfers(),
   openInbox: () => WeftService.OpenInbox(),
   revealFile: (id: number) => WeftService.RevealFile(id),
+  // 服务发现：显式触发，扫完结果留在后端，界面重开还能看
+  scanServices: () => (WeftService as any).ScanServices() as Promise<string>,
+  scanResults: () => parse<ScanView>((WeftService as any).ScanResults()),
+  // 扫到 tcp 端口一键加转发，本地端口后端自己挑
+  quickForward: (ip: string, port: number, name: string) =>
+    parse<ForwardRule>((WeftService as any).QuickForward(ip, port, name)),
 
   // 端口转发
   forwards: () => parse<ForwardView>(WeftService.ListForwards()),
