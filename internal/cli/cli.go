@@ -1,0 +1,762 @@
+// Package cli 是同一个二进制的命令行入口，给没有桌面的服务器用。
+//
+// 只有 `serve` 会真的建隧道；其余命令都是客户端，通过 127.0.0.1 上的
+// 控制接口跟那个进程说话。这样 CLI 不需要 root，也不需要自己持有网卡。
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/node"
+)
+
+// MaybeRun 在 main 最前面调用。不是命令行子命令时返回 false，交给界面。
+func MaybeRun(args []string) (bool, int) {
+	if len(args) < 2 {
+		return false, 0
+	}
+	cmd := args[1]
+	switch cmd {
+	case "serve", "status", "login", "up", "down", "forward", "send",
+		"received", "service", "version", "help", "-h", "--help":
+	default:
+		return false, 0
+	}
+	if err := run(cmd, args[2:]); err != nil {
+		fmt.Fprintln(os.Stderr, "出错："+err.Error())
+		return true, 1
+	}
+	return true, 0
+}
+
+var out = os.Stdout
+
+func run(cmd string, args []string) error {
+	switch cmd {
+	case "version":
+		fmt.Fprintf(out, "weft %s（%s/%s）\n", appinfo.Version, runtimeOS(), runtimeArch())
+		return nil
+	case "help", "-h", "--help":
+		usage()
+		return nil
+	case "login":
+		return cmdLogin(args)
+	case "serve":
+		return cmdServe(args)
+	case "status":
+		return cmdStatus(args)
+	case "up":
+		return cmdUpDown(args, true)
+	case "down":
+		return cmdUpDown(args, false)
+	case "forward":
+		return cmdForward(args)
+	case "received":
+		return cmdReceived(args)
+	case "send":
+		return cmdSend(args)
+	case "service":
+		return cmdService(args)
+	}
+	return fmt.Errorf("不认识的命令：%s", cmd)
+}
+
+func usage() {
+	fmt.Fprint(out, `用法：weft <命令> [参数]
+
+  serve [--no-connect]  前台跑节点（systemd 用这个）
+  status [--json]       看隧道、设备、转发
+  login --control URL   写配置：服务地址，可选 --authkey / --apikey / --hostname / --insecure
+  up / down             连上 / 断开
+  forward list          列出端口转发
+  forward add --target IP --port N [--local N] [--name 名字]
+  forward rm <id>       删一条
+  send <设备> <文件>     通过 tailnet 发文件给对方
+  received              看最近收到的文件
+  service install       装成 systemd 服务（Linux）
+  service uninstall     卸掉
+  version               版本号
+
+所有命令都支持 --config <路径>，默认 root 是 /etc/weft/config.json，
+普通用户是 ~/.config/weft/config.json。
+`)
+}
+
+// ---------- 通用 ----------
+
+type global struct {
+	config string
+	json   bool
+	rest   []string
+}
+
+func parse(args []string) global {
+	var g global
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--config", "-c":
+			if i+1 < len(args) {
+				g.config = args[i+1]
+				i++
+			}
+		case "--json":
+			g.json = true
+		default:
+			g.rest = append(g.rest, args[i])
+		}
+	}
+	if g.config == "" {
+		g.config = node.DefaultPath()
+	}
+	return g
+}
+
+func tokenPath(cfgPath string) string {
+	return filepath.Join(filepath.Dir(cfgPath), "control.token")
+}
+
+// call 调控制接口。所有客户端命令都走这里，错误统一成「服务没在跑」这类人话。
+func call(cfgPath, method, path string, body any) ([]byte, error) {
+	cfg, err := node.Load(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, fmt.Errorf("还没配置过，先跑 weft login --control https://你的服务端")
+		}
+		return nil, err
+	}
+	tok, err := os.ReadFile(tokenPath(cfgPath))
+	if err != nil {
+		return nil, fmt.Errorf("节点没在跑：找不到 %s。先执行 weft serve，或 systemctl start weft", tokenPath(cfgPath))
+	}
+	listen := cfg.Listen
+	if strings.TrimSpace(listen) == "" {
+		listen = "127.0.0.1:4162"
+	}
+	var rdr io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		rdr = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, "http://"+listen+path, rdr)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(tok)))
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	cl := &http.Client{Timeout: 30 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		if errorsIsConnRefused(err) {
+			return nil, fmt.Errorf("节点没在跑，先执行 weft serve（或 systemctl start weft）")
+		}
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode != http.StatusOK {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(raw, &e)
+		if e.Error == "" {
+			e.Error = resp.Status
+		}
+		return nil, fmt.Errorf("%s", e.Error)
+	}
+	return raw, nil
+}
+
+func errorsIsConnRefused(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "connection refused") || strings.Contains(s, "connect: no such file")
+}
+
+// ---------- login ----------
+
+func cmdLogin(args []string) error {
+	g := parse(args)
+	fs := map[string]string{}
+	for i := 0; i < len(g.rest); i++ {
+		k := g.rest[i]
+		if !strings.HasPrefix(k, "--") {
+			continue
+		}
+		name := strings.TrimPrefix(k, "--")
+		if i+1 < len(g.rest) {
+			fs[name] = g.rest[i+1]
+			i++
+		} else {
+			fs[name] = "true"
+		}
+	}
+	control := strings.TrimSpace(fs["control"])
+	if control == "" {
+		return fmt.Errorf("要指定服务端地址：weft login --control https://head.example.com")
+	}
+	if _, err := url.Parse(control); err != nil {
+		return fmt.Errorf("地址不对：%v", err)
+	}
+
+	cfg := &node.Config{}
+	if old, err := node.Load(g.config); err == nil {
+		cfg = old
+	}
+	cfg.Control = strings.TrimRight(control, "/")
+	if v, ok := fs["authkey"]; ok {
+		cfg.AuthKey = v
+	}
+	if v, ok := fs["apikey"]; ok {
+		cfg.APIKey = v
+	}
+	if v, ok := fs["hostname"]; ok {
+		cfg.Hostname = v
+	}
+	if fs["insecure"] == "true" {
+		cfg.AllowInsecure = true
+	}
+	if v, ok := fs["ca"]; ok {
+		raw, err := os.ReadFile(v)
+		if err != nil {
+			return fmt.Errorf("读不了 CA 文件：%v", err)
+		}
+		cfg.CAPem = string(raw)
+	}
+	if err := cfg.Save(g.config); err != nil {
+		return fmt.Errorf("写不进 %s：%v", g.config, err)
+	}
+	fmt.Fprintf(out, "已写入 %s\n服务端：%s\n", g.config, cfg.Control)
+	if cfg.Hostname != "" {
+		fmt.Fprintf(out, "节点名：%s\n", cfg.Hostname)
+	}
+	if cfg.AuthKey == "" {
+		fmt.Fprintln(out, "没有 Auth Key，首次连接会需要交互式授权（headscale 上生成一把再 --authkey 更省事）")
+	}
+	fmt.Fprintln(out, "接下来：weft serve（或 weft service install 装成服务）")
+	return nil
+}
+
+// ---------- serve ----------
+
+func cmdServe(args []string) error {
+	g := parse(args)
+	cfg, err := node.Load(g.config)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("还没有配置：先跑 weft login --control https://你的服务端")
+		}
+		return err
+	}
+	noConnect := false
+	for _, a := range g.rest {
+		if a == "--no-connect" {
+			noConnect = true
+		}
+	}
+	logf("weft %s 以无界面模式启动，配置 %s", appinfo.Version, g.config)
+	r := node.New(g.config, cfg)
+	if err := r.Start(!noConnect); err != nil {
+		return err
+	}
+	listen := cfg.Listen
+	if strings.TrimSpace(listen) == "" {
+		listen = "127.0.0.1:4162"
+	}
+	if noConnect {
+		fmt.Fprintf(out, "控制接口已起：%s（没有自动连接，需要时跑 weft up）\n", listen)
+	} else {
+		fmt.Fprintf(out, "节点已启动：控制接口 %s，日志走 stderr\n", listen)
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	<-sig
+	logf("收到退出信号，正在关闭")
+	r.Shutdown()
+	return nil
+}
+
+func logf(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, time.Now().Format("2006/01/02 15:04:05 ")+format+"\n", a...)
+}
+
+// ---------- status ----------
+
+func cmdStatus(args []string) error {
+	g := parse(args)
+	raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+		return nil
+	}
+	var st node.Status
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return err
+	}
+	printStatus(st)
+	return nil
+}
+
+func printStatus(st node.Status) {
+	state := "未连接"
+	if st.Running {
+		state = "已连接"
+	}
+	addr := st.SelfIP
+	if addr == "" {
+		addr = "—"
+	}
+	fmt.Fprintf(out, "weft %s（无界面模式）\n", st.Version)
+	if st.Hostname != "" {
+		fmt.Fprintf(out, "  隧道    %s  %s  %s\n", state, addr, st.Hostname)
+	} else {
+		fmt.Fprintf(out, "  隧道    %s  %s\n", state, addr)
+	}
+	if st.Running && st.UptimeSec > 0 {
+		fmt.Fprintf(out, "  运行    %s\n", humanDur(st.UptimeSec))
+	}
+	if st.Error != "" {
+		fmt.Fprintf(out, "  错误    %s\n", st.Error)
+	}
+	fmt.Fprintf(out, "  服务端  %s\n", st.Control)
+	online := 0
+	for _, p := range st.Peers {
+		if p.Online {
+			online++
+		}
+	}
+	fmt.Fprintf(out, "  设备    %d 台在线 / 共 %d 台\n", online, len(st.Peers))
+	for _, p := range st.Peers {
+		mark := "离线"
+		if p.Online {
+			mark = "在线"
+		}
+		via := p.Direct
+		if via == "" && p.Relay != "" {
+			via = "中继 " + p.Relay
+		}
+		if via != "" {
+			fmt.Fprintf(out, "          %-20s %-14s %s  %s\n", p.Name, p.IP, mark, via)
+		} else {
+			fmt.Fprintf(out, "          %-20s %-14s %s\n", p.Name, p.IP, mark)
+		}
+	}
+	if len(st.Forwards) > 0 {
+		fmt.Fprintf(out, "  转发    %d 条\n", len(st.Forwards))
+		for _, f := range st.Forwards {
+			on := "关"
+			if f.Enabled {
+				on = "开"
+			}
+			fmt.Fprintf(out, "          [%s] 本地 %d → %s:%d  %s\n",
+				on, f.LocalPort, f.Target, f.TargetPort, f.Name)
+		}
+	} else {
+		fmt.Fprintln(out, "  转发    没配")
+	}
+	if st.FileXfer {
+		listen := "未监听"
+		if st.XferListen {
+			listen = "监听中"
+		}
+		fmt.Fprintf(out, "  收文件  开（%d，%s），已收 %d 个\n", st.XferPort, listen, st.Received)
+	} else {
+		fmt.Fprintln(out, "  收文件  关")
+	}
+}
+
+func humanDur(sec int64) string {
+	d := time.Duration(sec) * time.Second
+	if d < time.Minute {
+		return fmt.Sprintf("%d 秒", int(d.Seconds()))
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%d 分", int(d.Minutes()))
+	}
+	days := int(d.Hours()) / 24
+	h := int(d.Hours()) % 24
+	m := int(d.Minutes()) % 60
+	if days > 0 {
+		return fmt.Sprintf("%d 天 %d 小时", days, h)
+	}
+	return fmt.Sprintf("%d 小时 %d 分", h, m)
+}
+
+// ---------- up / down ----------
+
+func cmdUpDown(args []string, up bool) error {
+	g := parse(args)
+	path := "/v1/down"
+	if up {
+		path = "/v1/up"
+	}
+	raw, err := call(g.config, http.MethodPost, path, nil)
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+		return nil
+	}
+	var st node.Status
+	_ = json.Unmarshal(raw, &st)
+	if up {
+		fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+	} else {
+		fmt.Fprintln(out, "已断开")
+	}
+	return nil
+}
+
+// ---------- forward ----------
+
+func cmdForward(args []string) error {
+	g := parse(args)
+	if len(g.rest) == 0 {
+		return fmt.Errorf("用法：weft forward list | add | rm")
+	}
+	sub := g.rest[0]
+	raw, err := call(g.config, http.MethodGet, "/v1/forwards", nil)
+	if err != nil {
+		return err
+	}
+	var rules []model.ForwardRule
+	if err := json.Unmarshal(raw, &rules); err != nil {
+		return err
+	}
+
+	switch sub {
+	case "list":
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		if len(rules) == 0 {
+			fmt.Fprintln(out, "还没有端口转发")
+			return nil
+		}
+		for _, f := range rules {
+			on := "关"
+			if f.Enabled {
+				on = "开"
+			}
+			fmt.Fprintf(out, "%s  [%s] 本地 %d → %s:%d  %s\n",
+				f.ID, on, f.LocalPort, f.Target, f.TargetPort, f.Name)
+		}
+		return nil
+
+	case "add":
+		fs := flags(g.rest[1:])
+		target := strings.TrimSpace(fs["target"])
+		port, _ := strconv.Atoi(fs["port"])
+		if target == "" || port == 0 {
+			return fmt.Errorf("要指定 --target 和 --port，例如 --target 100.64.0.3 --port 3306")
+		}
+		local, _ := strconv.Atoi(fs["local"])
+		if local == 0 {
+			used := map[int]bool{}
+			for _, f := range rules {
+				used[f.LocalPort] = true
+			}
+			local = pickPort(port, used)
+		}
+		name := fs["name"]
+		if name == "" {
+			name = fmt.Sprintf("%s:%d", target, port)
+		}
+		rules = append(rules, model.ForwardRule{
+			ID:         fmt.Sprintf("fwd-%d", time.Now().UnixNano()),
+			Name:       name,
+			Kind:       kindOf(port),
+			Target:     target,
+			TargetPort: port,
+			LocalPort:  local,
+			Enabled:    true,
+		})
+		if _, err := call(g.config, http.MethodPut, "/v1/forwards", rules); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "已加：本地 %d → %s:%d\n", local, target, port)
+		switch kindOf(port) {
+		case "ssh":
+			fmt.Fprintf(out, "用法：ssh -p %d 127.0.0.1\n", local)
+		case "mysql":
+			fmt.Fprintf(out, "用法：mysql -h 127.0.0.1 -P %d -u 用户名 -p\n", local)
+		case "postgres":
+			fmt.Fprintf(out, "用法：psql -h 127.0.0.1 -p %d -U 用户名\n", local)
+		case "redis":
+			fmt.Fprintf(out, "用法：redis-cli -h 127.0.0.1 -p %d\n", local)
+		default:
+			fmt.Fprintf(out, "连 127.0.0.1:%d 就是连 %s:%d\n", local, target, port)
+		}
+		return nil
+
+	case "rm", "del", "delete":
+		if len(g.rest) < 2 {
+			return fmt.Errorf("要指定要删的 id，先 weft forward list 看一眼")
+		}
+		id := g.rest[1]
+		kept := rules[:0]
+		found := false
+		for _, f := range rules {
+			if f.ID == id {
+				found = true
+				continue
+			}
+			kept = append(kept, f)
+		}
+		if !found {
+			return fmt.Errorf("没有这条：%s", id)
+		}
+		if _, err := call(g.config, http.MethodPut, "/v1/forwards", kept); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "已删除")
+		return nil
+	}
+	return fmt.Errorf("不认识的动作：%s", sub)
+}
+
+func flags(args []string) map[string]string {
+	m := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		k := args[i]
+		if !strings.HasPrefix(k, "--") {
+			continue
+		}
+		name := strings.TrimPrefix(k, "--")
+		if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+			m[name] = args[i+1]
+			i++
+		} else {
+			m[name] = "true"
+		}
+	}
+	return m
+}
+
+// pickPort 挑本地端口。小于 1024 的往上挪到 10000 起：
+// 22 / 80 这些端口在本机多半已经被 sshd、nginx 占着，而且普通用户也绑不上，
+// 给一个 10022 比让命令直接失败有用。
+func pickPort(target int, used map[int]bool) int {
+	base := target
+	if base < 1024 {
+		base += 10000
+	}
+	for i := 0; i < 1000; i++ {
+		p := base + i
+		if p > 65535 {
+			p = 20000 + (p-65535)%1000
+		}
+		if !used[p] {
+			return p
+		}
+	}
+	return target
+}
+
+func kindOf(port int) string {
+	switch port {
+	case 22:
+		return "ssh"
+	case 3306:
+		return "mysql"
+	case 5432:
+		return "postgres"
+	case 6379:
+		return "redis"
+	case 3389:
+		return "rdp"
+	}
+	return "custom"
+}
+
+// ---------- send ----------
+
+func cmdSend(args []string) error {
+	g := parse(args)
+	if len(g.rest) < 2 {
+		return fmt.Errorf("用法：weft send <设备名或地址> <文件>")
+	}
+	target, file := g.rest[0], g.rest[1]
+	if st, err := os.Stat(file); err != nil {
+		return fmt.Errorf("读不了 %s：%v", file, err)
+	} else if st.IsDir() {
+		return fmt.Errorf("这是文件夹，先打包")
+	}
+
+	ip := target
+	if net.ParseIP(target) == nil {
+		raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
+		if err != nil {
+			return err
+		}
+		var st node.Status
+		if err := json.Unmarshal(raw, &st); err != nil {
+			return err
+		}
+		for _, p := range st.Peers {
+			if strings.EqualFold(p.Name, target) {
+				ip = p.IP
+				break
+			}
+		}
+		if ip == target {
+			return fmt.Errorf("没找到叫 %s 的设备，weft status 看看有哪些", target)
+		}
+	}
+
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	last := time.Now()
+	n, err := filexfer.Send(ctx, d.DialContext, ip, filexfer.Port, file,
+		func(sent, total int64) {
+			if time.Since(last) < 300*time.Millisecond {
+				return
+			}
+			last = time.Now()
+			fmt.Fprintf(out, "\r  %s / %s", humanBytes(sent), humanBytes(total))
+		})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "\r已发送 %s 到 %s（%s）\n", humanBytes(n), target, ip)
+	return nil
+}
+
+// ---------- received ----------
+
+func cmdReceived(args []string) error {
+	g := parse(args)
+	raw, err := call(g.config, http.MethodGet, "/v1/received", nil)
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+		return nil
+	}
+	var items []model.FileXfer
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(out, "还没收到过文件")
+		return nil
+	}
+	for _, it := range items {
+		mark := "失败"
+		if it.OK {
+			mark = "OK"
+		}
+		fmt.Fprintf(out, "%s  %-10s %-20s %8s  %s\n",
+			it.At, mark, it.Peer, humanBytes(it.Size), it.Path)
+	}
+	return nil
+}
+
+// ---------- service ----------
+
+func cmdService(args []string) error {
+	g := parse(args)
+	if len(g.rest) == 0 {
+		return fmt.Errorf("用法：weft service install | uninstall | status")
+	}
+	if runtimeOS() != "linux" {
+		return fmt.Errorf("自动装服务只支持 Linux（systemd）。macOS 用 launchd，Windows 用「sc create」，暂时手动配")
+	}
+	switch g.rest[0] {
+	case "install":
+		return serviceInstall(g.config)
+	case "uninstall":
+		return serviceUninstall()
+	case "status":
+		cmd := exec.Command("systemctl", "is-active", "weft")
+		cmd.Stdout, cmd.Stderr = out, os.Stderr
+		_ = cmd.Run()
+		return nil
+	}
+	return fmt.Errorf("不认识的动作：%s", g.rest[0])
+}
+
+const unitPath = "/etc/systemd/system/weft.service"
+
+func serviceInstall(cfgPath string) error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("要以 root 跑：sudo weft service install")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	unit := fmt.Sprintf(`[Unit]
+Description=Weft 无界面节点
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%s serve --config %s
+Restart=always
+RestartSec=3
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target
+`, exe, cfgPath)
+	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
+		return err
+	}
+	for _, a := range [][]string{{"daemon-reload"}, {"enable", "--now", "weft"}} {
+		cmd := exec.Command("systemctl", a...)
+		cmd.Stdout, cmd.Stderr = out, os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("systemctl %s 失败：%v", strings.Join(a, " "), err)
+		}
+	}
+	fmt.Fprintf(out, "已安装并启动：%s\n看状态：systemctl status weft\n看日志：journalctl -u weft -f\n", unitPath)
+	return nil
+}
+
+func serviceUninstall() error {
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("要以 root 跑：sudo weft service uninstall")
+	}
+	for _, a := range [][]string{{"disable", "--now", "weft"}} {
+		cmd := exec.Command("systemctl", a...)
+		cmd.Stdout, cmd.Stderr = out, os.Stderr
+		_ = cmd.Run()
+	}
+	if err := os.Remove(unitPath); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	cmd := exec.Command("systemctl", "daemon-reload")
+	_ = cmd.Run()
+	fmt.Fprintln(out, "已卸载。配置和数据还在，要清干净自己删 /etc/weft 和 /var/lib/weft")
+	return nil
+}

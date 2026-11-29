@@ -40,6 +40,11 @@ echo "==> 构建（CGO + gtk3）"
 CGO_ENABLED=1 go build -tags "production gtk3" -trimpath -buildvcs=false \
   -ldflags="-w -s" -o bin/weft .
 
+echo "==> 构建 headless（无桌面服务器用，纯静态，不链 gtk / webkit）"
+CGO_ENABLED=0 go build -tags "headless" -trimpath -buildvcs=false \
+  -ldflags="-w -s" -o bin/weft-headless .
+file bin/weft-headless
+
 echo "==> 检查 .desktop"
 # 这个文件是手写的（图标名、中文名、StartupWMClass 都得对），不再用
 # `wails3 generate .desktop` 覆盖——它生成的东西没有 StartupWMClass，
@@ -58,9 +63,16 @@ mv release/weft.deb "release/weft_${VER}-1_${ARCH}.deb"
 
 echo "==> 附一份 tar.gz（deb 装不上时可直接跑）"
 tar -C bin -czf "release/weft-${VER}-linux-${ARCH}.tar.gz" weft
+# headless 包里把二进制改回 weft：CLI 提示语和 systemd unit 都按这个名字写
+HEAD="$(mktemp -d)"
+cp bin/weft-headless "$HEAD/weft"
+tar -C "$HEAD" -czf "release/weft-${VER}-linux-${ARCH}-headless.tar.gz" weft
+rm -rf "$HEAD"
 
 ls -la release
 echo
 echo "安装：sudo dpkg -i release/weft_${VER}-1_${ARCH}.deb && sudo apt-get -f install"
 echo "运行前确认运行时库："
 echo "  sudo apt install -y libgtk-3-0 libwebkit2gtk-4.1-0"
+echo
+echo "无桌面服务器：解压 *-headless.tar.gz 后 ./weft login --authkey <密钥> && ./weft serve"

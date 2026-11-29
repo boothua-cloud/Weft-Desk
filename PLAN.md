@@ -340,16 +340,31 @@ https://github.com/boothua-cloud/Weft-Desk/releases/tag/v0.1.5
 
 主题：没有桌面的机器也能跑。
 
-- [ ] headless 模式与 CLI
-  - 同一个二进制，`weft serve` 进无界面模式：只起隧道引擎 + 管理接口 + 文件互传接收端，
-    不需要 Wails、不需要 WebView，Linux 服务器上 `systemd` 拉起即可。
-  - 配置走文件和环境变量（`/etc/weft/config.json`、`WEFT_CONTROL`、`WEFT_AUTHKEY`、`WEFT_APIKEY`），
-    首次 `weft login --control ... --authkey ...` 落盘，之后 `weft serve` 直接起。
-  - 命令：`status` / `up` / `down` / `apps` / `forward` / `acl get|diff|apply` / `send <设备> <文件>` /
-    `recv` / `service install`。全部支持 `--json`。
-  - 数据目录与桌面版分开（`~/.config/weft-node`），节点身份独立，两者不抢同一张网卡。
-  - 验：Linux 上以 systemd 起，`status --json` 字段齐全；`send` 到桌面端能收到；
-    拔掉网线后 `status` 说清「离线，最后一次握手 X 分钟前」；`service uninstall` 清干净。
+- [x] headless 模式与 CLI
+  - 同一个源码，构建标签 `headless` 分开两个入口：`gui.go`（`//go:build !headless`）接 Wails，
+    `gui_headless.go`（`//go:build headless`）什么都不建，只认命令行。
+    带这个标签编出来的二进制不链接 Wails / WebKit / GTK，`CGO_ENABLED=0` 就是静态 ELF。
+    → `weft-headless` amd64 解压后 22 MB、8.5 MB tar.gz，`file` 报 statically linked。
+  - 命令：`serve [--no-connect]` / `status [--json]` / `login` / `up` / `down` /
+    `forward list|add|rm` / `send` / `received` / `service install|uninstall|status` / `version` / `help`，
+    全部支持 `--config`、`--json`。（`apps` 与 `acl get|diff|apply` 没做：ACL 改动风险高，
+    需要先有冲突检测和回滚，留到后面单独一轮。）
+  - 配置默认 `/etc/weft/config.json`（root）或 `~/.config/weft/config.json`，0600 写入。
+    没走计划里的 `~/.config/weft-node`：桌面版数据在 `~/Library/Application Support/Weft`、
+    `%LOCALAPPDATA%\Weft` 这类系统目录里，和 `~/.config/weft` 本来就不会撞。
+  - `serve` 起三件事：隧道引擎、控制接口 `127.0.0.1:4162`（带 `control.token` 鉴权，
+    只监听回环，不给局域网开洞）、文件互传接收端 4161。systemd unit 由 `service install` 写。
+  - 细节修正（都是实测踩出来的）：
+    - 目标端口 <1024 时本地端口整体 +10000（22 → 10022），否则非 root 绑不上；
+    - 未连隧道时 `status` 不说「收文件 开」而说「开（4161，未监听）」，靠 `XferListen`；
+    - 节点没跑时 `status` 提示「先执行 weft serve，或 systemctl start weft」，不再只报读不到 token。
+  - 打包：CI 的 Linux job 多编一份 headless，单独出 `weft-<ver>-linux-<arch>-headless.tar.gz`，
+    不进 deb/rpm（那两个依赖 gtk3 + webkit，装服务器上是白拖）；包内二进制改回叫 `weft`，
+    跟 CLI 提示语、systemd unit 对齐。本机可用 `scripts/build-headless.sh [os] [arch...]` 交叉编。
+  - 验：`version` / `help` / `login`（落盘 0600）/ `status` / `status --json` /
+    `forward add`（真在 127.0.0.1:10022 监听）/ `received` 全通；
+    macOS 上跑 `service install` 正确拒绝并说明只支持 Linux systemd；
+    无参数直接跑会打印「这个构建没有界面，用 weft serve / status 这些命令」并退 1。
 
 ## 1.3.0
 

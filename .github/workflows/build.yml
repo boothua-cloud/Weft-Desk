@@ -83,6 +83,15 @@ jobs:
           CGO_ENABLED=1 go build -tags "production gtk3" \
             -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft .
 
+      - name: 编译 headless（无桌面服务器用）
+        # -tags headless 让 main.go 走 gui_headless.go 那个入口，整个 Wails /
+        # WebKit 的依赖都不进链接，CGO_ENABLED=0 出来的就是静态二进制，
+        # 拷到任何 glibc/musl 机器上都能直接跑（容器里也不用装 gtk）。
+        run: |
+          CGO_ENABLED=0 go build -tags headless \
+            -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft-headless .
+          file bin/weft-headless
+
       - name: 打包 tar.gz、deb、rpm
         # .desktop 用仓库里手写的那个，不要用 wails3 generate 覆盖：
         # 生成出来的没有 StartupWMClass，GNOME 的 Dock 认不出应用。
@@ -90,6 +99,14 @@ jobs:
         run: |
           mkdir -p dist
           tar -C bin -czf "dist/weft-${VER}-linux-${{ matrix.arch }}.tar.gz" weft
+          # headless 单独出一个包：deb/rpm 的依赖是 gtk3 + webkit，
+          # 装到服务器上是白拖一堆桌面包，所以不进 deb/rpm，只给 tar.gz。
+          # 包里的文件名要叫 weft：CLI 的提示语和 systemd unit 都按这个名字写，
+          # 用户解压出来直接 ./weft serve 就跟文档对上了。
+          H="$(mktemp -d)"
+          cp bin/weft-headless "$H/weft"
+          tar -C "$H" -czf "dist/weft-${VER}-linux-${{ matrix.arch }}-headless.tar.gz" weft
+          rm -rf "$H"
 
           export ARCH="${{ matrix.arch }}"
           export VERSION="$VER"
@@ -368,10 +385,15 @@ jobs:
           | Windows ARM64 | `weft-*-windows-arm64-setup.exe`（安装版）<br>`weft-*-windows-arm64.zip`（便携版） |
           | Linux x64 | `weft-*-linux-amd64.tar.gz` / `weft_*_amd64.deb` / `weft-*-linux-amd64.rpm` / `weft-*-linux-amd64.AppImage` |
           | Linux ARM64 | `weft-*-linux-arm64.tar.gz` / `weft_*_arm64.deb` / `weft-*-linux-arm64.rpm` / `weft-*-linux-arm64.AppImage` |
+          | Linux 无桌面（服务器 / 容器） | `weft-*-linux-amd64-headless.tar.gz` / `weft-*-linux-arm64-headless.tar.gz` |
 
           deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。
           装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。
           发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新专用的中间产物，手动安装不用管它们。
+
+          `-headless` 包里只有 `weft-headless` 一个静态二进制，不依赖 GTK / WebKit，解压即可用：
+          `./weft-headless login --authkey <密钥>`、`./weft-headless serve`、`./weft-headless status`。
+          要开机自启就跑一次 `./weft-headless service install`（写 systemd unit，需要 root）。
 
           Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。
           EOF

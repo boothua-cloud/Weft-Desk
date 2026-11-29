@@ -1,0 +1,446 @@
+package node
+
+// 无界面运行时：把引擎、转发、文件接收和三样东西拼起来，
+// 再加一个只监听 127.0.0.1 的控制接口供 CLI 用。
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/netio"
+)
+
+// Peer 是状态里的一台对端，只留命令行关心的字段。
+type Peer struct {
+	Name   string `json:"name"`
+	IP     string `json:"ip"`
+	Online bool   `json:"online"`
+	Relay  string `json:"relay,omitempty"`
+	Direct string `json:"direct,omitempty"`
+}
+
+// Status 是 `weft status` 的全部数据。
+type Status struct {
+	Version    string              `json:"version"`
+	Running    bool                `json:"running"`
+	SelfIP     string              `json:"selfIP"`
+	Hostname   string              `json:"hostname"`
+	Started    string              `json:"started,omitempty"`
+	UptimeSec  int64               `json:"uptimeSec,omitempty"`
+	Control    string              `json:"control"`
+	Listen     string              `json:"listen"`
+	ConfigPath string              `json:"configPath"`
+	Peers      []Peer              `json:"peers"`
+	Forwards   []model.ForwardRule `json:"forwards"`
+	SocksPort  int                 `json:"socksPort,omitempty"`
+	FileXfer   bool                `json:"fileXfer"`
+	// XferListen 是接收端的真实状态：配置开着但隧道没连时这里是 false，
+	// 别让「收文件 开」看起来像别的设备已经能发进来
+	XferListen bool   `json:"xferListen"`
+	XferPort   int    `json:"xferPort,omitempty"`
+	Error      string `json:"error,omitempty"`
+	Received   int    `json:"received"`
+}
+
+// Runner 是一个进程里唯一的那套东西。
+type Runner struct {
+	cfgPath string
+	cfg     *Config
+	eng     engine.TunnelEngine
+	fw      *netio.Hub
+	xfer    *filexfer.Server
+	rec     *memRecorder
+
+	mu       sync.RWMutex
+	forwards []model.ForwardRule
+	started  time.Time
+	lastErr  string
+	running  bool
+
+	upMu   sync.Mutex
+	ctlSrv *http.Server
+	ctlLn  net.Listener
+	token  string
+}
+
+func New(cfgPath string, cfg *Config) *Runner {
+	eng := engine.New(cfg.ModelConfig())
+	rec := &memRecorder{}
+	r := &Runner{
+		cfgPath:  cfgPath,
+		cfg:      cfg,
+		eng:      eng,
+		fw:       netio.New(eng.Dialer()),
+		rec:      rec,
+		forwards: append([]model.ForwardRule(nil), cfg.Forwards...),
+	}
+	r.xfer = filexfer.New(rec, r.inboxDir, eng.ListenTailnet, r.peerCheck)
+	r.xfer.OnFile(func(f model.FileXfer) {
+		log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", f.Peer, f.Name, f.Size)
+	})
+	return r
+}
+
+// inboxDir 在服务器上不进 Downloads：那目录可能属于某个登录用户，
+// 以 root 跑的时候混进去不好管。数据目录下单独一个 inbox 更清楚。
+func (r *Runner) inboxDir() string {
+	if os.Geteuid() == 0 {
+		dir := "/var/lib/weft/inbox"
+		_ = os.MkdirAll(dir, 0o755)
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return filepath.Join(filepath.Dir(r.cfgPath), "inbox")
+	}
+	return filepath.Join(home, "Downloads", "云栈收件")
+}
+
+func (r *Runner) peerCheck(ip string) (string, bool, error) {
+	if _, selfIP, _ := r.eng.Status(); selfIP != "" && ip == selfIP {
+		return "本机", true, nil
+	}
+	host, uid, ok := r.eng.TailnetPeer(ip)
+	if !ok {
+		return "", false, fmt.Errorf("认不出 %s 是哪台设备", ip)
+	}
+	self := r.eng.TailnetUser()
+	return host, self != "" && uid == self, nil
+}
+
+// Start 先起控制接口，再在后台连隧道。控制接口先起来是为了
+// 「隧道还在等授权」的时候 status 也能回答，不至于什么都查不到。
+// autoConnect 为假时只起控制面，等 `weft up` 再连——改配置、查状态
+// 这类操作不该顺带把网卡建起来。
+func (r *Runner) Start(autoConnect bool) error {
+	if err := r.StartControl(); err != nil {
+		return err
+	}
+	if !autoConnect {
+		return nil
+	}
+	go func() {
+		if err := r.Up(); err != nil {
+			log.Printf("[node] 连接失败: %v", err)
+		}
+	}()
+	return nil
+}
+
+func (r *Runner) Up() error {
+	r.upMu.Lock()
+	defer r.upMu.Unlock()
+
+	r.mu.Lock()
+	if r.running {
+		r.mu.Unlock()
+		return nil
+	}
+	r.mu.Unlock()
+
+	log.Printf("[node] 开始连接 %s", r.cfg.Control)
+	if err := r.eng.Up(r.cfg.ModelConfig()); err != nil {
+		r.setErr(err)
+		return err
+	}
+	r.mu.Lock()
+	r.running = true
+	r.started = time.Now()
+	r.lastErr = ""
+	r.mu.Unlock()
+
+	if r.cfg.fileXferOn() {
+		r.xfer.Start(filexfer.Port)
+	}
+	if err := r.applyForwards(); err != nil {
+		log.Printf("[node] 拉起端口转发失败: %v", err)
+	}
+	_, ip, host := r.eng.Status()
+	log.Printf("[node] 已连接 %s（%s）", ip, host)
+	return nil
+}
+
+func (r *Runner) Down() error {
+	r.upMu.Lock()
+	defer r.upMu.Unlock()
+
+	r.xfer.Stop()
+	_ = r.fw.Apply(nil, false, 0, "")
+	if err := r.eng.Down(); err != nil {
+		r.setErr(err)
+		return err
+	}
+	r.mu.Lock()
+	r.running = false
+	r.started = time.Time{}
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *Runner) setErr(err error) {
+	r.mu.Lock()
+	r.lastErr = err.Error()
+	r.mu.Unlock()
+}
+
+func (r *Runner) applyForwards() error {
+	r.mu.RLock()
+	rules := append([]model.ForwardRule(nil), r.forwards...)
+	port := r.cfg.SocksPort
+	r.mu.RUnlock()
+	return r.fw.Apply(rules, port > 0, port, "127.0.0.1")
+}
+
+// SetForwards 换掉整份规则：先让新规则生效，再落盘。写失败时内存里已经是
+// 新的，下次重启会退回文件里的旧值——比反过来（写成功但没生效）好排查。
+func (r *Runner) SetForwards(rules []model.ForwardRule) error {
+	r.mu.Lock()
+	r.forwards = append([]model.ForwardRule(nil), rules...)
+	r.mu.Unlock()
+	if err := r.applyForwards(); err != nil {
+		return err
+	}
+	r.cfg.Forwards = rules
+	return r.cfg.Save(r.cfgPath)
+}
+
+func (r *Runner) Status() Status {
+	r.mu.RLock()
+	running, started, lastErr := r.running, r.started, r.lastErr
+	forwards := append([]model.ForwardRule(nil), r.forwards...)
+	r.mu.RUnlock()
+
+	_, ip, host := r.eng.Status()
+	st := Status{
+		Version:    appinfo.Version,
+		Running:    running,
+		SelfIP:     ip,
+		Hostname:   host,
+		Control:    r.cfg.Control,
+		Listen:     r.cfg.listen(),
+		ConfigPath: r.cfgPath,
+		Forwards:   forwards,
+		SocksPort:  r.cfg.SocksPort,
+		FileXfer:   r.cfg.fileXferOn(),
+		Error:      lastErr,
+		Received:   r.rec.count(),
+	}
+	if !started.IsZero() {
+		st.Started = started.Format(time.RFC3339)
+		st.UptimeSec = int64(time.Since(started).Seconds())
+	}
+	if r.cfg.fileXferOn() {
+		st.XferPort = filexfer.Port
+		st.XferListen, _ = r.xfer.State()
+	}
+	if pr, ok := r.eng.(interface{ Peers() []model.PeerInfo }); ok {
+		for _, p := range pr.Peers() {
+			// 只报 tailnet 里的设备，子网后面的机器不进列表
+			if !strings.HasPrefix(p.IP, "100.") {
+				continue
+			}
+			st.Peers = append(st.Peers, Peer{
+				Name: p.Name, IP: p.IP, Online: p.Online,
+				Relay: p.Relay, Direct: p.CurAddr,
+			})
+		}
+		sort.Slice(st.Peers, func(i, j int) bool { return st.Peers[i].Name < st.Peers[j].Name })
+	}
+	if st.Forwards == nil {
+		st.Forwards = []model.ForwardRule{}
+	}
+	if st.Peers == nil {
+		st.Peers = []Peer{}
+	}
+	return st
+}
+
+// Shutdown 关掉所有监听，给进程退出用。
+func (r *Runner) Shutdown() {
+	r.xfer.Stop()
+	if r.ctlSrv != nil {
+		_ = r.ctlSrv.Close()
+	}
+	if r.ctlLn != nil {
+		_ = r.ctlLn.Close()
+	}
+	_ = r.eng.Down()
+	r.eng.Shutdown()
+}
+
+// ---------- 控制接口 ----------
+
+// StartControl 起 127.0.0.1 上的控制面。token 写在同一目录下，
+// CLI 读它来鉴权——本机上任何进程都能读到这个文件，所以它只够
+// 防「别的机器的请求误打进来」，不构成多用户隔离。
+func (r *Runner) StartControl() error {
+	tok, err := loadOrMakeToken(r.tokenPath())
+	if err != nil {
+		return err
+	}
+	r.token = tok
+	ln, err := net.Listen("tcp", r.cfg.listen())
+	if err != nil {
+		return fmt.Errorf("控制接口没起来（%s）：%v", r.cfg.listen(), err)
+	}
+	r.ctlLn = ln
+	srv := &http.Server{Handler: r.mux(), ReadHeaderTimeout: 5 * time.Second}
+	r.ctlSrv = srv
+	go func() {
+		if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
+			log.Printf("[node] 控制接口退出: %v", err)
+		}
+	}()
+	log.Printf("[node] 控制接口 %s（token 在 %s）", r.cfg.listen(), r.tokenPath())
+	return nil
+}
+
+func (r *Runner) tokenPath() string {
+	return filepath.Join(filepath.Dir(r.cfgPath), "control.token")
+}
+
+func loadOrMakeToken(path string) (string, error) {
+	if raw, err := os.ReadFile(path); err == nil {
+		if t := strings.TrimSpace(string(raw)); len(t) >= 16 {
+			return t, nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return "", err
+	}
+	b := make([]byte, 24)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(b)
+	if err := os.WriteFile(path, []byte(tok+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func (r *Runner) mux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/status", r.guard(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, r.Status())
+	}))
+	mux.HandleFunc("/v1/up", r.guard(func(w http.ResponseWriter, _ *http.Request) {
+		if err := r.Up(); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, r.Status())
+	}))
+	mux.HandleFunc("/v1/down", r.guard(func(w http.ResponseWriter, _ *http.Request) {
+		if err := r.Down(); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, r.Status())
+	}))
+	mux.HandleFunc("/v1/forwards", r.guard(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			writeJSON(w, r.Status().Forwards)
+			return
+		}
+		if req.Method != http.MethodPut {
+			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 PUT")
+			return
+		}
+		req.Body = http.MaxBytesReader(w, req.Body, 1<<20)
+		var rules []model.ForwardRule
+		if err := json.NewDecoder(req.Body).Decode(&rules); err != nil {
+			writeErr(w, http.StatusBadRequest, "规则读不出来："+err.Error())
+			return
+		}
+		if err := r.SetForwards(rules); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, r.Status().Forwards)
+	}))
+	mux.HandleFunc("/v1/received", r.guard(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, r.rec.list(50))
+	}))
+	return mux
+}
+
+func (r *Runner) guard(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		got := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		if r.token == "" || got != r.token {
+			writeErr(w, http.StatusUnauthorized, "token 不对，读 "+r.tokenPath())
+			return
+		}
+		next(w, req)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// ---------- 收件记录（内存） ----------
+
+// memRecorder 只留最近 50 条。服务器上的收件记录不值得落库：
+// 文件本身在磁盘上，这个列表只是「刚才谁发了什么」。
+type memRecorder struct {
+	mu    sync.Mutex
+	seq   int64
+	total int64
+	items []model.FileXfer
+}
+
+func (m *memRecorder) AddFileXfer(e model.FileXfer) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.seq++
+	m.total++
+	e.ID = m.seq
+	if e.At == "" {
+		e.At = time.Now().Format(time.RFC3339)
+	}
+	m.items = append(m.items, e)
+	if len(m.items) > 50 {
+		m.items = m.items[len(m.items)-50:]
+	}
+	return m.seq
+}
+
+func (m *memRecorder) list(limit int) []model.FileXfer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.FileXfer, 0, len(m.items))
+	for i := len(m.items) - 1; i >= 0 && len(out) < limit; i-- {
+		out = append(out, m.items[i])
+	}
+	return out
+}
+
+func (m *memRecorder) count() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return int(m.total)
+}

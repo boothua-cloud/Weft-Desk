@@ -1,0 +1,135 @@
+// Package node 是无桌面模式：只有隧道、端口转发和文件接收，没有界面。
+//
+// 用在服务器上——那些机器没有 WebView、也没人坐在前面点按钮。它和桌面版
+// 共用一个二进制，靠 `weft serve` 进来，数据目录、节点身份都分开，
+// 两边不会抢同一张网卡。
+package node
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/boothua/weft/internal/model"
+)
+
+// Config 是服务器上的全部配置。和桌面版的 SQLite 不同：这里只有一份
+// 人可读的 JSON，出问题时能直接 cat，改完重启就生效。
+type Config struct {
+	// Control 是 headscale 的地址，和桌面版里的 BaseURL 是同一个东西
+	Control  string `json:"control"`
+	AuthKey  string `json:"authKey,omitempty"`
+	APIKey   string `json:"apiKey,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+	// AllowInsecure 跳过服务端证书校验；给了 CAPem 就只认它
+	AllowInsecure bool   `json:"allowInsecure,omitempty"`
+	CAPem         string `json:"caPem,omitempty"`
+	// AcceptRoutes 接受别人通告的子网路由，默认开（服务器多半就是来当出口的）
+	AcceptRoutes *bool `json:"acceptRoutes,omitempty"`
+	// FileXfer 接收别的设备发来的文件，默认开
+	FileXfer *bool `json:"fileXfer,omitempty"`
+	// SocksPort 大于 0 时同时起一个 SOCKS5
+	SocksPort int `json:"socksPort,omitempty"`
+	// Forwards 端口转发规则，随配置一起落盘
+	Forwards []model.ForwardRule `json:"forwards,omitempty"`
+	// Listen 是本地控制接口的地址，默认 127.0.0.1:4162
+	Listen string `json:"listen,omitempty"`
+}
+
+func (c *Config) acceptRoutes() bool {
+	if c.AcceptRoutes == nil {
+		return true
+	}
+	return *c.AcceptRoutes
+}
+
+func (c *Config) fileXferOn() bool {
+	if c.FileXfer == nil {
+		return true
+	}
+	return *c.FileXfer
+}
+
+func (c *Config) listen() string {
+	if strings.TrimSpace(c.Listen) != "" {
+		return c.Listen
+	}
+	return "127.0.0.1:4162"
+}
+
+// DefaultPath 选一个和桌面版不冲突的位置。root 跑 systemd 时落在 /etc/weft，
+// 普通用户试跑时落在 ~/.config/weft。
+func DefaultPath() string {
+	if p := strings.TrimSpace(os.Getenv("WEFT_CONFIG")); p != "" {
+		return p
+	}
+	if os.Geteuid() == 0 {
+		return "/etc/weft/config.json"
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "weft-node.json"
+	}
+	// macOS 上 ~/.config 不一定存在，用 UserConfigDir 更稳
+	if dir, err := os.UserConfigDir(); err == nil && dir != "" {
+		return filepath.Join(dir, "weft", "config.json")
+	}
+	return filepath.Join(home, ".config", "weft", "config.json")
+}
+
+// Load 读配置。文件不存在时返回一份空配置和 os.ErrNotExist 包装过的错误，
+// 调用方据此提示「先 weft login」。
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{}
+	if err := json.Unmarshal(raw, c); err != nil {
+		return nil, fmt.Errorf("%s 不是合法的 JSON：%v", path, err)
+	}
+	if c.Control == "" {
+		return nil, fmt.Errorf("%s 里没有 control，先跑 weft login", path)
+	}
+	return c, nil
+}
+
+// Save 落盘。权限收到 600：里面有 Auth Key 和 API Key。
+func (c *Config) Save(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	raw = append(raw, '\n')
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// ModelConfig 转成引擎认识的那份配置。服务器上没有钥匙串，
+// Auth Key 直接从文件里读，所以这里不碰 secret。
+func (c *Config) ModelConfig() model.Config {
+	return model.Config{
+		ControlPlane:    "headscale",
+		BaseURL:         strings.TrimRight(c.Control, "/"),
+		Hostname:        c.Hostname,
+		AuthKey:         c.AuthKey,
+		AllowInsecure:   c.AllowInsecure,
+		CACert:          c.CAPem,
+		ControlInsecure: c.AllowInsecure && c.CAPem == "",
+		AutoConnect:     true,
+		AutoReconnect:   true,
+		AutoForward:     true,
+		SocksEnabled:    c.SocksPort > 0,
+		SocksPort:       c.SocksPort,
+		ForwardBind:     "127.0.0.1",
+		ProfileID:       "node",
+	}
+}

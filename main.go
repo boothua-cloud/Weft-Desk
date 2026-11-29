@@ -9,20 +9,25 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
-	"github.com/boothua/weft/internal/desktop"
+	"github.com/boothua/weft/internal/cli"
 	"github.com/boothua/weft/internal/engine"
 )
 
 func main() {
+	// 关掉 tsnet 的运维日志上报：国内连 log.tailscale.com 会卡 30 秒超时。
+	// CLI 与界面都需要，放到最前面。
+	_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "1")
+
+	// 命令行优先：weft serve / status / login 这些不进界面，也不碰单实例锁。
+	if handled, code := cli.MaybeRun(os.Args); handled {
+		os.Exit(code)
+	}
+
 	setupLogFile()
 
 	// 菜单栏左上角的应用名。必须在 NSApplication 创建之前设置：
 	// 系统在启动时就把进程名写进了菜单标题，之后再改不会生效。
 	setPlatformAppName("云栈")
-
-	// 关掉 tsnet 的运维日志上报：国内连 log.tailscale.com 会卡 30 秒超时，
-	// 拖慢启动且对自用没有价值。
-	_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "1")
 
 	// 提权子进程只做一件事（装/卸登录自启任务），做完即退，不建界面。
 	// 这样「装系统助手」点一下就能完成，不需要用户自己去右键以管理员运行。
@@ -54,18 +59,13 @@ func main() {
 	}
 
 	// --diag：不进 GUI，直接建隧道并输出分层诊断。
-	if desktop.WantsDiag() {
-		desktop.RunDiag()
+	if maybeRunDiag() {
 		return
 	}
 
 	// 窗口、托盘、事件循环都在桌面层；根包只负责把 embed 的资源递过去。
-	if err := desktop.Run(desktop.Options{
-		Assets:       assets,
-		Icon:         appIcon,
-		TrayIcon:     trayIcon,
-		MenuBarTitle: menuBarTitle,
-	}); err != nil {
+	// 这一行在 headless 构建里换成「没有界面」，那里不链接 Wails。
+	if err := runDesktop(); err != nil {
 		log.Fatal(err)
 	}
 }

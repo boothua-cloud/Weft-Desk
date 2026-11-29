@@ -26,7 +26,6 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/model"
-	"github.com/boothua/weft/internal/store"
 )
 
 // Port 是接收文件的默认端口。和同步服务的 4160 分开：
@@ -42,9 +41,15 @@ const maxSize = 4 << 30
 // 要读 netmap，这个包不该认识隧道引擎。
 type Peer func(ip string) (host string, sameUser bool, err error)
 
+// Recorder 只要求记一条。桌面版传 *store.Store，无界面模式传内存实现，
+// 这样收件逻辑不必把整个 SQLite 拖进服务器。
+type Recorder interface {
+	AddFileXfer(model.FileXfer) int64
+}
+
 // Server 是本机在 tailnet 上的收件服务。
 type Server struct {
-	st     *store.Store
+	st     Recorder
 	dir    func() string
 	listen func(port int) (net.Listener, error)
 	peer   Peer
@@ -57,7 +62,7 @@ type Server struct {
 	err    string
 }
 
-func New(st *store.Store, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
+func New(st Recorder, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
 	return &Server{st: st, dir: dir, listen: listen, peer: peer}
 }
 
