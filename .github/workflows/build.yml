@@ -3,7 +3,10 @@ name: build
 # GitHub Actions：三平台都在原生托管 runner 上构建。
 #   linux   → ubuntu-24.04 / ubuntu-24.04-arm，出 tar.gz、deb、rpm、AppImage
 #   windows → windows-latest，amd64 与 arm64 各出一套 zip / update.zip / setup.exe
-#   macos   → macos-14（arm64），两个架构分别编译再用 lipo 合成 universal 包
+#   macos   → macos-15（arm64），两个架构分别编译再用 lipo 合成 universal 包
+#
+# runner 标签别写退役的：macos-14 已经不在 GitHub 的支持列表里，写上去 job
+# 会一直等一个不存在的机器，直到 24 小时超时，整条 release 就卡在那儿。
 #
 # 只在两种情况下跑，日常 push 不触发（省额度也省时间）：
 #   1. 打 tag（v1.0.0）→ 构建 + 挂到 Release
@@ -264,7 +267,8 @@ jobs:
           if-no-files-found: error
 
   macos:
-    runs-on: macos-14
+    # macos-15 是 Apple 芯片（M1），交叉编 x86_64 再 lipo 合成 universal
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
