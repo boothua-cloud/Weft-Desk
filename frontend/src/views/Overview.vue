@@ -331,10 +331,15 @@ function initial(a: AppBookmark) {
 function shortTime(t: string) {
   return t ? t.replace('T', ' ').slice(5, 16) : ''
 }
-function copyLogin() {
-  if (!props.state?.loginURL) return
-  navigator.clipboard?.writeText(props.state.loginURL)
-  emit('notify', '登录链接已复制，粘到浏览器打开')
+async function copyLogin() {
+  const link = props.state?.loginURL
+  if (!link) return
+  try {
+    await api.clipboardWrite(link)
+    emit('notify', '登录链接已复制，粘到浏览器打开')
+  } catch (e: any) {
+    emit('notify', '复制失败：' + (e?.message ?? e))
+  }
 }
 
 // 没配授权 Key 时，链接是引擎在登录流程里给的。给不到就主动催一次，

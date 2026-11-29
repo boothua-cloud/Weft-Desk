@@ -281,10 +281,10 @@ function diagText(): string {
 async function copyAll() {
   const text = diagText()
   try {
-    await navigator.clipboard.writeText(text)
+    await api.clipboardWrite(text)
     emit('notify', '诊断信息已复制，可以直接发给别人')
-  } catch {
-    emit('notify', '复制失败，系统不允许访问剪贴板')
+  } catch (e: any) {
+    emit('notify', '复制失败：' + (e?.message ?? e))
   }
 }
 

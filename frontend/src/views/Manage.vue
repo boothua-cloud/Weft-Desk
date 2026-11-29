@@ -753,7 +753,7 @@ async function run(label: string, fn: () => Promise<void>) {
 }
 
 async function copyKey() {
-  try { await navigator.clipboard.writeText(generated.value); emit('notify', '已复制') }
+  try { await api.clipboardWrite(generated.value); emit('notify', '已复制') }
   catch { emit('notify', '复制失败，请手动选中') }
 }
 function statusTag(s: string) {

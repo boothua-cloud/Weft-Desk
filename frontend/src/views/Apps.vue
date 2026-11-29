@@ -300,7 +300,7 @@ async function copyToken() {
   const t = syncInfo.value?.token ?? ''
   if (!t) return
   try {
-    await navigator.clipboard.writeText(t)
+    await api.clipboardWrite(t)
     emit('notify', '同步码已复制')
   } catch {
     showToken.value = true

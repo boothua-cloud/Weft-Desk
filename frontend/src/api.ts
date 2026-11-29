@@ -560,9 +560,10 @@ export const api = {
   // 刷新键要在系统层注册（⌘R 会被 WebView 当成页面重载吃掉），
   // 传 Wails 的加速键写法，空串表示不绑
   setRefreshShortcut: (acc: string) => (WeftService as any).SetRefreshShortcut(acc),
-  // 系统剪贴板：右键菜单的复制/粘贴走这里，不依赖 WebView 的 navigator.clipboard
+  // 系统剪贴板：所有复制都走这里。WebView 的 navigator.clipboard 在 wails://
+  // 下多半拿不到，后端会先试原生剪贴板，写不进去会真的报错，不再假成功
   clipboardRead: () => (WeftService as any).ClipboardRead() as Promise<string>,
-  clipboardWrite: (text: string) => (WeftService as any).ClipboardWrite(text),
+  clipboardWrite: (text: string) => (WeftService as any).ClipboardWrite(text) as Promise<void>,
   sshPickDir: () => (WeftService as any).SshPickDir() as Promise<string>,
   // 后端没失败时返回 "[]"；老版本会返回 "null"，这里一并兜住
   sshUpload: async (sessionID: string, remoteDir: string, paths: string[]) =>
