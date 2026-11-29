@@ -320,13 +320,15 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	router := newOSRouter()
 	dev, err := router.Prepare()
 	if err != nil {
-		// 权限不足要让界面看得见：启动时自动连接失败不会有弹窗，
-		// 只在总览页留一句「未连接」用户根本不知道差什么。
+		// 失败原因要留在状态里：启动时自动连接没有弹窗，只在总览页留一句
+		// 「未连接」用户根本不知道差什么。权限不足再额外给一句怎么做。
+		msg := err.Error()
 		if errors.Is(err, ErrNeedElevation) {
-			e.mu.Lock()
-			e.lastErr = "需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装系统助手"
-			e.mu.Unlock()
+			msg = "需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装系统助手"
 		}
+		e.mu.Lock()
+		e.lastErr = msg
+		e.mu.Unlock()
 		return err
 	}
 
@@ -362,6 +364,9 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	}
 	if err := srv.Start(); err != nil {
 		router.Cleanup()
+		e.mu.Lock()
+		e.lastErr = "启动内嵌节点失败: " + err.Error()
+		e.mu.Unlock()
 		return fmt.Errorf("启动内嵌节点失败: %w", err)
 	}
 
@@ -466,11 +471,48 @@ func (e *systemTUNEngine) RequestLogin(ctx context.Context) (string, error) {
 	}
 }
 
+// connectBudget 是「一直没有结果」的总时限。
+//
+// srv.Up 自己 5 分钟才超时一次、失败后 5 秒重试，以前没有上限：服务端
+// 地址写错、网络不通这类情况会永远停在「正在连接…」，界面上既没有失败，
+// 也没有重试的入口。现在到点就收手，把原因写进 lastErr。
+//
+// 拿到授权链接是例外：那说明节点在正常等入网，要人去浏览器点一下，
+// 这段等待不能按超时算，所以只看「没有链接」的时长。
+//
+// 变量而不是常量：单测把它压到几百毫秒，才能真跑一遍收尾路径。
+var connectBudget = 2 * time.Minute
+
 // waitUp 等节点 Running，拿到自身 IP 后再配地址和路由。
 // 顺序很重要：TUN 必须先于 Start 注入，但接口地址只有注册成功后才存在。
 func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, router osRouter) {
+	startedAt := time.Now()
 	for ctx.Err() == nil {
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		e.mu.Lock()
+		login, curSrv, baseURL := e.loginURL, e.srv, e.cfg.BaseURL
+		e.mu.Unlock()
+		// 期间断开或重新连过：这张卡和这条 srv 都不归这一轮管了
+		if curSrv != srv {
+			return
+		}
+		remain := connectBudget - time.Since(startedAt)
+		if login == "" && remain <= 0 {
+			target := trimSlash(baseURL)
+			if target == "" {
+				target = "服务端"
+			}
+			e.abandon(srv, router, fmt.Sprintf(
+				"连不上 %s（等了 %d 秒还没上线）。检查网络，或确认服务端地址、Auth Key 是否正确",
+				target, int(time.Since(startedAt).Round(time.Second)/time.Second)))
+			return
+		}
+		// 预算内别让 Up 一直霸着 5 分钟：留出这一轮结束的时间，
+		// 下一轮才能判断出超时。
+		wait := 5 * time.Minute
+		if login == "" && remain < wait {
+			wait = remain
+		}
+		cctx, cancel := context.WithTimeout(ctx, wait)
 		_, err := srv.Up(cctx)
 		cancel()
 		if err != nil {
@@ -538,11 +580,36 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 	}
 }
 
+// abandon 放弃一次一直没有结果的连接：撤掉网卡与路由，把原因留给界面。
+// 状态必须清干净（srv 置空），否则「连接」会因为 e.srv != nil 直接成功返回，
+// 用户点了没反应。
+func (e *systemTUNEngine) abandon(srv *tsnet.Server, router osRouter, msg string) {
+	e.mu.Lock()
+	cancel := e.cancel
+	if e.srv == srv {
+		e.srv, e.dev, e.router, e.cancel = nil, nil, nil, nil
+		e.running, e.selfIP, e.loginURL = false, "", ""
+		e.routes, e.skipped, e.since = nil, nil, time.Time{}
+		e.peerCache = nil
+		e.lastErr = msg
+	} else {
+		cancel = nil
+	}
+	e.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if router != nil {
+		router.Cleanup() // 先撤路由再关网卡，别留下指向已消失接口的路由
+	}
+	_ = srv.Close()
+	hlog("停止重试：%s", msg)
+}
+
 type routePlan struct {
 	keep    []netip.Prefix
 	skipped []string
 }
-
 // collectRoutes 汇总需要装进系统路由表的网段：tailnet 段 + 各 peer 通告的子网路由。
 // 与本机直连网段重叠的一律丢弃 —— 否则会把本地局域网流量导进隧道，直接断网。
 func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) routePlan {

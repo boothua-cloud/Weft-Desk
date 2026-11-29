@@ -131,10 +131,10 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	}
 	_ = uc.SetDeadline(time.Time{})
 
-	// 传 0 跳过 setMTU：非 root 设不了 MTU，助手创建时已经设过
-	dev, err := wgtun.CreateTUNFromFile(file, 0)
+	// 非 root 设不了 MTU，助手创建时已经设过。具体怎么绕开各平台不一，
+	// 见 deviceFromFD。
+	dev, err := deviceFromFD(file)
 	if err != nil {
-		_ = file.Close()
 		_ = uc.Close()
 		return nil, fmt.Errorf("接管网卡失败: %w", err)
 	}
@@ -170,9 +170,8 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 		_ = uc.Close()
 		return nil, nil, "", fmt.Errorf("助手未能创建网卡: %s", resp.Error)
 	}
-	dev, err := wgtun.CreateTUNFromFile(file, 0)
+	dev, err := deviceFromFD(file)
 	if err != nil {
-		_ = file.Close()
 		_ = uc.Close()
 		return nil, nil, "", fmt.Errorf("接管网卡失败: %w", err)
 	}

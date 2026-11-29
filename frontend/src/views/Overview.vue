@@ -399,7 +399,7 @@ async function fetchAuth() {
         </div>
       </div>
       <div v-if="!connecting && !state?.connected && state?.lastError" class="notice warn" style="margin-top:14px;position:relative">
-        上次启动失败：{{ state.lastError }}
+        连接没成功：{{ state.lastError }}
       </div>
       <div v-if="state?.loginURL" class="notice warn" style="margin-top:14px">
         <div class="spread" style="gap:10px">
