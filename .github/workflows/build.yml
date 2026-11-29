@@ -356,7 +356,7 @@ jobs:
           )
           if ($env:VER -match '^\d+\.\d+\.\d+$') { $defines += "/DINFO_PRODUCTVERSION=$env:VER" }
           Push-Location build\windows\nsis
-          & makensis @defines
+          & makensis @defines project.nsi
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { throw "makensis 退出码 $code" }
