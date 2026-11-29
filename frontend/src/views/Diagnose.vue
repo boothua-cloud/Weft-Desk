@@ -322,6 +322,11 @@ watch(reloadTick, () => {
 <template>
   <div class="page-flex diag-page">
     <div class="diag-fixed">
+      <!-- 本机开着 TUN 模式的代理时，隧道连不上服务端八成就它。
+           浏览器在同样的环境里是能用的，不说清楚用户会去改自己的配置。 -->
+      <div v-if="state?.proxyTun" class="notice warn" style="margin-bottom:10px">
+        {{ t('本机有个 TUN 模式的代理（{if}）在接管流量。云栈已经改成跟浏览器一样走系统路由，还连不上就在代理里把服务端地址设为直连，或先关掉 TUN。', { if: state.proxyTun }) }}
+      </div>
       <div class="spread diag-bar">
         <div class="diag-self">
           <div class="diag-self-item">

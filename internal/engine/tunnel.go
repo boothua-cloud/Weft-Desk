@@ -36,6 +36,10 @@ type TunnelEngine interface {
 	TailnetPeerUsers() map[string]string
 	// TailnetUser 是本机节点所属成员 ID。
 	TailnetUser() string
+	// SetExitNode 切换本机借道出去的那台设备，空串表示用自己的网络。
+	SetExitNode(ip string) error
+	// SetAdvertise 改本机对外提供的东西：子网列表，或者整台机器当出口节点。
+	SetAdvertise(routes []string, serveExit bool) error
 	Shutdown()
 }
 

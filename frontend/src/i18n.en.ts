@@ -2242,4 +2242,33 @@ export const EN: Record<string, Translation> = {
   '推送数据': 'Pushed data',
   '终端': 'Terminal',
   '终端主机': 'Terminal host',
+  // 出口节点与子网发布
+  '保存并发布': 'Save and publish',
+  '发布失败：': 'Publish failed: ',
+  '已保存要发布的网段': 'Saved the subnets to publish',
+  '已改回用自己的网络': 'Back to your own network',
+  '已改用 {name} 出去': 'Traffic now goes out through {name}',
+  '已通告 0.0.0.0/0，等服务端批准后生效。': '0.0.0.0/0 is advertised, waiting for server approval.',
+  '已通告 {list}，等服务端批准。': 'Advertised {list}, waiting for server approval.',
+  '已通告为出口节点，等服务端批准 0.0.0.0/0': 'Now advertising as an exit node, waiting for approval of 0.0.0.0/0',
+  '当前借道 {name}。所有出公网的流量都从那台设备走，本机网络不通时也能用它。': 'Currently going out through {name}. All internet-bound traffic uses that device, which also works when this network is blocked.',
+  '把本机后面的网段发布给 tailnet，其他设备就能直接访问；发布后还要在下面那张表里批准。': 'Publish the subnets behind this machine to the tailnet so other devices can reach them. After publishing, approve them in the table below.',
+  '改回直连': 'Use own network',
+  '本机作为出口节点': 'Serve as an exit node',
+  '本机对外提供': 'What this machine offers',
+  '本机流量怎么出去': 'How this machine goes out',
+  '没有可用的出口节点。到目标设备上打开「本机作为出口节点」，服务端批准 0.0.0.0/0 后这里就会出现。': 'No exit node available. Turn on "Serve as an exit node" on the target device and approve 0.0.0.0/0 on the server; it shows up here afterwards.',
+  '等于发布 0.0.0.0/0：别人的所有流量都从这台机器出去。开了这项就不用再填网段。': 'Same as advertising 0.0.0.0/0: all traffic from other devices goes out through this machine. With this on there is no need to fill in subnets.',
+  '设置出口节点失败：': 'Could not set the exit node: ',
+  '这台设备当前离线': 'This device is offline',
+  '默认用自己的网络出去。选一台设备当出口，本机所有流量改从它走。': 'Traffic goes out through your own network by default. Pick a device as the exit node to route everything through it.',
+
+  '本机有个 TUN 模式的代理（{if}）在接管流量。云栈已经改成跟浏览器一样走系统路由，还连不上就在代理里把服务端地址设为直连，或先关掉 TUN。':
+    'A TUN-mode proxy ({if}) is taking over traffic on this machine. Weft now routes like a browser does, through the system routing table. If it still cannot connect, set the server address to direct in the proxy, or turn its TUN off.',
+
+  '把本机后面的网段发布给 tailnet，其他设备就能直接访问；服务端批准后生效，批准入口在「服务端管理 → 子网路由」。':
+    'Publish the subnets behind this machine to the tailnet so other devices can reach them. They work once the server approves them; approval lives under Server admin → Subnet routes.',
+  '这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。':
+    'This table is about server records: which advertised routes are approved. What this machine uses as its exit node, and which subnets it publishes, are set under Settings → Connection, where no admin API key is needed.',
+
 }

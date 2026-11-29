@@ -37,6 +37,9 @@ type helperRequest struct {
 	// 不传整份文件内容，免得这条通道变成「任意改 /etc/hosts」的后门。
 	Hosts      []HostEntry `json:"hosts,omitempty"`
 	ClearHosts bool        `json:"clearHosts,omitempty"`
+	// nat 操作：给通告出去的网段配转发与源地址转换（macOS 走 pf）。
+	// IfName 是出公网的那块物理网卡。
+	NAT bool `json:"nat,omitempty"`
 }
 
 type helperResponse struct {

@@ -134,3 +134,13 @@ func ipt(args ...string) error {
 func iptOK(args ...string) bool {
 	return exec.Command("iptables", args...).Run() == nil
 }
+
+// applyNAT 在 Linux 上不用：转发和 NAT 由 linuxSubnetRouter 直接调 iptables，
+// 走不到助手这条路上。
+func applyNAT(bool, []string, string) error {
+	return lang.Errf("Linux 上不需要通过助手改 NAT")
+}
+
+// SubnetNote 在 Linux 上总是空：root 直接调 iptables，配不上时
+// Enable 会报具体原因（没装 iptables 之类）。
+func SubnetNote() string { return "" }

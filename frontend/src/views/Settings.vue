@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
+import EgressPane from '../components/EgressPane.vue'
 import { api, type Config, type HelperStatus, type State } from '../api'
 import { reloadTick } from '../bus'
 import ProfileDialog from '../components/ProfileDialog.vue'
@@ -322,6 +323,10 @@ async function uninstallHelper() {
     <div class="notice info" style="margin-bottom:14px">
       {{ t('凭证只写系统钥匙串，不落数据库。API Key 由 {cmd} 生成，Auth Key 只用于本机入网。', { cmd: 'headscale apikeys create' }) }}
     </div>
+
+    <!-- 本机出口与子网发布：只动本机，不需要管理 API Key，
+         所以放在连接这一栏，而不是「服务端管理」里 -->
+    <EgressPane @notify="(m: string) => emit('notify', m)" />
   </div>
 
   <ProfileDialog v-if="dialogOpen" :profile="dialogFor" @close="dialogOpen = false"

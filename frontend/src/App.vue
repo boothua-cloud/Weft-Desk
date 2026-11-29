@@ -78,15 +78,18 @@ function openUpdate() {
 // 设置是侧栏最下面那枚按钮点开的窗口：左边分栏，右边内容。
 // 诊断、记录原来也是藏在菜单里的三行，现在都收进这个窗口
 const settingsOpen = ref(false)
-const settingsSec = ref('conn')
-function openSettings(sec = 'conn') {
+// 点齿轮进来先落在「通用」：那里是日常改的东西（语言、主题、更新）。
+// 外部入口要跳到某一栏时自己带参数，不靠这个默认值。
+const DEFAULT_SEC = 'general'
+const settingsSec = ref(DEFAULT_SEC)
+function openSettings(sec = DEFAULT_SEC) {
   closeMenus()
   settingsOpen.value = true
   settingsSec.value = sec
 }
 function toggleSettings() {
   if (settingsOpen.value) { settingsOpen.value = false; return }
-  openSettings('conn')
+  openSettings()
 }
 // 服务端管理：侧栏那组已经收进设置，外部入口（总览待处理、命令面板、
 // 诊断里的「去看策略」）统一走这里，落到设置里的对应页签
@@ -192,7 +195,7 @@ function onGlobalKey(e: KeyboardEvent) {
 function openPalette(key: string) {
   paletteOpen.value = false
   if (key === 'general') { openSettings('general'); return }
-  if (key === 'settings') { openSettings('conn'); return }
+  if (key === 'settings') { openSettings(); return }
   if (key === 'shortcuts') { openSettings('keys'); return }
   if (key === 'about') { openSettings('about'); return }
   if (key === 'diagnose') { openSettings('diag'); return }
@@ -257,7 +260,7 @@ const serverTab = ref('devices')
 // 密钥被删、换到没配 Key 的服务端、或者填的是 Auth Key：
 // 设置里那一栏已经不该出现，退回到连接设置。
 watch(hasAPIKey, (ok) => {
-  if (!ok && settingsSec.value === 'server') settingsSec.value = 'conn'
+  if (!ok && settingsSec.value === 'server') settingsSec.value = DEFAULT_SEC
 })
 // 多服务端：顶栏那个胶囊点开就是切换器
 type Profile = { id: string; name: string; baseURL: string }
@@ -419,7 +422,7 @@ onMounted(async () => {
   watch(() => bindings.refresh, (c) => {
     api.setRefreshShortcut(accelOf(c)).catch(() => { /* 预览环境没有后端 */ })
   }, { immediate: true })
-  // 托盘菜单「设置…」直接跳到连接设置页。没有事件通道也不能挡住启动流程。
+  // 托盘菜单「设置…」和齿轮一样落在「通用」。没有事件通道也不能挡住启动流程。
   try {
     offNavigate = Events.On('weft:navigate', (ev) => {
       const target = String(ev.data ?? '')
@@ -433,7 +436,7 @@ onMounted(async () => {
       } else if (target === 'audit') {
         openSettings('audit')
       } else if (target === 'settings') {
-        openSettings('conn')
+        openSettings()
       } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         go(target)
       }

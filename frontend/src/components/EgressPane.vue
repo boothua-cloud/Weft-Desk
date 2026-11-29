@@ -1,0 +1,136 @@
+<script setup lang="ts">
+// 本机出口与子网发布。
+//
+// 这两件事只动本机，不需要管理 API Key，所以放在「设置 → 连接」而不是
+// 「服务端管理」里：没有 Key 的用户同样要能把流量借道出去、把内网发布出来。
+// 服务端那边批准路由的入口还在服务端管理 → 子网路由。
+import { computed, onMounted, ref } from 'vue'
+import { api, type EgressView } from '../api'
+import { t } from '../i18n'
+
+const emit = defineEmits(['notify'])
+
+const view = ref<EgressView | null>(null)
+const busy = ref(false)
+const advInput = ref('')
+const serveExitDraft = ref(false)
+
+async function load() {
+  try {
+    const v = await api.egress()
+    view.value = v
+    advInput.value = (v.advertise || []).join(', ')
+    serveExitDraft.value = v.serveExit
+  } catch {
+    // 这两块是附加信息，读不到就不显示，别把整页变成错误态
+    view.value = null
+  }
+}
+onMounted(load)
+
+const candidates = computed(() => view.value?.candidates ?? [])
+const usingExit = computed(() => view.value?.exitNode || '')
+const exitName = computed(() => {
+  const ip = usingExit.value
+  if (!ip) return ''
+  const hit = candidates.value.find((c) => c.ip === ip)
+  return hit ? hit.name || ip : ip
+})
+
+async function pickExit(ip: string) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.setExitNode(ip)
+    await load()
+    emit('notify', ip ? t('已改用 {name} 出去', { name: exitName.value || ip }) : t('已改回用自己的网络'))
+  } catch (err: any) {
+    emit('notify', t('设置出口节点失败：') + (err?.message ?? err))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function saveAdvertise() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.setAdvertise(advInput.value, serveExitDraft.value)
+    await load()
+    emit('notify', serveExitDraft.value
+      ? t('已通告为出口节点，等服务端批准 0.0.0.0/0')
+      : t('已保存要发布的网段'))
+  } catch (err: any) {
+    emit('notify', t('发布失败：') + (err?.message ?? err))
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="spread">
+        <div>
+          <h3 class="sec" style="margin:0">{{ t('本机流量怎么出去') }}</h3>
+          <div class="faint" style="font-size:11.5px;margin-top:4px">
+            <template v-if="usingExit">
+              {{ t('当前借道 {name}。所有出公网的流量都从那台设备走，本机网络不通时也能用它。', { name: exitName }) }}
+            </template>
+            <template v-else>
+              {{ t('默认用自己的网络出去。选一台设备当出口，本机所有流量改从它走。') }}
+            </template>
+          </div>
+        </div>
+        <button v-if="usingExit" class="btn" :disabled="busy" @click="pickExit('')">
+          {{ t('改回直连') }}
+        </button>
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap">
+        <button v-for="c in candidates" :key="c.ip" class="btn sm exit-pick"
+                :class="{ primary: c.ip === usingExit }" :disabled="busy"
+                :title="c.online ? '' : t('这台设备当前离线')" @click="pickExit(c.ip)">
+          {{ c.name || c.ip }}
+          <span class="faint mono exit-ip" style="margin-left:6px">{{ c.ip }}</span>
+          <span v-if="!c.online" class="tag amber" style="margin-left:6px">{{ t('离线') }}</span>
+        </button>
+        <span v-if="!candidates.length" class="faint" style="font-size:11.5px">
+          {{ t('没有可用的出口节点。到目标设备上打开「本机作为出口节点」，服务端批准 0.0.0.0/0 后这里就会出现。') }}
+        </span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <h3 class="sec" style="margin:0">{{ t('本机对外提供') }}</h3>
+      <div class="faint" style="font-size:11.5px;margin-top:4px">
+        {{ t('把本机后面的网段发布给 tailnet，其他设备就能直接访问；服务端批准后生效，批准入口在「服务端管理 → 子网路由」。') }}
+      </div>
+      <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input v-model="advInput" class="input mono" style="flex:1;min-width:220px"
+               :disabled="serveExitDraft" :placeholder="t('192.168.1.0/24, 10.0.0.0/8')" />
+        <button class="btn primary" :disabled="busy" @click="saveAdvertise">{{ t('保存并发布') }}</button>
+      </div>
+      <label class="row" style="margin-top:10px;gap:8px;align-items:flex-start;cursor:pointer">
+        <input type="checkbox" v-model="serveExitDraft" style="margin-top:2px" />
+        <span>
+          <b style="font-size:12px">{{ t('本机作为出口节点') }}</b>
+          <span class="faint" style="font-size:11px;margin-left:6px">
+            {{ t('等于发布 0.0.0.0/0：别人的所有流量都从这台机器出去。开了这项就不用再填网段。') }}
+          </span>
+        </span>
+      </label>
+      <div v-if="view && (view.advertise?.length || view.serveExit)" class="notice info" style="margin-top:10px">
+        <span v-if="view.serveExit">{{ t('已通告 0.0.0.0/0，等服务端批准后生效。') }}</span>
+        <span v-else>{{ t('已通告 {list}，等服务端批准。', { list: (view.advertise || []).join(', ') }) }}</span>
+        <span v-if="view.note" style="margin-left:6px">{{ view.note }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* 选中的出口节点按钮底色是品牌色，里面那串 IP 用的是 .faint，
+   在深底上几乎看不见。这里跟着按钮文字走。 */
+.exit-pick.primary .exit-ip { color: inherit; opacity: .8; }
+</style>

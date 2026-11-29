@@ -225,6 +225,15 @@ func serveHelperConn(conn net.Conn, st *daemonState) {
 			}
 			_ = enc.Encode(helperResponse{OK: true, Applied: applied, Skipped: skipped})
 
+		case "nat":
+			// 子网网关 / 出口节点的转发与 NAT。和 TUN 无关，不进共享状态：
+			// 断开连接时由调用方显式关掉，不跟着 TUN 的持有者走。
+			if err := applyNAT(req.NAT, req.Routes, req.IfName); err != nil {
+				_ = enc.Encode(helperResponse{Error: err.Error()})
+				continue
+			}
+			_ = enc.Encode(helperResponse{OK: true})
+
 		default:
 			_ = enc.Encode(helperResponse{Error: helperUnknownOp + ": " + req.Op})
 		}

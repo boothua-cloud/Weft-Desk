@@ -201,6 +201,14 @@ export function DownloadUpdate(): $CancellablePromise<string> {
 }
 
 /**
+ * Egress 读一次出口与通告状态。设备候选来自本机 netmap，不查服务端：
+ * 服务端那边批准的是「这台设备能不能当出口」，netmap 里已经有了。
+ */
+export function Egress(): $CancellablePromise<string> {
+    return $Call.ByID(3328502602);
+}
+
+/**
  * EnsureAPIKeyFresh 在当前管理密钥快过期时自动换一把新的。
  * 
  * headscale 没有「续期」接口，只能新建后替换。流程：
@@ -685,6 +693,15 @@ export function SelfCheck(): $CancellablePromise<string> {
 }
 
 /**
+ * SetAdvertise 改本机对外提供的东西：routes 是子网列表，serveExit 表示
+ * 整台机器当出口节点。两者互斥：0.0.0.0/0 已经盖住所有网段，
+ * 再列子网没有意义，服务端也只认那一条。
+ */
+export function SetAdvertise(routes: string, serveExit: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1329054832, routes, serveExit);
+}
+
+/**
  * SetCredential 单独把服务端凭证写入系统钥匙串，绝不进 SQLite。
  */
 export function SetCredential(kind: string, value: string): $CancellablePromise<void> {
@@ -693,6 +710,14 @@ export function SetCredential(kind: string, value: string): $CancellablePromise<
 
 export function SetDeviceTags(id: string, tags: string): $CancellablePromise<void> {
     return $Call.ByID(435384944, id, tags);
+}
+
+/**
+ * SetExitNode 切换本机借道出去的设备，空串表示改用自己的网络。
+ * 隧道没在跑时只存配置，下次连接时一并下发。
+ */
+export function SetExitNode(ip: string): $CancellablePromise<void> {
+    return $Call.ByID(3237638559, ip);
 }
 
 /**

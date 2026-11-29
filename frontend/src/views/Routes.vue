@@ -220,6 +220,10 @@ function approveAll() {
 
 <template>
   <div>
+    <div class="faint" style="font-size:11.5px;margin-bottom:12px;line-height:1.8">
+      {{ t('这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。') }}
+    </div>
+
     <div class="spread" style="margin-bottom:14px">
       <div class="row" style="gap:10px">
         <span v-if="pending" class="tag amber">{{ t('{n} 条待批准', { n: pending }) }}</span>
@@ -309,3 +313,4 @@ function approveAll() {
     <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
   </div>
 </template>
+

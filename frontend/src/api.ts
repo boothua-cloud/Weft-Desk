@@ -18,6 +18,9 @@ export interface Capabilities {
 export interface PeerInfo {
   name: string; ip: string; os: string; online: boolean
   lastSeen: string; routes: string; allowed: string; relay: string; curAddr: string
+  // 对端能否当出口节点（它对 0.0.0.0/0 的通告被服务端批准了），
+  // 以及本机是不是正在借它的道出去
+  exitNodeOption?: boolean; exitNode?: boolean
 }
 // DiagReport 是一次连通性检查的结果，字段和后端 model.go 对应。
 export interface DiagReport {
@@ -151,6 +154,8 @@ export interface State {
   peers: PeerInfo[]
   skipped: string[]
   netErr: string
+  // 接管默认路由的第三方隧道网卡（clash 的 TUN 模式之类），空表示没有
+  proxyTun?: string
   uptime: string
   // 同一份时长的秒数，界面按当前语言写成人话
   uptimeSec: number
@@ -428,6 +433,22 @@ export interface ForwardView {
   power: boolean; bind: string; engine: string
 }
 
+// 「流量怎么出去」和「本机对外提供什么」。字段名跟后端 EgressView 一致。
+export interface EgressCandidate {
+  name: string
+  ip: string
+  online: boolean
+}
+
+export interface EgressView {
+  exitNode: string
+  advertise: string[]
+  serveExit: boolean
+  candidates: EgressCandidate[]
+  running: boolean
+  note: string
+}
+
 export const api = {
   // 界面语言推给后端：报错、托盘菜单、自检结论都由它决定用哪种语言写
   setLanguage: (tag: string) => WeftService.SetLanguage(tag),
@@ -475,6 +496,10 @@ export const api = {
   expireDevice: (id: string) => WeftService.ExpireDevice(id),
   disableDeviceExpiry: (id: string) => WeftService.DisableDeviceExpiry(id),
   approveRoutes: (id: string, routes: string) => WeftService.ApproveRoutes(id, routes),
+  // 出口节点与子网发布：本机怎么出去、本机对外提供什么
+  egress: () => parse<EgressView>(WeftService.Egress()),
+  setExitNode: (ip: string) => WeftService.SetExitNode(ip),
+  setAdvertise: (routes: string, serveExit: boolean) => WeftService.SetAdvertise(routes, serveExit),
   // 批量：后端逐个发请求，失败不中断，最后给汇总
   tagDevices: (ids: string[], tags: string, add: boolean) =>
     parse<BatchResult>(WeftService.TagDevices(ids, tags, add)),

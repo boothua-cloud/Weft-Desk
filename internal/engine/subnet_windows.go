@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package engine
 
@@ -23,3 +23,14 @@ func (unsupportedSubnetRouter) Enable(routes []netip.Prefix) error {
 }
 
 func (unsupportedSubnetRouter) Disable() {}
+
+// applyNAT 只在 macOS 的助手里有意义；别的平台上助手收到这个操作
+// 说明调用方搞错了平台，直接说清楚。
+func applyNAT(bool, []string, string) error {
+	return lang.Errf("这个平台不支持由助手改 NAT")
+}
+
+// SubnetNote 在 Windows 上给一句实话：通告会发出去，转发和 NAT 得自己配。
+func SubnetNote() string {
+	return lang.T("Windows 上不会自动配转发和 NAT，对端能看到路由但连不通，需要自己在系统防火墙上配")
+}

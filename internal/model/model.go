@@ -22,11 +22,16 @@ type Config struct {
 	// AdvertiseRoutes 是这台机器向外通告的子网（192.168.1.0/24 这种）。
 	// 通告出去只是让对端知道怎么走，本机还得开转发和 NAT 才真能通。
 	AdvertiseRoutes []string `json:"advertiseRoutes"`
-	AllowInsecure   bool     `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
-	AuthKey         string   `json:"authKey"`       // 隧道注册用，存钥匙串
-	AutoConnect     bool     `json:"autoConnect"`
-	AutoReconnect   bool     `json:"autoReconnect"`
-	MinimizeToTray  bool     `json:"minimizeToTray"`
+	// ExitNodeIP 是本机流量借道出去的那台设备（100.x）。空表示直连。
+	ExitNodeIP string `json:"exitNodeIP"`
+	// ExitNodeServe 让本机当出口节点：把自己的 0.0.0.0/0 通告出去，
+	// 服务端批准后，别人的全部流量从这台机器出去。
+	ExitNodeServe  bool   `json:"exitNodeServe"`
+	AllowInsecure  bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
+	AuthKey        string `json:"authKey"`       // 隧道注册用，存钥匙串
+	AutoConnect    bool   `json:"autoConnect"`
+	AutoReconnect  bool   `json:"autoReconnect"`
+	MinimizeToTray bool   `json:"minimizeToTray"`
 	// PreviewChannel 打开后，检查更新时把预发布版（含 -rc）也算候选。
 	PreviewChannel  bool   `json:"previewChannel"`
 	Demo            bool   `json:"demo"`            // 已移除，恒为 false，保留字段只为兼容旧配置
@@ -96,9 +101,12 @@ type State struct {
 	Peers        []PeerInfo `json:"peers"`      // 来自本地 netmap，无需 API Key
 	Skipped      []string   `json:"skipped"`    // 因与本地网段冲突被跳过的路由
 	NetErr       string     `json:"netErr"`     // 路由配置错误
-	CLIReady     bool       `json:"cliReady"`   // 兼容旧前端：等价于 EngineReady
-	Configured   bool       `json:"configured"` // 是否已填服务端凭证
-	HasAPIKey    bool       `json:"hasApiKey"`  // 是否配了能用的管理 API Key（不是节点 Auth Key）
+	// ProxyTUN 是接管默认路由的第三方隧道网卡（clash 的 TUN 模式之类）。
+	// 非空说明本机开着这类代理，连不上服务端时先说它，别让人去改配置。
+	ProxyTUN   string `json:"proxyTun"`
+	CLIReady   bool   `json:"cliReady"`   // 兼容旧前端：等价于 EngineReady
+	Configured bool   `json:"configured"` // 是否已填服务端凭证
+	HasAPIKey  bool   `json:"hasApiKey"`  // 是否配了能用的管理 API Key（不是节点 Auth Key）
 	// HasAuthKey 只回答「钥匙串里有没有节点注册密钥」。首次启动向导用它判断
 	// 这台机器是不是真的没配过：只认 Configured 的话，走浏览器授权的用户
 	// 每次升级都会被再问一遍服务端地址。
@@ -511,6 +519,11 @@ type PeerInfo struct {
 	Allowed  string `json:"allowed"` // 实际放行的路由，只有这些能转发
 	Relay    string `json:"relay"`   // 对端当前用的 DERP region，与本机不一致就中继不到
 	CurAddr  string `json:"curAddr"` // 已打通的直连地址，空表示全靠 DERP
+	// ExitNodeOption 是对端在通告「我可以当出口节点」，且服务端批了这条路。
+	// 只有它为真，界面上才会出现在「用哪台设备出去」的候选里。
+	ExitNodeOption bool `json:"exitNodeOption"`
+	// ExitNode 是本机当前正在借道这台设备出去。
+	ExitNode bool `json:"exitNode"`
 }
 
 // Cached 是列表接口的统一返回：真实数据 + 来源标记。

@@ -20,6 +20,7 @@ import (
 	wgtun "github.com/tailscale/wireguard-go/tun"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tsnet"
 )
@@ -69,6 +70,9 @@ type systemTUNEngine struct {
 	since time.Time
 	cfg   model.Config
 	proxy *proxyHub
+	// proxyTUN 是本机接管默认路由的那块第三方隧道网卡（clash 之类）。
+	// 连不上服务端时它是第一嫌疑，界面上要说出来。
+	proxyTUN string
 	// peerCache 是最近一次成功读到的对端列表。Status 偶尔超时或报错，
 	// 有了它就不用把整列设备清空再等三秒长回来。
 	peerCache []model.PeerInfo
@@ -87,6 +91,34 @@ func newSystemTUNEngine() *systemTUNEngine {
 func newSystemTUNEngineLegacy() *systemTUNEngine { return &systemTUNEngine{} }
 
 // LastError 返回最近一次启动失败或路由配置失败的原因。
+// syncBindPolicy 决定出站连接要不要绑在默认网卡上。
+//
+// tailscale 在 macOS 上默认把控制连接和 DERP 绑到「默认路由那块网卡」，
+// 好处是本机自己的 TUN 抢走默认路由时不会绕回自己（用出口节点就是这种情况）。
+// 可一旦那块钱是第三方代理的 utun（clash 的 TUN 模式），包进了它的用户态栈
+// 就出不来，症状是隧道死活连不上服务端。
+//
+// 所以分两种：
+//   - 有第三方 TUN、自己又不用出口节点：不绑，交给系统路由，跟浏览器一样走代理；
+//   - 其余情况：沿用 tailscale 的绑定，避免出口节点把控制连接绕回自己。
+func (e *systemTUNEngine) syncBindPolicy() {
+	e.mu.Lock()
+	proxy, exit := e.proxyTUN, strings.TrimSpace(e.cfg.ExitNodeIP)
+	e.mu.Unlock()
+	off := proxy != "" && exit == ""
+	netns.SetDisableBindConnToInterface(log.Printf, off)
+	if off {
+		hlog("检测到 TUN 代理（%s）接管默认路由，出站不绑默认网卡", proxy)
+	}
+}
+
+// ProxyTUN 返回接管默认路由的第三方隧道网卡名，没有就是空串。
+func (e *systemTUNEngine) ProxyTUN() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.proxyTUN
+}
+
 func (e *systemTUNEngine) LastError() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -213,6 +245,7 @@ func readPeers(srv *tsnet.Server) ([]model.PeerInfo, error) {
 			Name: p.HostName, IP: ip, OS: p.OS,
 			Online: p.Online, LastSeen: last, Routes: routes, Allowed: allowed,
 			Relay: RelayLabel(p.Relay), CurAddr: p.CurAddr,
+			ExitNodeOption: p.ExitNodeOption, ExitNode: p.ExitNode,
 		})
 	}
 	// st.Peer 是 map，Go 的遍历顺序每次都不一样。界面每三秒刷一次状态，
@@ -399,6 +432,19 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	if host == "" {
 		host = appinfo.DefaultHostname()
 	}
+	// 本机开着 TUN 模式的代理时，tailscale 那套「把出站连接绑到默认网卡」
+	// 会把控制连接绑到代理的 utun 上：包进了代理的用户态栈，回程没人接，
+	// 表现就是死活连不上服务端。这里改成普通应用的走法，交给系统路由，
+	// 让代理按自己的规则转发（浏览器在同样的环境下是能用的）。
+	proxyTUN := ""
+	if name, _ := egressInterface("1.1.1.1"); tunnelLike(name) {
+		proxyTUN = name
+	}
+	e.mu.Lock()
+	e.proxyTUN = proxyTUN
+	e.mu.Unlock()
+	e.syncBindPolicy()
+
 	srv := &tsnet.Server{
 		Dir:       dir,
 		Hostname:  host,
@@ -570,9 +616,15 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 			if target == "" {
 				target = lang.T("服务端")
 			}
-			e.abandon(srv, router, fmt.Sprintf(
+			msg := fmt.Sprintf(
 				lang.T("连不上 %s（等了 %d 秒还没上线）。检查网络，或确认服务端地址、Auth Key 是否正确"),
-				target, int(time.Since(startedAt).Round(time.Second)/time.Second)))
+				target, int(time.Since(startedAt).Round(time.Second)/time.Second))
+			if pt := e.ProxyTUN(); pt != "" {
+				// 这种情况用户自己很难想到是代理的锅：浏览器能上网，
+				// 只有这个应用的隧道连不上。
+				msg += " " + lang.F("本机有个 TUN 模式的代理（%s）在接管流量，先把它的 TUN 关掉，或在代理里把 %s 设为直连", pt, target)
+			}
+			e.abandon(srv, router, msg)
 			return
 		}
 		// 预算内别让 Up 一直霸着 5 分钟：留出这一轮结束的时间，
@@ -610,11 +662,19 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 		// 否则引擎不会把通告的网段纳入转发，系统路由装了也只会
 		// 得到 no associated peer node。自己当网关要通告的网段
 		// 也在这次 prefs 里一起报上去，省一次重下发。
-		advertise, advErr := model.ParseRoutes(e.cfg.AdvertiseRoutes)
+		advertise, advErr := model.ParseAdvertise(e.cfg.AdvertiseRoutes, e.cfg.ExitNodeServe)
 		if advErr != nil {
 			hlog("通告网段写得不对，先不管：%v", advErr)
+		} else if e.cfg.ExitNodeServe {
+			advertise = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}
 		}
-		applyPrefs(ctx, srv, advertise)
+		exitNode, exitErr := parseExitNode(e.cfg.ExitNodeIP)
+		if exitErr != nil {
+			hlog("出口节点写得不对，先不管：%v", exitErr)
+		}
+		if perr := applyPrefs(ctx, srv, prefsWant{advertise: advertise, exitNode: exitNode}); perr != nil {
+			hlog("下发连接偏好失败: %v", perr)
+		}
 		if len(advertise) > 0 {
 			// 通告只让对端知道路由怎么走，包还得本机转发并做 NAT。
 			// 配不上（没 iptables / 非 Linux）就写进 lastErr：
@@ -759,30 +819,126 @@ func subnetRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
 	return out
 }
 
-// applyPrefs 一次改两项偏好：
+// prefsWant 是一次要下发的连接偏好。三件事写在一起，是因为它们
+// 共用一个 MaskedPrefs：分三次下发会互相覆盖，最后一次赢。
+type prefsWant struct {
+	// advertise 是报给服务端的网段：当网关的子网，或者 0.0.0.0/0（出口节点）。
+	advertise []netip.Prefix
+	// exitNode 是借道出去的那台设备，零值表示用自己的出口。
+	exitNode netip.Addr
+}
+
+// applyPrefs 一次改三项偏好：
 //
 //   - RouteAll 等价 tailscale up --accept-routes。不开的话引擎不接管对端
 //     通告的子网，系统路由装进去也只会得到 no associated peer node。
 //   - AdvertiseRoutes 是反过来：把本机当网关的网段报给服务端。批准前对端
 //     拿不到，但不先报上去服务端就没得批。
-func applyPrefs(ctx context.Context, srv *tsnet.Server, advertise []netip.Prefix) {
+//   - ExitNodeIP 是把自己的默认路由交给对端。清空就是改回用自己的网络。
+func applyPrefs(ctx context.Context, srv *tsnet.Server, want prefsWant) error {
 	lc, err := srv.LocalClient()
 	if err != nil {
-		hlog("设置路由偏好失败: %v", err)
-		return
+		return err
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	p, err := lc.EditPrefs(cctx, &ipn.MaskedPrefs{
-		Prefs:              ipn.Prefs{RouteAll: true, AdvertiseRoutes: advertise},
+	mp := &ipn.MaskedPrefs{
+		Prefs:              ipn.Prefs{RouteAll: true, AdvertiseRoutes: want.advertise, ExitNodeIP: want.exitNode},
 		RouteAllSet:        true,
 		AdvertiseRoutesSet: true,
-	})
-	if err != nil {
-		hlog("设置路由偏好失败: %v", err)
-		return
+		ExitNodeIPSet:      true,
 	}
-	hlog("路由偏好已下发 accept-routes=%v 通告=%v", p.RouteAll, p.AdvertiseRoutes)
+	p, err := lc.EditPrefs(cctx, mp)
+	if err != nil {
+		return err
+	}
+	hlog("偏好已下发 accept-routes=%v 通告=%v 出口=%v", p.RouteAll, p.AdvertiseRoutes, p.ExitNodeIP)
+	return nil
+}
+
+// parseExitNode 把配置里的 100.x 解析成地址。空串表示不用出口节点，
+// 也就是自己的网络直接出去。
+func parseExitNode(raw string) (netip.Addr, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return netip.Addr{}, nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil || !a.Is4() {
+		return netip.Addr{}, lang.Errf("%q 不是 IPv4 地址，出口节点要填设备列表里那个 100.x", raw)
+	}
+	return a, nil
+}
+
+// prefsNow 按当前配置算出要下发的偏好。配置是唯一事实来源：
+// 界面改完只写配置，再由这里翻译成 prefs，省得两处状态各自演化。
+func (e *systemTUNEngine) prefsNow() prefsWant {
+	e.mu.Lock()
+	cfg := e.cfg
+	e.mu.Unlock()
+	want := prefsWant{}
+	if routes, err := model.ParseAdvertise(cfg.AdvertiseRoutes, cfg.ExitNodeServe); err == nil {
+		want.advertise = routes
+	}
+	if cfg.ExitNodeServe {
+		// 出口节点的通告就是 0.0.0.0/0 这一条
+		want.advertise = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0")}
+	}
+	if addr, err := parseExitNode(cfg.ExitNodeIP); err == nil {
+		want.exitNode = addr
+	}
+	return want
+}
+
+// SetExitNode 切换「借道哪台设备出去」。节点没在跑时只存配置，
+// 下次上线一起下发；在跑就当场改，不用断开重连。
+func (e *systemTUNEngine) SetExitNode(ip string) error {
+	if _, err := parseExitNode(ip); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.cfg.ExitNodeIP = strings.TrimSpace(ip)
+	srv := e.srv
+	e.mu.Unlock()
+	// 出口节点会把默认路由换成自己的 TUN，这时候必须把出站绑回默认网卡，
+	// 否则控制连接会绕进自己的隧道里出不来。
+	e.syncBindPolicy()
+	if srv == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return applyPrefs(ctx, srv, e.prefsNow())
+}
+
+// SetAdvertise 改「本机对外提供什么」：子网列表，或者整台机器当出口节点。
+// 改完立刻重下偏好；本机的转发与 NAT 也跟着重配（Linux 上是 iptables，
+// 其他平台不自动配，只把原因留给界面）。
+func (e *systemTUNEngine) SetAdvertise(routes []string, serveExit bool) error {
+	if _, err := model.ParseAdvertise(routes, serveExit); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.cfg.AdvertiseRoutes = append([]string(nil), routes...)
+	e.cfg.ExitNodeServe = serveExit
+	srv, subnet := e.srv, e.subnet
+	e.mu.Unlock()
+
+	want := e.prefsNow()
+	if srv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := applyPrefs(ctx, srv, want); err != nil {
+			return err
+		}
+	}
+	if subnet != nil {
+		// 通告改了，本机 NAT 规则也要跟着改：旧规则留着会把不该转的也转出去
+		if err := subnet.Enable(want.advertise); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func splitConflicts(routes []netip.Prefix, local []localRoute) routePlan {

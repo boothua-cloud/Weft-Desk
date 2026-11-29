@@ -45,6 +45,9 @@ func (s *WeftService) GetState() (string, error) {
 	if le, ok := e.(interface{ LastError() string }); ok {
 		st.LastError = le.LastError()
 	}
+	if pt, ok := e.(interface{ ProxyTUN() string }); ok {
+		st.ProxyTUN = pt.ProxyTUN()
+	}
 	if rr, ok := e.(interface {
 		RouteInfo() ([]string, []string, string)
 	}); ok {
