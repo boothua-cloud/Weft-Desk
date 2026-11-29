@@ -75,7 +75,16 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   key_path TEXT NOT NULL DEFAULT '', key_data TEXT NOT NULL DEFAULT '',
   grp TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL DEFAULT '', key_type TEXT NOT NULL DEFAULT '',
-  last_used TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0
+  last_used TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS sync_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+  dir TEXT NOT NULL, peer TEXT NOT NULL DEFAULT '',
+  scopes TEXT NOT NULL DEFAULT '',
+  added INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0,
+  skipped INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1,
+  error TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS forwards (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'custom',
@@ -94,6 +103,8 @@ CREATE TABLE IF NOT EXISTS forwards (
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_error TEXT NOT NULL DEFAULT ''`)
 	// 转发规则记改动时间，设备间同步时按它判断留哪一份
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
+	// 终端服务器同样：同步时要判断同一台机器哪边的配置更新
+	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 审计补列：profile 记这条操作属于哪台服务端，target 记对象，
 	// result/error 记成败。老记录只有 action/detail，读的时候兜底。
 	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN profile TEXT NOT NULL DEFAULT ''`)
@@ -103,6 +114,8 @@ CREATE TABLE IF NOT EXISTS forwards (
 	// 空时间当「现在」处理：升级上来的书签默认算本机最新，
 	// 第一次同步不会被对端覆盖掉。
 	_, _ = s.db.Exec(`UPDATE apps SET updated_at=? WHERE updated_at=''`, time.Now().Format(time.RFC3339))
+	// 终端服务器同理：升级上来的那批算本机最新，别被对端的老配置盖掉
+	_, _ = s.db.Exec(`UPDATE ssh_hosts SET updated_at=? WHERE updated_at=''`, time.Now().Format(time.RFC3339))
 
 	// 不写入任何示例数据：应用书签与转发规则都由用户自己创建。
 	// 老版本会补种示例，这里做一次性清理，避免删掉后又出现。

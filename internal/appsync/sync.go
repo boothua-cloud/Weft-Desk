@@ -1,8 +1,9 @@
-// Package appsync 是两台设备之间的数据同步。
+// Package appsync 是两台设备之间的数据传输。
 //
 // 本机在 tailnet 地址上开一个小 HTTP 服务，对端凭同步码、或者当场
 // 请求本机同意后拿到的临时通行证来读写。数据按「项」（scope）组织，
-// 目前只有应用书签，以后终端配置这类照同一套流程接进来。
+// 目前有应用书签、端口转发、终端服务器三类；加一类只需在 scopes.go
+// 登记、在 Mux 里挂同一个 handleScope，请求与授权那套不用重写。
 package appsync
 
 import (
@@ -197,12 +198,14 @@ func (s *Server) Mux() http.Handler {
 		_, host := s.place()
 		apps, _ := s.st.ListApps()
 		fw, _ := s.st.ListForwards()
+		hosts, _ := s.st.ListSshHosts()
 		writeJSON(w, map[string]any{
 			"app":      "云栈",
 			"version":  appinfo.Version,
 			"hostname": host,
 			"count":    len(apps),
 			"forwards": len(fw),
+			"hosts":    len(hosts),
 			"enabled":  true,
 		})
 	}))
@@ -438,6 +441,7 @@ type payload struct {
 	Scope    string              `json:"scope"`
 	Apps     []model.AppBookmark `json:"apps,omitempty"`
 	Forwards []model.ForwardRule `json:"forwards,omitempty"`
+	Hosts    []model.SshHost     `json:"hosts,omitempty"`
 	At       string              `json:"at"`
 }
 
@@ -473,6 +477,12 @@ func (s *Server) localItems(scope string) (payload, error) {
 			return p, err
 		}
 		p.Forwards = fw
+	case ScopeSSH:
+		hosts, err := s.st.ListSshHosts()
+		if err != nil {
+			return p, err
+		}
+		p.Hosts = stripSshLocal(hosts)
 	default:
 		return p, fmt.Errorf("这个版本还不支持同步「%s」", scope)
 	}
@@ -507,6 +517,18 @@ func (s *Server) mergeInto(scope string, p payload) (model.SyncScopeResult, erro
 			}
 		}
 		res.Added, res.Updated, res.Skipped, res.Total = added, updated, skipped, len(merged)
+	case ScopeSSH:
+		local, err := s.st.ListSshHosts()
+		if err != nil {
+			return res, err
+		}
+		merged, added, updated, skipped := MergeSshHosts(local, p.Hosts)
+		for _, h := range merged {
+			if err := s.st.SaveSshHostRaw(h); err != nil {
+				return res, err
+			}
+		}
+		res.Added, res.Updated, res.Skipped, res.Total = added, updated, skipped, len(merged)
 	default:
 		return res, fmt.Errorf("这个版本还不支持同步「%s」", scope)
 	}
@@ -533,13 +555,20 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			}
 			res, err := s.mergeInto(scope, p)
 			if err != nil {
+				s.st.AddSyncLog(model.SyncLog{
+					Dir: "in", Peer: p.Host, Scopes: []string{scope}, Error: err.Error(),
+				})
 				writeErr(w, http.StatusInternalServerError, err.Error())
 				return
 			}
 			if res.Added+res.Updated > 0 {
-				s.st.AddAudit("", "接收"+ScopeLabel(scope)+"同步",
+				s.st.AddAudit("", "接收"+ScopeLabel(scope),
 					fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, res.Added, res.Updated), nil)
 			}
+			s.st.AddSyncLog(model.SyncLog{
+				Dir: "in", Peer: p.Host, Scopes: []string{scope},
+				Added: res.Added, Updated: res.Updated, Skipped: res.Skipped, OK: true,
+			})
 			// 回给自己的名字：推送那头的界面要显示「推到了哪台」，
 			// 回发送方的名字会变成「推到了我这台」
 			_, host := s.place()
@@ -594,6 +623,8 @@ func keepChosen(scope string, p payload, keys []string) payload {
 		p.Apps = dropKeys(p.Apps, keys)
 	case ScopeForwards:
 		p.Forwards = dropForwardKeys(p.Forwards, keys)
+	case ScopeSSH:
+		p.Hosts = dropSshKeys(p.Hosts, keys)
 	}
 	return p
 }
@@ -605,6 +636,8 @@ func itemsOf(scope string, p payload) []model.SyncItem {
 		return appItems(p.Apps)
 	case ScopeForwards:
 		return forwardItems(p.Forwards)
+	case ScopeSSH:
+		return sshItems(p.Hosts)
 	}
 	return nil
 }
@@ -683,7 +716,7 @@ func (s *Server) Pull(target, token string, scopes, keys []string) (model.SyncRe
 		out.Peer = target
 	}
 	if msg := describeChanges(out); msg != "" {
-		s.st.AddAudit("", "拉取同步", fmt.Sprintf("来自 %s：%s", out.Peer, msg), nil)
+		s.st.AddAudit("", "取回数据", fmt.Sprintf("来自 %s：%s", out.Peer, msg), nil)
 	}
 	return out, nil
 }
@@ -738,7 +771,7 @@ func (s *Server) Push(target, token string, scopes, keys []string) (model.SyncRe
 		out.Peer = target
 	}
 	if msg := describeChanges(out); msg != "" {
-		s.st.AddAudit("", "推送同步", fmt.Sprintf("到 %s：%s", out.Peer, msg), nil)
+		s.st.AddAudit("", "推送数据", fmt.Sprintf("到 %s：%s", out.Peer, msg), nil)
 	}
 	return out, nil
 }
@@ -892,9 +925,12 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 				return nil, fmt.Errorf("这条请求在对方那边已经过期")
 			}
 			if path != apiApps {
-				return nil, fmt.Errorf("对方版本较旧，还不能同步这一类数据（404）：去那台升级云栈，或者改用应用书签")
+				if d, ok := scopeByPath(path); ok {
+					return nil, fmt.Errorf("对方版本较旧，还不能同步%s（404）：去那台升级云栈", d.label)
+				}
+				return nil, fmt.Errorf("对方版本较旧，还不认识这个接口（404）：去那台升级云栈")
 			}
-			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「同步」，版本是 1.0.0 以上", base)
+			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「数据传输」，版本是 1.0.0 以上", base)
 		}
 		return nil, fmt.Errorf("对方返回 %s", resp.Status)
 	}

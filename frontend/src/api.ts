@@ -296,6 +296,8 @@ export interface SshHost {
   keyType: string
   lastUsed: string
   sort: number
+  // 最后改动时间，设备间同步时靠它判断同一台机器留哪一份
+  updatedAt: string
   // 钥匙串里有没有存密码。密码本身不会传到界面
   hasPassword: boolean
 }
@@ -343,12 +345,18 @@ export interface SyncInfo {
   counts: Record<string, number>
   error: string
 }
-// 同步的数据项。后端认 apps / forwards，别的一律报「版本还不支持」。
-export type SyncScope = 'apps' | 'forwards'
+// 同步的数据项。后端认 apps / forwards / ssh，别的一律报「版本还不支持」。
+export type SyncScope = 'apps' | 'forwards' | 'ssh'
 export interface SyncScopeResult { scope: string; added: number; updated: number; skipped: number; total: number }
 export interface SyncResult {
   peer: string; added: number; updated: number; skipped: number; total: number
   scopes: SyncScopeResult[]
+}
+// SyncLog 是一条传输记录。dir：pull 拉过来、push 推出去、in 别人写进本机
+export interface SyncLog {
+  id: number; at: string; dir: string; peer: string
+  scopes: string[]; added: number; updated: number; skipped: number
+  ok: boolean; error: string
 }
 // 清单里的一条。key 带数据项前缀（apps:… / forwards:…），勾选时原样回传。
 export interface SyncItem { scope: string; key: string; name: string; sub: string; at?: string }
@@ -512,7 +520,7 @@ export const api = {
   openApp: (id: string) => WeftService.OpenApp(id),
   openInBrowser: (id: string) => WeftService.OpenInBrowser(id),
 
-  // 应用同步：在本机与同 tailnet 的另一台设备之间传书签
+  // 数据传输：在本机与同 tailnet 的另一台设备之间搬书签、转发、终端服务器
   syncInfo: () => parse<SyncInfo>(WeftService.GetSync()),
   setSync: (enabled: boolean, port: number) => parse<SyncInfo>(WeftService.SetSync(enabled, port)),
   rotateSyncToken: () => parse<SyncInfo>(WeftService.RotateSyncToken()),
@@ -532,6 +540,9 @@ export const api = {
   // 本机作为接收方：谁在敲门、点同意或拒绝
   syncInbox: () => parse<SyncRequest[]>(WeftService.SyncInbox()),
   answerSyncRequest: (id: string, allow: boolean) => parse<SyncRequest>(WeftService.AnswerSyncRequest(id, allow)),
+  // 传输记录：谁跟谁、搬了哪几类、成没成
+  syncLog: (limit = 200) => parse<SyncLog[]>(WeftService.SyncLog(limit)),
+  clearSyncLog: () => WeftService.ClearSyncLog(),
 
   // 端口转发
   forwards: () => parse<ForwardView>(WeftService.ListForwards()),

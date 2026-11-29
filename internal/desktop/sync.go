@@ -40,6 +40,7 @@ func (s *WeftService) GetSync() (string, error) {
 	ip, host := s.selfPlace()
 	apps, _ := s.store.ListApps()
 	fw, _ := s.store.ListForwards()
+	hosts, _ := s.store.ListSshHosts()
 	info := model.SyncInfo{
 		Enabled:  cfg.SyncEnabled,
 		Port:     cfg.SyncPort,
@@ -50,6 +51,7 @@ func (s *WeftService) GetSync() (string, error) {
 		Counts: map[string]int{
 			appsync.ScopeApps:     len(apps),
 			appsync.ScopeForwards: len(fw),
+			appsync.ScopeSSH:      len(hosts),
 		},
 	}
 	if ss != nil {
@@ -145,6 +147,7 @@ func (s *WeftService) PullSync(target, token string, scopes, keys []string) (str
 		return "", fmt.Errorf("同步还没准备好")
 	}
 	res, err := ss.Pull(target, token, scopes, keys)
+	s.logSync("pull", target, scopes, res, err)
 	if err != nil {
 		return "", err
 	}
@@ -158,6 +161,7 @@ func (s *WeftService) PushSync(target, token string, scopes, keys []string) (str
 		return "", fmt.Errorf("同步还没准备好")
 	}
 	res, err := ss.Push(target, token, scopes, keys)
+	s.logSync("push", target, scopes, res, err)
 	if err != nil {
 		return "", err
 	}
@@ -172,10 +176,44 @@ func (s *WeftService) RequestSync(target, kind string, scopes, keys []string) (s
 		return "", fmt.Errorf("同步还没准备好")
 	}
 	res, err := ss.Request(target, kind, scopes, keys)
+	s.logSync(kind, target, scopes, res, err)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(res)
+}
+
+// logSync 写一条传输记录。失败也写：对方拒绝、连不上、版本旧，
+// 这些正是事后最想确认「到底有没有发生」的那几次。
+func (s *WeftService) logSync(dir, target string, scopes []string, res model.SyncResult, err error) {
+	e := model.SyncLog{
+		Dir: dir, Peer: res.Peer, Scopes: scopes,
+		Added: res.Added, Updated: res.Updated, Skipped: res.Skipped,
+		OK: err == nil,
+	}
+	if e.Peer == "" {
+		e.Peer = target
+	}
+	if err != nil {
+		e.Error = err.Error()
+	}
+	s.store.AddSyncLog(e)
+}
+
+// SyncLog 返回最近的传输记录，新的在前。界面「记录」页签用它。
+func (s *WeftService) SyncLog(limit int) (string, error) {
+	list, err := s.store.ListSyncLog(limit)
+	if err != nil {
+		return "", err
+	}
+	if list == nil {
+		list = []model.SyncLog{}
+	}
+	return toJSON(list)
+}
+
+func (s *WeftService) ClearSyncLog() error {
+	return s.store.ClearSyncLog()
 }
 
 // RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和
@@ -226,7 +264,7 @@ func (s *WeftService) AnswerSyncRequest(id string, allow bool) (string, error) {
 	if req.Kind == "push" {
 		kind = "往本机写入数据"
 	}
-	s.store.AddAudit("", "确认同步请求",
+	s.store.AddAudit("", "确认传输请求",
 		fmt.Sprintf("%s来自 %s 的%s（%s）", verb, req.Host, kind, appsync.ScopeLabels(req.Scopes)), nil)
 	return toJSON(req)
 }

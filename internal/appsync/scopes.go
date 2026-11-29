@@ -17,15 +17,17 @@ import (
 const (
 	ScopeApps     = "apps"
 	ScopeForwards = "forwards"
+	ScopeSSH      = "ssh"
 )
 
-// apiApps / apiForwards 是对端读写各类数据的路径。客户端和服务端
+// apiApps / apiForwards / apiSSH 是对端读写各类数据的路径。客户端和服务端
 // 共用同一份，避免两边各写一处对不上：以前客户端只顾着拼主机和端口，
 // 请求落到根路径，对端 mux 没挂那儿，回一句 404 page not found，
 // 界面上看着像「对方没开同步」，其实人家开着。
 const (
 	apiApps     = "/v1/apps"
 	apiForwards = "/v1/forwards"
+	apiSSH      = "/v1/ssh"
 )
 
 // scopeDef 登记一类可同步的数据。label 用在确认框、操作记录和界面上。
@@ -33,11 +35,14 @@ type scopeDef struct {
 	id    string
 	label string
 	path  string
+	// secret 表示这一类里带着私钥、密码这类东西，界面要提醒一句
+	secret bool
 }
 
 var allScopes = []scopeDef{
 	{id: ScopeApps, label: "应用书签", path: apiApps},
 	{id: ScopeForwards, label: "端口转发", path: apiForwards},
+	{id: ScopeSSH, label: "终端服务器", path: apiSSH, secret: true},
 }
 
 func lookupScope(id string) (scopeDef, error) {
@@ -55,6 +60,16 @@ func ScopeLabel(id string) string {
 		return d.label
 	}
 	return id
+}
+
+// scopeByPath 反查路径属于哪一类，报错时好说清是哪一类搬不过去。
+func scopeByPath(path string) (scopeDef, bool) {
+	for _, d := range allScopes {
+		if d.path == path {
+			return d, true
+		}
+	}
+	return scopeDef{}, false
 }
 
 // ScopeLabels 把一组数据项翻成中文，按登记顺序，用「、」连。
@@ -235,6 +250,135 @@ func dropForwardKeys(rules []model.ForwardRule, keys []string) []model.ForwardRu
 	for _, f := range rules {
 		if want[forwardKey(f)] {
 			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// ---------- 终端服务器 ----------
+
+func sshItems(hosts []model.SshHost) []model.SyncItem {
+	out := make([]model.SyncItem, 0, len(hosts))
+	for _, h := range hosts {
+		out = append(out, model.SyncItem{
+			Scope: ScopeSSH,
+			Key:   itemKey(ScopeSSH, sshKey(h)),
+			Name:  h.Name,
+			Sub:   fmt.Sprintf("%s@%s:%d", h.User, h.Host, sshPort(h)),
+			At:    h.UpdatedAt,
+		})
+	}
+	return out
+}
+
+func sshPort(h model.SshHost) int {
+	if h.Port <= 0 || h.Port > 65535 {
+		return 22
+	}
+	return h.Port
+}
+
+// sshKey 用「谁登哪台机器的哪个端口」当身份，和连上去时的目标一致。
+// 不用名字：不同分组里两台都叫「测试机」很常见，按名字认会互相覆盖。
+func sshKey(h model.SshHost) string {
+	return strings.ToLower(strings.TrimSpace(h.User)) + "@" +
+		strings.ToLower(strings.TrimSpace(h.Host)) + ":" + strconv.Itoa(sshPort(h))
+}
+
+func sshTime(h model.SshHost) time.Time {
+	t, err := time.Parse(time.RFC3339, h.UpdatedAt)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// stripSshLocal 抹掉只属于本机的那几样：
+//   - Fingerprint / KeyType：首次连接时信任的那台机器，只能本机自己认；
+//     跟着搬过去等于替另一台预先信任了某台主机，TOFU 就白做了；
+//   - LastUsed：本机的使用习惯；
+//   - HasPassword：密码在钥匙串里，压根不跟着走。
+//
+// KeyData（粘贴进来的私钥）留在里面：配置搬过去就是要能直接连，
+// 少了它，选私钥登录的那几台到对面全是废的。它跟磁盘上的 id_rsa
+// 一样是明文，本来也没加密，只在两台设备之间的 tailnet 里传一趟。
+func stripSshLocal(hosts []model.SshHost) []model.SshHost {
+	out := make([]model.SshHost, len(hosts))
+	for i, h := range hosts {
+		h.Fingerprint, h.KeyType, h.LastUsed, h.HasPassword = "", "", "", false
+		out[i] = h
+	}
+	return out
+}
+
+// MergeSshHosts 按「谁登哪台机器」合并：同一目标算同一台，留更新时间较新的
+// 那份。本机的指纹、使用时间、排序不动——它们说的都是本机。
+func MergeSshHosts(local, incoming []model.SshHost) (out []model.SshHost, added, updated, skipped int) {
+	out = append([]model.SshHost{}, local...)
+	index := make(map[string]int, len(out))
+	maxSort := 0
+	for i, h := range out {
+		index[sshKey(h)] = i
+		if h.Sort > maxSort {
+			maxSort = h.Sort
+		}
+	}
+	for _, in := range incoming {
+		in.Name = strings.TrimSpace(in.Name)
+		in.Host = strings.TrimSpace(in.Host)
+		in.User = strings.TrimSpace(in.User)
+		if in.Host == "" || in.User == "" {
+			skipped++
+			continue
+		}
+		if in.Name == "" {
+			in.Name = in.User + "@" + in.Host
+		}
+		if in.Auth != "key" {
+			in.Auth = "password"
+		}
+		if in.Port <= 0 || in.Port > 65535 {
+			in.Port = 22
+		}
+		i, ok := index[sshKey(in)]
+		if !ok {
+			in.ID = fmt.Sprintf("ssh-%d", time.Now().UnixNano()+int64(added))
+			in.Sort = maxSort + 1 + added
+			in.Fingerprint, in.KeyType, in.LastUsed, in.HasPassword = "", "", "", false
+			out = append(out, in)
+			index[sshKey(in)] = len(out) - 1
+			added++
+			continue
+		}
+		cur := out[i]
+		if !sshTime(in).After(sshTime(cur)) {
+			skipped++
+			continue
+		}
+		in.ID, in.Sort = cur.ID, cur.Sort
+		// 本机认过的那台机器不因为配置变了就重新信任一遍，
+		// 反过来也不能拿对端的指纹来盖掉本机已经校验过的那个
+		in.Fingerprint, in.KeyType = cur.Fingerprint, cur.KeyType
+		in.LastUsed = cur.LastUsed
+		out[i] = in
+		updated++
+	}
+	return out, added, updated, skipped
+}
+
+// dropSshKeys 只留选中的那几台。keys 为空表示这一类全要。
+func dropSshKeys(hosts []model.SshHost, keys []string) []model.SshHost {
+	if len(keys) == 0 {
+		return hosts
+	}
+	want := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		want[k] = true
+	}
+	out := make([]model.SshHost, 0, len(hosts))
+	for _, h := range hosts {
+		if want[sshKey(h)] {
+			out = append(out, h)
 		}
 	}
 	return out

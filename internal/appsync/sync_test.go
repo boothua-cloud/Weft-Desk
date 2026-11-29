@@ -309,7 +309,7 @@ func TestSyncBothScopes(t *testing.T) {
 		func() (string, string) { return "100.64.0.1", "mac" }, nil)
 
 	// 预览要能同时列出两类，键带各自前缀
-	pv, err := local.Preview(srv.URL, testToken, nil)
+	pv, err := local.Preview(srv.URL, testToken, []string{"apps", "forwards"})
 	if err != nil {
 		t.Fatalf("读清单失败：%v", err)
 	}
@@ -320,7 +320,7 @@ func TestSyncBothScopes(t *testing.T) {
 		t.Fatalf("清单键不对：%+v", pv.Items)
 	}
 
-	res, err := local.Pull(srv.URL, testToken, nil, nil)
+	res, err := local.Pull(srv.URL, testToken, []string{"apps", "forwards"}, nil)
 	if err != nil {
 		t.Fatalf("拉取失败：%v", err)
 	}
@@ -385,5 +385,81 @@ func TestScopeNormalize(t *testing.T) {
 	}
 	if _, err := validScopes([]string{"terminal"}); err == nil {
 		t.Fatal("认不出来的数据项应当报错")
+	}
+}
+
+// 终端服务器：私钥跟着走（不然对面选私钥登录的全废了），
+// 指纹、密码、使用时间不跟——那些说的是本机。
+func TestSyncSshHosts(t *testing.T) {
+	peerStore := testStore(t)
+	peerStore.SaveSshHostRaw(model.SshHost{
+		ID: "p1", Name: "生产机", Host: "100.64.0.8", Port: 2222, User: "root", Auth: "key",
+		KeyData: "-----BEGIN OPENSSH PRIVATE KEY-----", Group: "生产", Sort: 1,
+		Fingerprint: "SHA256:aaa", KeyType: "ssh-ed25519", LastUsed: "2026-11-29T09:00:00Z",
+		UpdatedAt: "2026-11-29T10:00:00Z",
+	})
+	peerStore.SaveSshHostRaw(model.SshHost{
+		ID: "p2", Name: "另一台", Host: "100.64.0.9", User: "ubuntu", Auth: "password",
+		Sort: 2, UpdatedAt: "2026-11-29T10:00:00Z",
+	})
+	peer := New(peerStore, func() string { return testToken },
+		func() (string, string) { return "100.64.0.6", "thinkbook" }, nil)
+	srv := httptest.NewServer(peer.Mux())
+	defer srv.Close()
+
+	localStore := testStore(t)
+	// 本机已有同一台机器（同用户同地址同端口），配置更旧，且记过指纹
+	localStore.SaveSshHostRaw(model.SshHost{
+		ID: "l1", Name: "生产机（旧名）", Host: "100.64.0.8", Port: 2222, User: "root", Auth: "password",
+		Sort: 1, Fingerprint: "SHA256:bbb", KeyType: "ssh-ed25519",
+		UpdatedAt: "2026-11-28T10:00:00Z",
+	})
+	local := New(localStore, func() string { return "" },
+		func() (string, string) { return "100.64.0.1", "mac" }, nil)
+
+	res, err := local.Pull(srv.URL, testToken, []string{"ssh"}, nil)
+	if err != nil {
+		t.Fatalf("拉取失败：%v", err)
+	}
+	if len(res.Scopes) != 1 || res.Scopes[0].Added != 1 || res.Scopes[0].Updated != 1 {
+		t.Fatalf("应当新增 1 条、更新 1 条，实际 %+v", res)
+	}
+
+	hosts, _ := localStore.ListSshHosts()
+	if len(hosts) != 2 {
+		t.Fatalf("本机应当有 2 台，实际 %d", len(hosts))
+	}
+	var prod, other model.SshHost
+	for _, h := range hosts {
+		if h.Port == 2222 {
+			prod = h
+		} else {
+			other = h
+		}
+	}
+	if prod.Name != "生产机" || prod.Auth != "key" || prod.KeyData == "" {
+		t.Fatalf("较新的那份配置应当整份过来（含私钥）：%+v", prod)
+	}
+	if prod.Fingerprint != "SHA256:bbb" {
+		t.Fatalf("本机信任过的指纹不该被对端的盖掉：%q", prod.Fingerprint)
+	}
+	if prod.ID != "l1" {
+		t.Fatalf("同一条应当沿用本机 ID，实际 %q", prod.ID)
+	}
+	if other.ID == "p2" || other.HasPassword || other.UpdatedAt == "" {
+		t.Fatalf("新补进来的要用本机 ID、不带密码：%+v", other)
+	}
+
+	// 挑一条推过去：没勾的那台不该出现在对面
+	dst := testStore(t)
+	target := New(dst, func() string { return testToken },
+		func() (string, string) { return "100.64.0.9", "nas" }, nil)
+	srv2 := httptest.NewServer(target.Mux())
+	defer srv2.Close()
+	if _, err := local.Push(srv2.URL, testToken, []string{"ssh"}, []string{"ssh:" + sshKey(prod)}); err != nil {
+		t.Fatalf("推送失败：%v", err)
+	}
+	if got, _ := dst.ListSshHosts(); len(got) != 1 || got[0].Port != 2222 {
+		t.Fatalf("只勾了一台，对面不该多出别的：%+v", got)
 	}
 }

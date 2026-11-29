@@ -229,7 +229,7 @@ type AppBookmark struct {
 	LastOpen string `json:"lastOpen"`
 }
 
-// SyncInfo 是应用同步的当前状态，给本机界面看。
+// SyncInfo 是数据传输的当前状态，给本机界面看。
 type SyncInfo struct {
 	Enabled   bool   `json:"enabled"`
 	Port      int    `json:"port"`
@@ -288,6 +288,25 @@ type SyncRequest struct {
 	IP     string   `json:"ip"`   // 发起方在 tailnet 里的地址
 	Keys   []string `json:"keys"` // 选中的条目；空表示这些数据项全部
 	At     string   `json:"at"`
+}
+
+// SyncLog 是一条传输记录。只记「真的搬了」这件事：谁跟谁、搬了哪几类、
+// 新增更新多少、成没成。清单预览这类看一眼就走的动作不记，否则一天下来
+// 几十条「读了清单」，真正想找的那次反而翻不到。
+type SyncLog struct {
+	ID int64  `json:"id"`
+	At string `json:"at"`
+	// Dir：pull 拉过来，push 推出去，in 别人写进本机
+	Dir string `json:"dir"`
+	// Peer 是对端设备名，拿不到名字时是地址
+	Peer   string   `json:"peer"`
+	Scopes []string `json:"scopes"`
+	Added  int      `json:"added"`
+	// Updated 是被对端较新那份覆盖掉的条数，Skipped 是两边一致、没动的条数
+	Updated int    `json:"updated"`
+	Skipped int    `json:"skipped"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error"`
 }
 
 // SyncPreview 是对方设备上的清单，用来让人挑这次要同步哪些。
@@ -546,6 +565,8 @@ type SshHost struct {
 	KeyType     string `json:"keyType"`
 	LastUsed    string `json:"lastUsed"`
 	Sort        int    `json:"sort"`
+	// UpdatedAt 是最后改动时间，设备间同步靠它判断同一台机器留哪一份。
+	UpdatedAt string `json:"updatedAt"`
 	// HasPassword 只表示钥匙串里存没存密码，不把密码本身传给界面。
 	HasPassword bool `json:"hasPassword"`
 }

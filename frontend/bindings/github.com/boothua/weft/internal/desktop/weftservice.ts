@@ -82,6 +82,10 @@ export function ClearAppIcon(id: string): $CancellablePromise<void> {
     return $Call.ByID(2441498240, id);
 }
 
+export function ClearSyncLog(): $CancellablePromise<void> {
+    return $Call.ByID(2788819065);
+}
+
 /**
  * ClipboardRead 读系统剪贴板。空剪贴板返回空字符串，不算错。
  */
@@ -847,6 +851,13 @@ export function SwitchProfile(id: string): $CancellablePromise<void> {
  */
 export function SyncInbox(): $CancellablePromise<string> {
     return $Call.ByID(101168806);
+}
+
+/**
+ * SyncLog 返回最近的传输记录，新的在前。界面「记录」页签用它。
+ */
+export function SyncLog(limit: number): $CancellablePromise<string> {
+    return $Call.ByID(2646724012, limit);
 }
 
 export function TagDevices(ids: string[] | null, tags: string, add: boolean): $CancellablePromise<string> {
