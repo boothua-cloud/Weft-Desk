@@ -30,10 +30,6 @@ import (
 // 同步码字母表去掉 I O 0 1，念给另一台设备或手输时不容易错。
 const syncAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-// Scope 是同步的数据项。请求、通行证、界面上的清单都按它分。
-// 加新的一类数据时：这里加常量，Mux 里挂上路径，前端清单里加一行。
-const ScopeApps = "apps"
-
 // 请求等对方点确认的时长，以及批准后通行证的有效期。
 // 通行证要够对方「先看一眼清单、再决定拉哪些」，又不该长期留在内存里。
 const (
@@ -191,11 +187,6 @@ func NormalizeToken(raw string) string {
 
 // ---------- 对端接口（本机是被拉取的一方） ----------
 
-// apiApps 是对端读写书签的路径。客户端和服务端两处必须用同一个常量：
-// 以前客户端只顾着拼主机和端口，请求落到根路径，对端 mux 没挂那儿，
-// 回一句 404 page not found，界面上看着像「对方没开同步」，其实人开着。
-const apiApps = "/v1/apps"
-
 // apiRequest 是「请求同步」的入口。不带同步码，谁都能敲，
 // 敲完只能在本机界面上排队，要人点了同意才放行。
 const apiRequest = "/v1/request"
@@ -205,15 +196,19 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("/v1/info", s.guard(func(w http.ResponseWriter, r *http.Request) {
 		_, host := s.place()
 		apps, _ := s.st.ListApps()
+		fw, _ := s.st.ListForwards()
 		writeJSON(w, map[string]any{
 			"app":      "云栈",
 			"version":  appinfo.Version,
 			"hostname": host,
 			"count":    len(apps),
+			"forwards": len(fw),
 			"enabled":  true,
 		})
 	}))
-	mux.HandleFunc(apiApps, s.guard(s.handleApps))
+	for _, d := range allScopes {
+		mux.HandleFunc(d.path, s.guard(s.handleScope(d.id)))
+	}
 	mux.HandleFunc(apiRequest, s.handleRequest)
 	return mux
 }
@@ -265,11 +260,11 @@ func bearer(r *http.Request) string {
 // requestBody 是外面敲进来的请求内容。Host、IP 都是对方自报的，
 // 只用来在界面上说清「谁在请求」；真正的身份是 tailnet 分配的地址。
 type requestBody struct {
-	Kind  string   `json:"kind"`
-	Scope string   `json:"scope"`
-	Host  string   `json:"host"`
-	IP    string   `json:"ip"`
-	Keys  []string `json:"keys"`
+	Kind   string   `json:"kind"`
+	Scopes []string `json:"scopes"`
+	Host   string   `json:"host"`
+	IP     string   `json:"ip"`
+	Keys   []string `json:"keys"`
 }
 
 func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
@@ -285,10 +280,14 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "不认识的操作: "+b.Kind)
 			return
 		}
-		if b.Scope != ScopeApps {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("这个版本还不支持同步「%s」", b.Scope))
-			return
+		scopes := normalizeScopes(b.Scopes)
+		for _, sc := range scopes {
+			if _, err := lookupScope(sc); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
 		}
+
 		ip := b.IP
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			// 对端自报的地址只作参考，限流按真实来源算，改个字段绕不过去
@@ -300,7 +299,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req := model.SyncRequest{
-			ID: id, Kind: b.Kind, Scope: b.Scope, Host: strings.TrimSpace(b.Host),
+			ID: id, Kind: b.Kind, Scopes: scopes, Host: strings.TrimSpace(b.Host),
 			IP: ip, Keys: b.Keys, At: time.Now().Format(time.RFC3339),
 		}
 		s.mu.Lock()
@@ -323,7 +322,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		if req.Host == "" {
 			req.Host = ip
 		}
-		log.Printf("[sync] 收到来自 %s 的同步请求（%s）", req.Host, req.Kind)
+		log.Printf("[sync] 收到来自 %s 的同步请求（%s %s）", req.Host, req.Kind, ScopeLabels(req.Scopes))
 		if hook != nil {
 			go hook(req)
 		}
@@ -431,11 +430,15 @@ func (s *Server) dropExpiredLocked() {
 	}
 }
 
+// payload 是各类数据共用的信封。一次只带一类，Scope 指明是哪一类；
+// 字段名沿用各自的形状，老版本认 apps 那一段，不影响。
 type payload struct {
-	Host    string              `json:"host"`
-	Version string              `json:"version"`
-	Apps    []model.AppBookmark `json:"apps"`
-	At      string              `json:"at"`
+	Host     string              `json:"host"`
+	Version  string              `json:"version"`
+	Scope    string              `json:"scope"`
+	Apps     []model.AppBookmark `json:"apps,omitempty"`
+	Forwards []model.ForwardRule `json:"forwards,omitempty"`
+	At       string              `json:"at"`
 }
 
 // stripLocalOnly 抹掉不该跟着同步跑的两样：
@@ -453,66 +456,116 @@ func stripLocalOnly(apps []model.AppBookmark) []model.AppBookmark {
 	return out
 }
 
-func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
+// localItems 读本机某一类数据，装进信封。给对端读，也给自己推送时用。
+func (s *Server) localItems(scope string) (payload, error) {
+	_, host := s.place()
+	p := payload{Host: host, Version: appinfo.Version, Scope: scope, At: time.Now().Format(time.RFC3339)}
+	switch scope {
+	case ScopeApps:
 		apps, err := s.st.ListApps()
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return p, err
 		}
-		_, host := s.place()
-		writeJSON(w, payload{Host: host, Version: appinfo.Version, Apps: stripLocalOnly(apps), At: time.Now().Format(time.RFC3339)})
-
-	case http.MethodPost:
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-		var p payload
-		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-			writeErr(w, http.StatusBadRequest, "内容读不出来: "+err.Error())
-			return
-		}
-		local, err := s.st.ListApps()
+		p.Apps = stripLocalOnly(apps)
+	case ScopeForwards:
+		fw, err := s.st.ListForwards()
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return p, err
 		}
-		merged, added, updated, skipped := Merge(local, p.Apps)
-		if err := s.saveAll(merged); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if added+updated > 0 {
-			s.st.AddAudit("", "接收应用同步", fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, added, updated), nil)
-		}
-		// 回给自己的名字：推送那头的界面要显示「推到了哪台」，
-		// 回发送方的名字会变成「推到了我这台」
-		_, host := s.place()
-		writeJSON(w, model.SyncResult{Peer: host, Added: added, Updated: updated, Skipped: skipped, Total: len(merged)})
-
+		p.Forwards = fw
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
+		return p, fmt.Errorf("这个版本还不支持同步「%s」", scope)
 	}
+	return p, nil
 }
 
-func (s *Server) saveAll(apps []model.AppBookmark) error {
-	for _, a := range apps {
-		if err := s.st.SaveAppRaw(a); err != nil {
-			return err
+// mergeInto 把对端带来的内容并进本机，返回这一类的结果。
+func (s *Server) mergeInto(scope string, p payload) (model.SyncScopeResult, error) {
+	res := model.SyncScopeResult{Scope: scope}
+	switch scope {
+	case ScopeApps:
+		local, err := s.st.ListApps()
+		if err != nil {
+			return res, err
+		}
+		merged, added, updated, skipped := Merge(local, p.Apps)
+		for _, a := range merged {
+			if err := s.st.SaveAppRaw(a); err != nil {
+				return res, err
+			}
+		}
+		res.Added, res.Updated, res.Skipped, res.Total = added, updated, skipped, len(merged)
+	case ScopeForwards:
+		local, err := s.st.ListForwards()
+		if err != nil {
+			return res, err
+		}
+		merged, added, updated, skipped := MergeForwards(local, p.Forwards)
+		for _, f := range merged {
+			if err := s.st.SaveForwardRaw(f); err != nil {
+				return res, err
+			}
+		}
+		res.Added, res.Updated, res.Skipped, res.Total = added, updated, skipped, len(merged)
+	default:
+		return res, fmt.Errorf("这个版本还不支持同步「%s」", scope)
+	}
+	return res, nil
+}
+
+func (s *Server) handleScope(scope string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			p, err := s.localItems(scope)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, p)
+
+		case http.MethodPost:
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+			var p payload
+			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+				writeErr(w, http.StatusBadRequest, "内容读不出来: "+err.Error())
+				return
+			}
+			res, err := s.mergeInto(scope, p)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			if res.Added+res.Updated > 0 {
+				s.st.AddAudit("", "接收"+ScopeLabel(scope)+"同步",
+					fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, res.Added, res.Updated), nil)
+			}
+			// 回给自己的名字：推送那头的界面要显示「推到了哪台」，
+			// 回发送方的名字会变成「推到了我这台」
+			_, host := s.place()
+			writeJSON(w, model.SyncResult{
+				Peer: host, Added: res.Added, Updated: res.Updated,
+				Skipped: res.Skipped, Total: res.Total,
+				Scopes: []model.SyncScopeResult{res},
+			})
+
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
 		}
 	}
-	return nil
 }
 
 // ---------- 本机主动同步 ----------
 
-// scopePath 把数据项翻译成对端路径。加一类新数据时只在这里加分支，
-// 请求流程、授权、界面清单都不用跟着改。
-func scopePath(scope string) (string, error) {
-	switch scope {
-	case ScopeApps:
-		return apiApps, nil
+// validScopes 规整并校验一组数据项，认不出来直接报名字。
+func validScopes(in []string) ([]string, error) {
+	scopes := normalizeScopes(in)
+	for _, sc := range scopes {
+		if _, err := lookupScope(sc); err != nil {
+			return nil, err
+		}
 	}
-	return "", fmt.Errorf("这个版本还不支持同步「%s」", scope)
+	return scopes, nil
 }
 
 // dropKeys 只留选中的条目。keys 为空表示这一类全要。
@@ -534,110 +587,208 @@ func dropKeys(apps []model.AppBookmark, keys []string) []model.AppBookmark {
 	return out
 }
 
-// Preview 只读对方清单，两边都不改，用来让人挑这次要同步哪些。
-func (s *Server) Preview(target, token string) (model.SyncPreview, error) {
-	return s.previewWith(target, token)
+// keepChosen 在信封上按挑选结果裁剪。
+func keepChosen(scope string, p payload, keys []string) payload {
+	switch scope {
+	case ScopeApps:
+		p.Apps = dropKeys(p.Apps, keys)
+	case ScopeForwards:
+		p.Forwards = dropForwardKeys(p.Forwards, keys)
+	}
+	return p
 }
 
-func (s *Server) previewWith(target, token string) (model.SyncPreview, error) {
-	body, err := s.do(http.MethodGet, target, apiApps, token, nil)
+// itemsOf 把信封里那一类转成清单行。
+func itemsOf(scope string, p payload) []model.SyncItem {
+	switch scope {
+	case ScopeApps:
+		return appItems(p.Apps)
+	case ScopeForwards:
+		return forwardItems(p.Forwards)
+	}
+	return nil
+}
+
+// fetch 读对方一类数据的原文。路径由 scope 决定，token 是同步码或通行证。
+func (s *Server) fetch(target, token, scope string) (payload, error) {
+	d, err := lookupScope(scope)
+	if err != nil {
+		return payload{}, err
+	}
+	body, err := s.do(http.MethodGet, target, d.path, token, nil)
+	if err != nil {
+		return payload{}, err
+	}
+	var p payload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return payload{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+	}
+	return p, nil
+}
+
+// Preview 只读对方清单，两边都不改，用来让人挑这次要同步哪些。
+func (s *Server) Preview(target, token string, scopes []string) (model.SyncPreview, error) {
+	return s.previewWith(target, token, scopes)
+}
+
+func (s *Server) previewWith(target, token string, scopes []string) (model.SyncPreview, error) {
+	scopes, err := validScopes(scopes)
 	if err != nil {
 		return model.SyncPreview{}, err
 	}
-	var p payload
-	if err := json.Unmarshal(body, &p); err != nil {
-		return model.SyncPreview{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+	out := model.SyncPreview{Items: []model.SyncItem{}}
+	for _, scope := range scopes {
+		p, err := s.fetch(target, token, scope)
+		if err != nil {
+			return model.SyncPreview{}, err
+		}
+		if out.Peer == "" {
+			out.Peer = p.Host
+		}
+		out.Items = append(out.Items, itemsOf(scope, p)...)
 	}
-	name := p.Host
-	if name == "" {
-		name = target
+	if out.Peer == "" {
+		out.Peer = target
 	}
-	return model.SyncPreview{Peer: name, Scope: ScopeApps, Apps: p.Apps}, nil
+	return out, nil
 }
 
-// Pull 从另一台设备拉取并合并进本机。keys 是被挑中的条目，空表示全部。
-func (s *Server) Pull(target, token string, keys []string) (model.SyncResult, error) {
-	body, err := s.do(http.MethodGet, target, apiApps, token, nil)
+// Pull 从另一台设备拉取并合并进本机。keys 是被挑中的条目，空表示全要。
+func (s *Server) Pull(target, token string, scopes, keys []string) (model.SyncResult, error) {
+	scopes, err := validScopes(scopes)
 	if err != nil {
 		return model.SyncResult{}, err
 	}
-	var p payload
-	if err := json.Unmarshal(body, &p); err != nil {
-		return model.SyncResult{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+	byScope := keysByScope(keys)
+	out := model.SyncResult{Scopes: []model.SyncScopeResult{}}
+	for _, scope := range scopes {
+		p, err := s.fetch(target, token, scope)
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		if out.Peer == "" {
+			out.Peer = p.Host
+		}
+		res, err := s.mergeInto(scope, keepChosen(scope, p, byScope[scope]))
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		out.Scopes = append(out.Scopes, res)
+		out.Added += res.Added
+		out.Updated += res.Updated
+		out.Skipped += res.Skipped
+		out.Total += res.Total
 	}
-	local, err := s.st.ListApps()
-	if err != nil {
-		return model.SyncResult{}, err
+	if out.Peer == "" {
+		out.Peer = target
 	}
-	merged, added, updated, skipped := Merge(local, dropKeys(p.Apps, keys))
-	if err := s.saveAll(merged); err != nil {
-		return model.SyncResult{}, err
+	if msg := describeChanges(out); msg != "" {
+		s.st.AddAudit("", "拉取同步", fmt.Sprintf("来自 %s：%s", out.Peer, msg), nil)
 	}
-	name := p.Host
-	if name == "" {
-		name = target
-	}
-	if added+updated > 0 {
-		s.st.AddAudit("", "拉取应用同步", fmt.Sprintf("来自 %s：新增 %d、更新 %d", name, added, updated), nil)
-	}
-	return model.SyncResult{Peer: name, Scope: ScopeApps, Added: added, Updated: updated, Skipped: skipped, Total: len(merged)}, nil
+	return out, nil
 }
 
-// Push 把本机挑中的书签推到另一台，由对方合并。
-func (s *Server) Push(target, token string, keys []string) (model.SyncResult, error) {
-	apps, err := s.st.ListApps()
+// Push 把本机挑中的内容推到另一台，由对方合并。
+func (s *Server) Push(target, token string, scopes, keys []string) (model.SyncResult, error) {
+	scopes, err := validScopes(scopes)
 	if err != nil {
 		return model.SyncResult{}, err
 	}
-	_, host := s.place()
-	p := payload{Host: host, Version: appinfo.Version, Apps: stripLocalOnly(dropKeys(apps, keys)), At: time.Now().Format(time.RFC3339)}
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return model.SyncResult{}, err
+	byScope := keysByScope(keys)
+	out := model.SyncResult{Scopes: []model.SyncScopeResult{}}
+	for _, scope := range scopes {
+		d, err := lookupScope(scope)
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		local, err := s.localItems(scope)
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		raw, err := json.Marshal(keepChosen(scope, local, byScope[scope]))
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		body, err := s.do(http.MethodPost, target, d.path, token, raw)
+		if err != nil {
+			return model.SyncResult{}, err
+		}
+		var res model.SyncResult
+		if err := json.Unmarshal(body, &res); err != nil {
+			return model.SyncResult{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+		}
+		if len(res.Scopes) == 0 {
+			res.Scopes = []model.SyncScopeResult{{
+				Scope: scope, Added: res.Added, Updated: res.Updated,
+				Skipped: res.Skipped, Total: res.Total,
+			}}
+		}
+		if out.Peer == "" {
+			out.Peer = res.Peer
+		}
+		for _, r := range res.Scopes {
+			out.Scopes = append(out.Scopes, r)
+			out.Added += r.Added
+			out.Updated += r.Updated
+			out.Skipped += r.Skipped
+			out.Total += r.Total
+		}
 	}
-	body, err := s.do(http.MethodPost, target, apiApps, token, raw)
-	if err != nil {
-		return model.SyncResult{}, err
+	if out.Peer == "" {
+		out.Peer = target
 	}
-	var res model.SyncResult
-	if err := json.Unmarshal(body, &res); err != nil {
-		return model.SyncResult{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+	if msg := describeChanges(out); msg != "" {
+		s.st.AddAudit("", "推送同步", fmt.Sprintf("到 %s：%s", out.Peer, msg), nil)
 	}
-	if res.Peer == "" {
-		res.Peer = target
+	return out, nil
+}
+
+// describeChanges 拼一句「应用书签新增 2、更新 1；端口转发新增 1」。
+func describeChanges(res model.SyncResult) string {
+	parts := make([]string, 0, len(res.Scopes))
+	for _, r := range res.Scopes {
+		if r.Added+r.Updated == 0 {
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s新增 %d、更新 %d", ScopeLabel(r.Scope), r.Added, r.Updated))
 	}
-	if res.Added+res.Updated > 0 {
-		s.st.AddAudit("", "推送应用同步", fmt.Sprintf("到 %s：新增 %d、更新 %d", res.Peer, res.Added, res.Updated), nil)
-	}
-	return res, nil
+	return strings.Join(parts, "；")
 }
 
 // Request 走「请求对方同意」这条路：发一条请求，等本机对面点同意，
 // 拿到临时通行证后立刻把这次同步做完。
 //
 // 阻塞到对方点了或超时。界面那边显示「等对方确认」，不用自己轮询。
-func (s *Server) Request(target, kind string, keys []string) (model.SyncResult, error) {
+func (s *Server) Request(target, kind string, scopes, keys []string) (model.SyncResult, error) {
 	if kind != "pull" && kind != "push" {
 		return model.SyncResult{}, fmt.Errorf("不认识的操作: %s", kind)
 	}
-	key, err := s.ask(target, kind, keys)
+	scopes, err := validScopes(scopes)
+	if err != nil {
+		return model.SyncResult{}, err
+	}
+	key, err := s.ask(target, kind, scopes, keys)
 	if err != nil {
 		return model.SyncResult{}, err
 	}
 	if kind == "pull" {
-		return s.Pull(target, key, keys)
+		return s.Pull(target, key, scopes, keys)
 	}
-	return s.Push(target, key, keys)
+	return s.Push(target, key, scopes, keys)
 }
 
-// RequestPreview 只取对方清单，但也走「请求同意」：界面里点了「读取对方应用」，
+// RequestPreview 只取对方清单，但也走「请求同意」：界面里点了「读取对方数据」，
 // 对方点一次同意，这里把清单连同通行证一起交回去，接着拉取不用再问一遍。
-func (s *Server) RequestPreview(target string) (model.SyncPreview, error) {
-	key, err := s.ask(target, "pull", nil)
+func (s *Server) RequestPreview(target string, scopes []string) (model.SyncPreview, error) {
+	scopes, err := validScopes(scopes)
 	if err != nil {
 		return model.SyncPreview{}, err
 	}
-	p, err := s.previewWith(target, key)
+	key, err := s.ask(target, "pull", scopes, nil)
+	if err != nil {
+		return model.SyncPreview{}, err
+	}
+	p, err := s.previewWith(target, key, scopes)
 	if err != nil {
 		return model.SyncPreview{}, err
 	}
@@ -647,9 +798,9 @@ func (s *Server) RequestPreview(target string) (model.SyncPreview, error) {
 
 // ask 发一条请求并等对方点头，返回临时通行证。keys 只用于在对面的
 // 确认框里说清「大概涉及几条」，真正能读写的范围由通行证本身限定。
-func (s *Server) ask(target, kind string, keys []string) (string, error) {
+func (s *Server) ask(target, kind string, scopes, keys []string) (string, error) {
 	ip, host := s.place()
-	raw, err := json.Marshal(requestBody{Kind: kind, Scope: ScopeApps, Host: host, IP: ip, Keys: keys})
+	raw, err := json.Marshal(requestBody{Kind: kind, Scopes: scopes, Host: host, IP: ip, Keys: keys})
 	if err != nil {
 		return "", err
 	}
@@ -662,7 +813,7 @@ func (s *Server) ask(target, kind string, keys []string) (string, error) {
 		ExpiresIn int    `json:"expiresIn"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil || created.ID == "" {
-		return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「应用同步」")
+		return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「同步」")
 	}
 
 	deadline := time.Now().Add(requestTTL)
@@ -677,7 +828,7 @@ func (s *Server) ask(target, kind string, keys []string) (string, error) {
 			Key   string `json:"key"`
 		}
 		if err := json.Unmarshal(body, &st); err != nil {
-			return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「应用同步」")
+			return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「同步」")
 		}
 		switch st.State {
 		case "approved":
@@ -690,7 +841,7 @@ func (s *Server) ask(target, kind string, keys []string) (string, error) {
 }
 
 // do 发一次请求。地址可以是 100.x、MagicDNS 名，带不带端口都行；
-// path 由 scopePath 给出，token 为同步码或临时通行证。
+// path 由数据项决定，token 为同步码或临时通行证。
 func (s *Server) do(method, target, path, token string, body []byte) ([]byte, error) {
 	base, err := URL(target)
 	if err != nil {
@@ -731,7 +882,7 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
 			return nil, fmt.Errorf("%s", e.Error)
 		}
-		// 404 多半是那个端口上跑的不是云栈，或者版本老到没有这个接口
+		// 404 有几种情况，说清楚比丢个状态码有用
 		if resp.StatusCode == http.StatusNotFound {
 			if strings.HasPrefix(path, apiRequest) {
 				// 建请求就 404，是对面版本旧；查状态 404，是这条请求已经清掉了
@@ -740,7 +891,10 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 				}
 				return nil, fmt.Errorf("这条请求在对方那边已经过期")
 			}
-			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「应用同步」，版本是 1.0.0 以上", base)
+			if path != apiApps {
+				return nil, fmt.Errorf("对方版本较旧，还不能同步这一类数据（404）：去那台升级云栈，或者改用应用书签")
+			}
+			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「同步」，版本是 1.0.0 以上", base)
 		}
 		return nil, fmt.Errorf("对方返回 %s", resp.Status)
 	}

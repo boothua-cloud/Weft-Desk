@@ -12,20 +12,20 @@ import (
 
 type Config struct {
 	// ControlPlane 仅保留字段兼容旧配置，固定为 headscale。
-	ControlPlane    string `json:"controlPlane"`
-	BaseURL         string `json:"baseURL"`
-	Tailnet         string `json:"tailnet"`
-	AuthMode        string `json:"authMode"`      // apikey | oauth
-	APIStyle        string `json:"apiStyle"`      // auto | v1 | v2
-	TunnelEngine    string `json:"tunnelEngine"`  // 已固定为 system，保留字段只为兼容旧配置
-	Hostname        string `json:"hostname"`      // 内嵌节点在 tailnet 里的名字
-	AllowInsecure   bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
-	AuthKey         string `json:"authKey"`       // 隧道注册用，存钥匙串
-	AutoConnect     bool   `json:"autoConnect"`
-	AutoReconnect   bool   `json:"autoReconnect"`
-	MinimizeToTray  bool   `json:"minimizeToTray"`
+	ControlPlane   string `json:"controlPlane"`
+	BaseURL        string `json:"baseURL"`
+	Tailnet        string `json:"tailnet"`
+	AuthMode       string `json:"authMode"`      // apikey | oauth
+	APIStyle       string `json:"apiStyle"`      // auto | v1 | v2
+	TunnelEngine   string `json:"tunnelEngine"`  // 已固定为 system，保留字段只为兼容旧配置
+	Hostname       string `json:"hostname"`      // 内嵌节点在 tailnet 里的名字
+	AllowInsecure  bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
+	AuthKey        string `json:"authKey"`       // 隧道注册用，存钥匙串
+	AutoConnect    bool   `json:"autoConnect"`
+	AutoReconnect  bool   `json:"autoReconnect"`
+	MinimizeToTray bool   `json:"minimizeToTray"`
 	// PreviewChannel 打开后，检查更新时把预发布版（含 -rc）也算候选。
-	PreviewChannel bool `json:"previewChannel"`
+	PreviewChannel  bool   `json:"previewChannel"`
 	Demo            bool   `json:"demo"`            // 已移除，恒为 false，保留字段只为兼容旧配置
 	DevTools        bool   `json:"devTools"`        // 允许应用窗口调试（F12）
 	SocksEnabled    bool   `json:"socksEnabled"`    // 通用 SOCKS5 代理
@@ -238,17 +238,39 @@ type SyncInfo struct {
 	SelfIP    string `json:"selfIP"`
 	Hostname  string `json:"hostname"`
 	Count     int    `json:"count"`
-	Error     string `json:"error"`
+	// Counts 按数据项给出本机有多少条，界面上每类后面那个数字就是它
+	Counts map[string]int `json:"counts"`
+	Error  string         `json:"error"`
 }
 
-// SyncResult 是一次拉取或推送的结果。
+// SyncResult 是一次拉取或推送的结果。Counts 按数据项分开，界面上
+// 要说清「应用书签新增 2、端口转发新增 1」，不能只给一个总数。
 type SyncResult struct {
-	Peer    string `json:"peer"`
+	Peer    string            `json:"peer"`
+	Added   int               `json:"added"`
+	Updated int               `json:"updated"`
+	Skipped int               `json:"skipped"`
+	Total   int               `json:"total"` // 本机这些数据项的总条数，不是这次传的条数
+	Scopes  []SyncScopeResult `json:"scopes"`
+}
+
+// SyncScopeResult 是一类数据这一次的结果。
+type SyncScopeResult struct {
 	Scope   string `json:"scope"`
 	Added   int    `json:"added"`
 	Updated int    `json:"updated"`
 	Skipped int    `json:"skipped"`
-	Total   int    `json:"total"` // 本机这一类数据的总条数，不是这次传的条数
+	Total   int    `json:"total"`
+}
+
+// SyncItem 是一类数据里的一条，清单上显示它、勾它。
+// Key 带数据项前缀（apps:… / forwards:…），跨类别不会撞。
+type SyncItem struct {
+	Scope string `json:"scope"`
+	Key   string `json:"key"`
+	Name  string `json:"name"`
+	Sub   string `json:"sub"`
+	At    string `json:"at,omitempty"`
 }
 
 // SyncRequest 是另一台设备发来的同步请求，等本机点同意或拒绝。
@@ -259,19 +281,19 @@ type SyncRequest struct {
 	ID string `json:"id"`
 	// Kind：pull 是对方要读本机，push 是对方要往本机写
 	Kind string `json:"kind"`
-	// Scope 是数据项，目前只有 apps；以后终端配置等按同一套流程加
-	Scope string   `json:"scope"`
-	Host  string   `json:"host"` // 发起方的设备名
-	IP    string   `json:"ip"`   // 发起方在 tailnet 里的地址
-	Keys  []string `json:"keys"` // 选中的条目；空表示这一类全部
-	At    string   `json:"at"`
+	// Scopes 是这次涉及的数据项，确认框照它列出「要读哪些」。
+	// 空表示对方没指明，按全部处理。
+	Scopes []string `json:"scopes"`
+	Host   string   `json:"host"` // 发起方的设备名
+	IP     string   `json:"ip"`   // 发起方在 tailnet 里的地址
+	Keys   []string `json:"keys"` // 选中的条目；空表示这些数据项全部
+	At     string   `json:"at"`
 }
 
-// SyncPreview 是对方设备上的数据清单，用来让人挑这次要同步哪些。
+// SyncPreview 是对方设备上的清单，用来让人挑这次要同步哪些。
 type SyncPreview struct {
-	Peer  string        `json:"peer"`
-	Scope string        `json:"scope"`
-	Apps  []AppBookmark `json:"apps"`
+	Peer  string     `json:"peer"`
+	Items []SyncItem `json:"items"`
 	// Ticket 只在「请求对方同意」这条路上有值：对方点头后发的临时通行证。
 	// 界面拿它接着做这次拉取，不用再让对面点一次。只在本机界面出现。
 	Ticket string `json:"ticket,omitempty"`
@@ -288,6 +310,10 @@ type ForwardRule struct {
 	TargetPort int    `json:"targetPort"`
 	LocalPort  int    `json:"localPort"`
 	Enabled    bool   `json:"enabled"`
+	// Sort 只在库里排顺序用；UpdatedAt 是最后改动时间，设备间同步靠它
+	// 判断同一端口上留哪一份。
+	Sort      int    `json:"sort,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 type ForwardStatus struct {

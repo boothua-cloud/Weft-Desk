@@ -9,16 +9,22 @@ const props = defineProps<{ req: SyncRequest; busy: boolean }>()
 const emit = defineEmits(['answer', 'close'])
 const { root } = useEsc(() => { if (!props.busy) emit('close') })
 
-const action = computed(() => (props.req.kind === 'push' ? '把应用书签写进本机' : '读取本机的应用书签'))
-const amount = computed(() => (props.req.keys?.length ? `${props.req.keys.length} 个` : '全部'))
+// 数据项在界面上叫什么，跟同步页的清单保持一致
+const SCOPE_LABEL: Record<string, string> = { apps: '应用书签', forwards: '端口转发' }
+const what = computed(() => {
+  const list = props.req.scopes?.length ? props.req.scopes : ['apps', 'forwards']
+  return list.map(s => SCOPE_LABEL[s] ?? s).join('、')
+})
+const action = computed(() => (props.req.kind === 'push' ? '写入本机数据' : '读取本机数据'))
+const amount = computed(() => (props.req.keys?.length ? `，只处理其中 ${props.req.keys.length} 条` : ''))
 </script>
 
 <template>
   <div ref="root" class="modal-mask" style="z-index:72" @click.self="!busy && emit('close')">
     <div class="modal modal-confirm">
-      <b class="confirm-title">{{ req.host || req.ip }} 想同步应用</b>
+      <b class="confirm-title">{{ req.host || req.ip }} 想{{ action }}</b>
       <p class="confirm-desc">
-        来自 {{ req.ip }}，要{{ action }}（{{ amount }}）。
+        来自 {{ req.ip }}，这次涉及{{ what }}{{ amount }}。
         同意后只对这一次有效，过几分钟自动失效，不会留下长期授权。
       </p>
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:20px">

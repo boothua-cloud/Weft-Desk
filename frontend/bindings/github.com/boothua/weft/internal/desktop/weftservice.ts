@@ -413,10 +413,11 @@ export function PingPeer(ip: string): $CancellablePromise<string> {
 }
 
 /**
- * PreviewAppsFrom 只看对方有哪些书签，两边都不改，用来挑这次要同步哪些。
+ * PreviewSync 只看对方有哪些数据，两边都不改，用来挑这次要同步哪些。
+ * scopes 是数据项（apps / forwards），空表示全部。
  */
-export function PreviewAppsFrom(target: string, token: string): $CancellablePromise<string> {
-    return $Call.ByID(620448019, target, token);
+export function PreviewSync(target: string, token: string, scopes: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(1904293780, target, token, scopes);
 }
 
 /**
@@ -427,18 +428,18 @@ export function ProfilesView(): $CancellablePromise<string> {
 }
 
 /**
- * PullAppsFrom 从另一台设备拉取书签并合并进本机。
- * keys 是被挑中的地址，留空表示这个数据项全要。
+ * PullSync 从另一台设备拉取并合并进本机。
+ * scopes 是数据项，keys 是被挑中的条目（空表示这些数据项全要）。
  */
-export function PullAppsFrom(target: string, token: string, keys: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(2223915530, target, token, keys);
+export function PullSync(target: string, token: string, scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(2943383793, target, token, scopes, keys);
 }
 
 /**
- * PushAppsTo 把本机书签推到另一台，由对方合并。keys 同上。
+ * PushSync 把本机挑中的内容推到另一台，由对方合并。
  */
-export function PushAppsTo(target: string, token: string, keys: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(220944048, target, token, keys);
+export function PushSync(target: string, token: string, scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(4168924806, target, token, scopes, keys);
 }
 
 /**
@@ -497,19 +498,19 @@ export function ReorderApps(raw: string): $CancellablePromise<void> {
 }
 
 /**
- * RequestPreviewApps 同样走请求同意，但只取清单：对方点头后把清单和
+ * RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和
  * 通行证一起给回来，界面挑完条目直接用通行证拉取，不用再问一遍。
  */
-export function RequestPreviewApps(target: string): $CancellablePromise<string> {
-    return $Call.ByID(1439364598, target);
+export function RequestPreviewSync(target: string, scopes: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(3523339321, target, scopes);
 }
 
 /**
  * RequestSync 不靠同步码：向对方发一条请求，等对方在界面上点同意，
  * 通过后自动完成这次同步。kind 是 pull（拉过来）或 push（推过去）。
  */
-export function RequestSync(target: string, kind: string, keys: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(1595457293, target, kind, keys);
+export function RequestSync(target: string, kind: string, scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(1595457293, target, kind, scopes, keys);
 }
 
 /**

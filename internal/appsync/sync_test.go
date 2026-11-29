@@ -48,7 +48,7 @@ func TestPushReachesAppsPath(t *testing.T) {
 		func() (string, string) { return "100.64.0.1", "mac" },
 		nil)
 
-	res, err := local.Push(srv.URL, testToken, nil)
+	res, err := local.Push(srv.URL, testToken, nil, nil)
 	if err != nil {
 		t.Fatalf("推送失败：%v", err)
 	}
@@ -60,7 +60,7 @@ func TestPushReachesAppsPath(t *testing.T) {
 		t.Fatalf("对端合并后应当有 2 条，实际 %d", len(apps))
 	}
 
-	got, err := local.Pull(srv.URL, testToken, nil)
+	got, err := local.Pull(srv.URL, testToken, nil, nil)
 	if err != nil {
 		t.Fatalf("拉取失败：%v", err)
 	}
@@ -79,7 +79,7 @@ func TestPullRejectsWrongToken(t *testing.T) {
 	defer srv.Close()
 
 	local := New(testStore(t), func() string { return "" }, func() (string, string) { return "", "self" }, nil)
-	if _, err := local.Pull(srv.URL, "AAAA-BBBB-CCCC-DDDD", nil); err == nil || err.Error() != "同步码不对" {
+	if _, err := local.Pull(srv.URL, "AAAA-BBBB-CCCC-DDDD", nil, nil); err == nil || err.Error() != "同步码不对" {
 		t.Fatalf("应当报「同步码不对」，实际：%v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestSyncOnlyPickedApps(t *testing.T) {
 	local := New(localStore, func() string { return "" },
 		func() (string, string) { return "100.64.0.1", "mac" }, nil)
 
-	res, err := local.Push(srv.URL, testToken, []string{"https://keep.example/"})
+	res, err := local.Push(srv.URL, testToken, nil, []string{"apps:https://keep.example/"})
 	if err != nil {
 		t.Fatalf("推送失败：%v", err)
 	}
@@ -134,7 +134,7 @@ func TestRequestWaitsForApproval(t *testing.T) {
 	var reqErr error
 	go func() {
 		defer close(done)
-		res, reqErr = local.Request(srv.URL, "pull", nil)
+		res, reqErr = local.Request(srv.URL, "pull", nil, nil)
 	}()
 
 	var id string
@@ -194,7 +194,7 @@ func TestRequestPreviewGivesTicket(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		p, err := local.RequestPreview(srv.URL)
+		p, err := local.RequestPreview(srv.URL, nil)
 		done <- result{p, err}
 	}()
 	var id string
@@ -220,18 +220,18 @@ func TestRequestPreviewGivesTicket(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("预览失败：%v", got.err)
 	}
-	if len(got.p.Apps) != 1 || got.p.Ticket == "" {
+	if len(got.p.Items) != 1 || got.p.Ticket == "" {
 		t.Fatalf("清单或通行证不对：%+v", got.p)
 	}
 	// 通行证是「读」，应当能继续拉取
-	if _, err := local.Pull(srv.URL, got.p.Ticket, nil); err != nil {
+	if _, err := local.Pull(srv.URL, got.p.Ticket, nil, nil); err != nil {
 		t.Fatalf("用通行证拉取失败：%v", err)
 	}
 	if apps, _ := localStore.ListApps(); len(apps) != 1 {
 		t.Fatalf("拉取后本机应当有 1 条，实际 %d", len(apps))
 	}
 	// 但同一张证不能反过来往对端写
-	if _, err := local.Push(srv.URL, got.p.Ticket, nil); err == nil {
+	if _, err := local.Push(srv.URL, got.p.Ticket, nil, nil); err == nil {
 		t.Fatal("只批了读的通行证不该能写")
 	}
 }
@@ -246,7 +246,7 @@ func TestRequestRejected(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := local.Request(srv.URL, "push", nil)
+		_, err := local.Request(srv.URL, "push", nil, nil)
 		done <- err
 	}()
 	var id string
@@ -290,5 +290,100 @@ func TestURLAddsPort(t *testing.T) {
 		if got != want {
 			t.Fatalf("%s → %s，期望 %s", in, got, want)
 		}
+	}
+}
+
+// 两类数据一起同步：各自按自己的规则合并，结果分项回。
+func TestSyncBothScopes(t *testing.T) {
+	peerStore := testStore(t)
+	peerStore.SaveAppRaw(model.AppBookmark{ID: "p1", Name: "Peer", URL: "https://peer.example", UpdatedAt: "2026-11-29T10:00:00Z"})
+	peerStore.SaveForwardRaw(model.ForwardRule{ID: "f1", Name: "MySQL", Kind: "mysql", Target: "100.64.0.6", TargetPort: 3306,
+		LocalPort: 13306, Sort: 1, UpdatedAt: "2026-11-29T10:00:00Z"})
+	peer := New(peerStore, func() string { return testToken },
+		func() (string, string) { return "100.64.0.6", "thinkbook" }, nil)
+	srv := httptest.NewServer(peer.Mux())
+	defer srv.Close()
+
+	localStore := testStore(t)
+	local := New(localStore, func() string { return "" },
+		func() (string, string) { return "100.64.0.1", "mac" }, nil)
+
+	// 预览要能同时列出两类，键带各自前缀
+	pv, err := local.Preview(srv.URL, testToken, nil)
+	if err != nil {
+		t.Fatalf("读清单失败：%v", err)
+	}
+	if len(pv.Items) != 2 {
+		t.Fatalf("清单应当有 2 条，实际 %d", len(pv.Items))
+	}
+	if pv.Items[0].Key != "apps:https://peer.example" || pv.Items[1].Key != "forwards:13306" {
+		t.Fatalf("清单键不对：%+v", pv.Items)
+	}
+
+	res, err := local.Pull(srv.URL, testToken, nil, nil)
+	if err != nil {
+		t.Fatalf("拉取失败：%v", err)
+	}
+	if len(res.Scopes) != 2 || res.Added != 2 {
+		t.Fatalf("应当两类各加 1 条，实际 %+v", res)
+	}
+	if apps, _ := localStore.ListApps(); len(apps) != 1 {
+		t.Fatalf("本机书签应当是 1 条，实际 %d", len(apps))
+	}
+	if fw, _ := localStore.ListForwards(); len(fw) != 1 || fw[0].LocalPort != 13306 {
+		t.Fatalf("本机转发规则不对：%+v", fw)
+	}
+
+	// 只挑转发这一类：书签不该被推过去
+	other := testStore(t)
+	target := New(other, func() string { return testToken },
+		func() (string, string) { return "100.64.0.9", "nas" }, nil)
+	srv2 := httptest.NewServer(target.Mux())
+	defer srv2.Close()
+	if _, err := local.Push(srv2.URL, testToken, []string{"forwards"}, nil); err != nil {
+		t.Fatalf("推送失败：%v", err)
+	}
+	if apps, _ := other.ListApps(); len(apps) != 0 {
+		t.Fatalf("只勾了转发，书签不该过去：%+v", apps)
+	}
+	if fw, _ := other.ListForwards(); len(fw) != 1 {
+		t.Fatalf("转发规则应当过去 1 条，实际 %d", len(fw))
+	}
+}
+
+// 同一个本地端口上两边都有规则时，留改得晚的那份；本机没有的才补进来。
+func TestMergeForwardsByPort(t *testing.T) {
+	local := []model.ForwardRule{
+		{ID: "a", Name: "旧的", LocalPort: 8080, Target: "10.0.0.1", TargetPort: 80, UpdatedAt: "2026-11-28T10:00:00Z"},
+	}
+	incoming := []model.ForwardRule{
+		{ID: "x", Name: "新的", LocalPort: 8080, Target: "10.0.0.2", TargetPort: 8081, UpdatedAt: "2026-11-29T10:00:00Z"},
+		{ID: "y", Name: "另一条", LocalPort: 9090, Target: "10.0.0.3", TargetPort: 5432, UpdatedAt: "2026-11-29T10:00:00Z"},
+		{ID: "z", Name: "", LocalPort: 7070, Target: "10.0.0.4", TargetPort: 22},
+	}
+	out, added, updated, skipped := MergeForwards(local, incoming)
+	if added != 1 || updated != 1 || skipped != 1 {
+		t.Fatalf("计数不对：新增 %d 更新 %d 跳过 %d", added, updated, skipped)
+	}
+	if len(out) != 2 {
+		t.Fatalf("合并后应当 2 条，实际 %d", len(out))
+	}
+	if out[0].Name != "新的" || out[0].ID != "a" {
+		t.Fatalf("同端口应当留新的那份并沿用本机 ID：%+v", out[0])
+	}
+	if out[1].LocalPort != 9090 || out[1].Sort == 0 {
+		t.Fatalf("新补进来的应当排到后面：%+v", out[1])
+	}
+}
+
+func TestScopeNormalize(t *testing.T) {
+	if got := normalizeScopes(nil); len(got) != len(allScopes) {
+		t.Fatalf("空输入应当表示全部，实际 %v", got)
+	}
+	if got := normalizeScopes([]string{"forwards", "apps", "forwards", " "}); len(got) != 2 || got[0] != "apps" {
+		t.Fatalf("应当去重并按登记顺序排，实际 %v", got)
+	}
+	if _, err := validScopes([]string{"terminal"}); err == nil {
+		t.Fatal("认不出来的数据项应当报错")
 	}
 }

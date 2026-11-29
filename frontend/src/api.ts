@@ -330,7 +330,7 @@ export interface SshTransfer {
   error: string
   at: string
 }
-// SyncInfo 是应用书签同步的当前状态，和 Go 侧 SyncInfo 对应。
+// SyncInfo 是同步的当前状态，和 Go 侧 SyncInfo 对应。
 export interface SyncInfo {
   enabled: boolean
   port: number
@@ -339,17 +339,27 @@ export interface SyncInfo {
   selfIP: string
   hostname: string
   count: number
+  // 每类数据本机有多少条，键是数据项 id（apps / forwards）
+  counts: Record<string, number>
   error: string
 }
-export interface SyncResult { peer: string; scope: string; added: number; updated: number; skipped: number; total: number }
+// 同步的数据项。后端认 apps / forwards，别的一律报「版本还不支持」。
+export type SyncScope = 'apps' | 'forwards'
+export interface SyncScopeResult { scope: string; added: number; updated: number; skipped: number; total: number }
+export interface SyncResult {
+  peer: string; added: number; updated: number; skipped: number; total: number
+  scopes: SyncScopeResult[]
+}
+// 清单里的一条。key 带数据项前缀（apps:… / forwards:…），勾选时原样回传。
+export interface SyncItem { scope: string; key: string; name: string; sub: string; at?: string }
 // SyncPreview 是对方设备上的清单，用来挑这次同步哪些。
 // ticket 只在「请求对方确认」这条路上有值：对方点头后发的临时通行证
-export interface SyncPreview { peer: string; scope: string; apps: AppBookmark[]; ticket?: string }
+export interface SyncPreview { peer: string; items: SyncItem[]; ticket?: string }
 // SyncRequest 是别的设备发来的同步请求，等本机点同意
 export interface SyncRequest {
   id: string
   kind: 'pull' | 'push' | string
-  scope: string
+  scopes: string[]
   host: string
   ip: string
   keys: string[]
@@ -506,14 +516,19 @@ export const api = {
   syncInfo: () => parse<SyncInfo>(WeftService.GetSync()),
   setSync: (enabled: boolean, port: number) => parse<SyncInfo>(WeftService.SetSync(enabled, port)),
   rotateSyncToken: () => parse<SyncInfo>(WeftService.RotateSyncToken()),
-  // 方式一：同步码。keys 为空表示这一类数据全要
-  previewApps: (target: string, token: string) => parse<SyncPreview>(WeftService.PreviewAppsFrom(target, token)),
-  pullApps: (target: string, token: string, keys: string[]) => parse<SyncResult>(WeftService.PullAppsFrom(target, token, keys)),
-  pushApps: (target: string, token: string, keys: string[]) => parse<SyncResult>(WeftService.PushAppsTo(target, token, keys)),
+  // 方式一：同步码。scopes 是数据项，keys 为空表示勾中的那些数据项全要
+  previewSync: (target: string, token: string, scopes: string[]) =>
+    parse<SyncPreview>(WeftService.PreviewSync(target, token, scopes)),
+  pullSync: (target: string, token: string, scopes: string[], keys: string[]) =>
+    parse<SyncResult>(WeftService.PullSync(target, token, scopes, keys)),
+  pushSync: (target: string, token: string, scopes: string[], keys: string[]) =>
+    parse<SyncResult>(WeftService.PushSync(target, token, scopes, keys)),
   // 方式二：请求对方确认。阻塞到对方点了同意或拒绝
-  requestSync: (target: string, kind: 'pull' | 'push', keys: string[]) => parse<SyncResult>(WeftService.RequestSync(target, kind, keys)),
+  requestSync: (target: string, kind: 'pull' | 'push', scopes: string[], keys: string[]) =>
+    parse<SyncResult>(WeftService.RequestSync(target, kind, scopes, keys)),
   // 请求模式下只看清单：对方同意后连通行证一起回来，接着拉取不用再问
-  requestPreview: (target: string) => parse<SyncPreview>(WeftService.RequestPreviewApps(target)),
+  requestPreview: (target: string, scopes: string[]) =>
+    parse<SyncPreview>(WeftService.RequestPreviewSync(target, scopes)),
   // 本机作为接收方：谁在敲门、点同意或拒绝
   syncInbox: () => parse<SyncRequest[]>(WeftService.SyncInbox()),
   answerSyncRequest: (id: string, allow: boolean) => parse<SyncRequest>(WeftService.AnswerSyncRequest(id, allow)),

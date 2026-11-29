@@ -80,7 +80,8 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
 CREATE TABLE IF NOT EXISTS forwards (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'custom',
   target TEXT NOT NULL, target_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
-  enabled INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0
+  enabled INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT ''
 );`
 	if _, err := s.db.Exec(schema); err != nil {
 		return err
@@ -91,6 +92,8 @@ CREATE TABLE IF NOT EXISTS forwards (
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_data TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN last_open TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_error TEXT NOT NULL DEFAULT ''`)
+	// 转发规则记改动时间，设备间同步时按它判断留哪一份
+	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 审计补列：profile 记这条操作属于哪台服务端，target 记对象，
 	// result/error 记成败。老记录只有 action/detail，读的时候兜底。
 	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN profile TEXT NOT NULL DEFAULT ''`)
@@ -316,7 +319,7 @@ func (s *Store) CacheRead(key string, v any) (string, bool) {
 // ---------- 端口转发规则 ----------
 
 func (s *Store) ListForwards() ([]model.ForwardRule, error) {
-	rows, err := s.db.Query(`SELECT id,name,kind,target,target_port,local_port,enabled FROM forwards ORDER BY sort`)
+	rows, err := s.db.Query(`SELECT id,name,kind,target,target_port,local_port,enabled,sort,updated_at FROM forwards ORDER BY sort`)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +328,7 @@ func (s *Store) ListForwards() ([]model.ForwardRule, error) {
 	for rows.Next() {
 		var r model.ForwardRule
 		var on int
-		if err = rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Target, &r.TargetPort, &r.LocalPort, &on); err != nil {
+		if err = rows.Scan(&r.ID, &r.Name, &r.Kind, &r.Target, &r.TargetPort, &r.LocalPort, &on, &r.Sort, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		r.Enabled = on != 0
@@ -336,15 +339,25 @@ func (s *Store) ListForwards() ([]model.ForwardRule, error) {
 
 // SaveForward 用固定 sort 保留用户排列；新增时排到末尾。
 func (s *Store) SaveForward(r model.ForwardRule, sortHint int) error {
+	r.Sort = sortHint
+	r.UpdatedAt = time.Now().Format(time.RFC3339)
+	return s.SaveForwardRaw(r)
+}
+
+// SaveForwardRaw 按给定内容写回，sort 和 updated_at 都不动由调用方决定。
+// 同步合并用它：对端带过来的时间要留着，否则两台设备互相覆盖后
+// 「谁新谁旧」就永远比不出来了。
+func (s *Store) SaveForwardRaw(r model.ForwardRule) error {
 	on := 0
 	if r.Enabled {
 		on = 1
 	}
-	_, err := s.db.Exec(`INSERT INTO forwards(id,name,kind,target,target_port,local_port,enabled,sort)
-      VALUES(?,?,?,?,?,?,?,?)
+	_, err := s.db.Exec(`INSERT INTO forwards(id,name,kind,target,target_port,local_port,enabled,sort,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,kind=excluded.kind,target=excluded.target,
-        target_port=excluded.target_port,local_port=excluded.local_port,enabled=excluded.enabled`,
-		r.ID, r.Name, r.Kind, r.Target, r.TargetPort, r.LocalPort, on, sortHint)
+        target_port=excluded.target_port,local_port=excluded.local_port,enabled=excluded.enabled,
+        sort=excluded.sort,updated_at=excluded.updated_at`,
+		r.ID, r.Name, r.Kind, r.Target, r.TargetPort, r.LocalPort, on, r.Sort, r.UpdatedAt)
 	return err
 }
 

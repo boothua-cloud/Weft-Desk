@@ -39,6 +39,7 @@ func (s *WeftService) GetSync() (string, error) {
 	}
 	ip, host := s.selfPlace()
 	apps, _ := s.store.ListApps()
+	fw, _ := s.store.ListForwards()
 	info := model.SyncInfo{
 		Enabled:  cfg.SyncEnabled,
 		Port:     cfg.SyncPort,
@@ -46,6 +47,10 @@ func (s *WeftService) GetSync() (string, error) {
 		SelfIP:   ip,
 		Hostname: host,
 		Count:    len(apps),
+		Counts: map[string]int{
+			appsync.ScopeApps:     len(apps),
+			appsync.ScopeForwards: len(fw),
+		},
 	}
 	if ss != nil {
 		info.Listening, info.Error = ss.State()
@@ -115,43 +120,44 @@ func (s *WeftService) stopSyncServer() {
 	}
 }
 
-// PreviewAppsFrom 只看对方有哪些书签，两边都不改，用来挑这次要同步哪些。
-func (s *WeftService) PreviewAppsFrom(target, token string) (string, error) {
+// PreviewSync 只看对方有哪些数据，两边都不改，用来挑这次要同步哪些。
+// scopes 是数据项（apps / forwards），空表示全部。
+func (s *WeftService) PreviewSync(target, token string, scopes []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	p, err := ss.Preview(target, token)
+	p, err := ss.Preview(target, token, scopes)
 	if err != nil {
 		return "", err
 	}
-	if p.Apps == nil {
-		p.Apps = []model.AppBookmark{}
+	if p.Items == nil {
+		p.Items = []model.SyncItem{}
 	}
 	return toJSON(p)
 }
 
-// PullAppsFrom 从另一台设备拉取书签并合并进本机。
-// keys 是被挑中的地址，留空表示这个数据项全要。
-func (s *WeftService) PullAppsFrom(target, token string, keys []string) (string, error) {
+// PullSync 从另一台设备拉取并合并进本机。
+// scopes 是数据项，keys 是被挑中的条目（空表示这些数据项全要）。
+func (s *WeftService) PullSync(target, token string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	res, err := ss.Pull(target, token, keys)
+	res, err := ss.Pull(target, token, scopes, keys)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(res)
 }
 
-// PushAppsTo 把本机书签推到另一台，由对方合并。keys 同上。
-func (s *WeftService) PushAppsTo(target, token string, keys []string) (string, error) {
+// PushSync 把本机挑中的内容推到另一台，由对方合并。
+func (s *WeftService) PushSync(target, token string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	res, err := ss.Push(target, token, keys)
+	res, err := ss.Push(target, token, scopes, keys)
 	if err != nil {
 		return "", err
 	}
@@ -160,31 +166,31 @@ func (s *WeftService) PushAppsTo(target, token string, keys []string) (string, e
 
 // RequestSync 不靠同步码：向对方发一条请求，等对方在界面上点同意，
 // 通过后自动完成这次同步。kind 是 pull（拉过来）或 push（推过去）。
-func (s *WeftService) RequestSync(target, kind string, keys []string) (string, error) {
+func (s *WeftService) RequestSync(target, kind string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	res, err := ss.Request(target, kind, keys)
+	res, err := ss.Request(target, kind, scopes, keys)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(res)
 }
 
-// RequestPreviewApps 同样走请求同意，但只取清单：对方点头后把清单和
+// RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和
 // 通行证一起给回来，界面挑完条目直接用通行证拉取，不用再问一遍。
-func (s *WeftService) RequestPreviewApps(target string) (string, error) {
+func (s *WeftService) RequestPreviewSync(target string, scopes []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	p, err := ss.RequestPreview(target)
+	p, err := ss.RequestPreview(target, scopes)
 	if err != nil {
 		return "", err
 	}
-	if p.Apps == nil {
-		p.Apps = []model.AppBookmark{}
+	if p.Items == nil {
+		p.Items = []model.SyncItem{}
 	}
 	return toJSON(p)
 }
@@ -216,11 +222,12 @@ func (s *WeftService) AnswerSyncRequest(id string, allow bool) (string, error) {
 	if allow {
 		verb = "同意了"
 	}
-	kind := "拉取本机应用"
+	kind := "读取本机数据"
 	if req.Kind == "push" {
-		kind = "往本机推送应用"
+		kind = "往本机写入数据"
 	}
-	s.store.AddAudit("", "确认同步请求", fmt.Sprintf("%s来自 %s 的%s", verb, req.Host, kind), nil)
+	s.store.AddAudit("", "确认同步请求",
+		fmt.Sprintf("%s来自 %s 的%s（%s）", verb, req.Host, kind, appsync.ScopeLabels(req.Scopes)), nil)
 	return toJSON(req)
 }
 

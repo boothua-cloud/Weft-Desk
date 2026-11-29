@@ -11,6 +11,7 @@ import Routes from './views/Routes.vue'
 import Acl from './views/Acl.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
+import Sync from './views/Sync.vue'
 import TerminalView from './views/Terminal.vue'
 import SettingsWindow from './components/SettingsWindow.vue'
 import InfoDialog from './components/InfoDialog.vue'
@@ -190,6 +191,7 @@ const icons: Record<string, string> = {
   // 一块终端窗口，里面一个 > 和一条提示符
   terminal: 'M2.2 3h11.6v10H2.2zM4.6 6.2 6.8 8l-2.2 1.8M8.6 9.8h2.8',
   forwards: 'M2 5h8M8 2l3 3-3 3M14 11H6M8 8l-3 3 3 3',
+  sync: 'M13.5 6.5a5.5 5.5 0 0 0-9.4-2M2.5 9.5a5.5 5.5 0 0 0 9.4 2M4 1.6v2.9h2.9M12 14.4v-2.9H9.1',
   diagnose: 'M1 8h3l2-5 3 10 2-5h4',
   audit: 'M3 2.5h10v13H3zM5.5 5.5h5M5.5 8.5h5M5.5 11.5h3',
 }
@@ -223,6 +225,7 @@ const nav = computed(() => {
       { key: 'apps', label: '应用管理' },
       { key: 'terminal', label: '终端工具' },
       { key: 'forwards', label: '端口转发' },
+      { key: 'sync', label: '数据同步' },
     ],
   })
   return groups
@@ -234,7 +237,7 @@ const meta: Record<string, [string, string]> = {
   users: ['服务端管理', '人员管理'], keys: ['服务端管理', '密钥管理'],
   api: ['服务端管理', '密钥管理'], acl: ['服务端管理', 'ACL 策略'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
-  forwards: ['工作台', '端口转发'],
+  forwards: ['工作台', '端口转发'], sync: ['工作台', '数据同步'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
 const fixedLayout = computed(() => ['devices', 'users', 'keys', 'api', 'apps', 'acl'].includes(page.value))
@@ -418,7 +421,7 @@ onMounted(async () => {
         openSettings('audit')
       } else if (target === 'settings') {
         openSettings('conn')
-      } else if (['overview', 'apps', 'terminal', 'forwards', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         if (managePages.includes(target) && !hasAPIKey.value) {
           const why = state.value?.apiKeyIssue
           notify(why
@@ -627,6 +630,7 @@ onUnmounted(() => {
         <Acl v-else-if="page === 'acl'" :state="state" @notify="notify" />
         <Apps v-else-if="page === 'apps'" :state="state" @notify="notify" />
         <Forwards v-else-if="page === 'forwards'" :state="state" @notify="notify" />
+        <Sync v-else-if="page === 'sync'" :state="state" @notify="notify" />
         <Overview v-else :state="state" @refresh="refresh" @notify="notify"
                   @navigate="page = $event" />
         </template>
