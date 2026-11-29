@@ -27,7 +27,8 @@ type PortFile struct {
 	Hosts    []model.SshHost     `json:"hosts,omitempty"`
 }
 
-func (f PortFile) count() int { return len(f.Apps) + len(f.Forwards) + len(f.Hosts) }
+// Count 是这个文件里一共多少条。界面和日志都按它说话。
+func (f PortFile) Count() int { return len(f.Apps) + len(f.Forwards) + len(f.Hosts) }
 
 // Export 把挑中的数据打成一个文件内容。
 // keys 为空表示这几类全要，和网络的按条挑选是同一套键。
@@ -57,10 +58,15 @@ func (s *Server) Export(scopes, keys []string) ([]byte, error) {
 		case ScopeForwards:
 			f.Forwards = p.Forwards
 		case ScopeSSH:
-			f.Hosts = p.Hosts
+			// 库里的私钥可能只是个路径，到对面就没了
+			hosts, err := portableHosts(p.Hosts)
+			if err != nil {
+				return nil, err
+			}
+			f.Hosts = hosts
 		}
 	}
-	if f.count() == 0 {
+	if f.Count() == 0 {
 		return nil, fmt.Errorf("没有要导出的条目")
 	}
 	return json.MarshalIndent(f, "", "  ")
@@ -73,9 +79,12 @@ func (s *Server) Import(data []byte) (model.SyncResult, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return model.SyncResult{}, fmt.Errorf("这个文件不是云栈的配置")
 	}
-	if f.count() == 0 {
+	if f.Count() == 0 {
 		return model.SyncResult{}, fmt.Errorf("文件里没有可导入的内容")
 	}
+
+	// 旧版本导出的文件会带着导出那台机器上的路径，到这边全是错的
+	dropForeignPaths(f.Hosts)
 
 	res := model.SyncResult{Peer: f.Host}
 	if res.Peer == "" {

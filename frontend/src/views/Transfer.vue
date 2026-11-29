@@ -10,6 +10,7 @@ import {
 } from '../api'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
+import { useEsc } from '../esc'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -305,35 +306,87 @@ function result(r: { added: number; updated: number; scopes?: { scope: string; a
 }
 
 // ---------- 文件 ----------
+//
+// 导出要设密码，导入要输密码，共用一个弹框。文件里有私钥和保存的
+// 密码，明文写出去等于把机器送人。
 
-async function exportFile() {
+type PwMode = '' | 'export' | 'import'
+const pwMode = ref<PwMode>('')
+const pw1 = ref('')
+const pw2 = ref('')
+const pwErr = ref('')
+const pwPath = ref('')
+const pwName = ref('')
+const { root: pwRoot } = useEsc(() => { pwMode.value = '' })
+
+function pickedKeys() {
+  return pickedLocal.value.filter(k => localItems.value.some(i => i.key === k))
+}
+
+function exportFile() {
   if (!scopeOn.value.length) { say('左侧三类都关着，没东西可导出', true); return }
-  const keys = pickedLocal.value.filter(k => localItems.value.some(i => i.key === k))
-  busy.value = 'file'
-  say('')
-  try {
-    const path = await api.exportConfig(scopeOn.value, keys)
-    if (!path) return
-    const priv = scopeOn.value.includes('ssh')
-    say(`已导出到 ${path}` + (priv ? '，文件里有明文私钥，别外传' : ''))
-  } catch (err: any) {
-    say('导出失败：' + (err?.message ?? err), true)
-  } finally { busy.value = '' }
+  pwMode.value = 'export'
+  pw1.value = ''
+  pw2.value = ''
+  pwErr.value = ''
 }
 
 async function importFile() {
   busy.value = 'file'
   say('')
   try {
-    const raw = await api.importConfig()
+    const raw = await api.importConfig('', '')
     if (!raw) return
     const r = JSON.parse(raw)
-    await load()
-    loadLog()
-    say(result(r, '导入'))
+    if (r.needPassword) {
+      pwPath.value = r.path
+      pwName.value = r.name || '这个文件'
+      pwMode.value = 'import'
+      pw1.value = ''
+      pwErr.value = ''
+      return
+    }
+    await applyImport(r.result ?? r)
   } catch (err: any) {
     say('导入失败：' + (err?.message ?? err), true)
     loadLog()
+  } finally { busy.value = '' }
+}
+
+async function applyImport(res: any) {
+  await load()
+  loadLog()
+  say(result(res, '导入'))
+}
+
+async function submitPw() {
+  if (pwMode.value === 'export') {
+    if (pw1.value.length < 6) { pwErr.value = '密码至少 6 位'; return }
+    if (pw1.value !== pw2.value) { pwErr.value = '两次输入不一样'; return }
+    busy.value = 'file'
+    try {
+      const path = await api.exportConfig(scopeOn.value, pickedKeys(), pw1.value)
+      pwMode.value = ''
+      if (!path) return
+      say(`已导出到 ${path}，对方导入时要输这个密码`)
+    } catch (err: any) {
+      pwErr.value = '导出失败：' + (err?.message ?? err)
+    } finally { busy.value = '' }
+    return
+  }
+
+  if (!pw1.value) { pwErr.value = '请输入密码'; return }
+  busy.value = 'file'
+  try {
+    const raw = await api.importConfig(pwPath.value, pw1.value)
+    if (!raw) { pwMode.value = ''; return }
+    const r = JSON.parse(raw)
+    if (r.needPassword) { pwErr.value = '密码不对，或者文件被改过'; return }
+    pwMode.value = ''
+    await applyImport(r.result ?? r)
+  } catch (err: any) {
+    // 密码错时停在这一步，改一下就能重试，不用重选文件
+    pwErr.value = err?.message ?? String(err)
   } finally { busy.value = '' }
 }
 
@@ -516,7 +569,7 @@ function clearLog() {
             <button class="mini" :disabled="busy === 'file'" @click="exportFile">导出配置</button>
             <span class="sep"></span>
             <button class="mini" :disabled="busy === 'file'" @click="importFile">导入配置</button>
-            <span class="foot-note">不联网，ACL 拦不到</span>
+            <span class="foot-note">不联网，文件加密</span>
           </div>
         </div>
 
@@ -624,6 +677,31 @@ function clearLog() {
     </template>
 
     <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
+
+    <div v-if="pwMode" ref="pwRoot" data-esc class="modal-mask" style="z-index:75" @click.self="pwMode = ''">
+      <div class="modal pw-modal">
+        <b class="pw-title">{{ pwMode === 'export' ? '给配置文件设个密码' : '这个文件加了密码' }}</b>
+        <p class="pw-desc">
+          {{ pwMode === 'export'
+            ? '文件里有终端私钥和保存的密码，导入时要输这个密码。密码丢了就打不开了。'
+            : '输导出时设的密码，就是你告诉对方的那个。' }}
+        </p>
+        <input v-model="pw1" class="input" type="password" autocomplete="new-password"
+               :placeholder="pwMode === 'export' ? '密码，至少 6 位' : pwName"
+               @keydown.enter.prevent="submitPw" />
+        <input v-if="pwMode === 'export'" v-model="pw2" class="input" type="password"
+               autocomplete="new-password" placeholder="再输一遍" style="margin-top:8px"
+               @keydown.enter.prevent="submitPw" />
+        <div v-if="pwErr" class="pw-err">{{ pwErr }}</div>
+        <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px">
+          <button class="btn" @click="pwMode = ''">取消</button>
+          <button class="btn primary" :disabled="busy === 'file'" @click="submitPw">
+            <span v-if="busy === 'file'" class="spinner" style="margin-right:6px"></span>
+            {{ pwMode === 'export' ? '导出' : '导入' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -820,6 +898,11 @@ function clearLog() {
 .errtext { grid-column: 4 / 5; font-size: 11px; color: var(--danger); line-height: 1.6; word-break: break-word; }
 .tag { margin: 0; font-size: 10px; padding: 1px 7px; }
 .drempty { padding: 20px 14px; font-size: 11px; color: var(--faint); }
+
+.pw-modal { width: min(420px, 100%); padding: 22px 24px; }
+.pw-title { display: block; font-size: 13.5px; }
+.pw-desc { margin: 8px 0 14px; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
+.pw-err { margin-top: 10px; font-size: 11px; color: var(--danger); }
 
 @media (max-width: 1040px) {
   .split { grid-template-columns: minmax(0, 1fr); }

@@ -262,7 +262,7 @@ func sshItems(hosts []model.SshHost) []model.SyncItem {
 	for _, h := range hosts {
 		out = append(out, model.SyncItem{
 			Scope: ScopeSSH,
-			Key:   itemKey(ScopeSSH, sshKey(h)),
+			Key:   itemKey(ScopeSSH, SshIdentity(h)),
 			Name:  h.Name,
 			Sub:   fmt.Sprintf("%s@%s:%d", h.User, h.Host, sshPort(h)),
 			At:    h.UpdatedAt,
@@ -278,9 +278,10 @@ func sshPort(h model.SshHost) int {
 	return h.Port
 }
 
-// sshKey 用「谁登哪台机器的哪个端口」当身份，和连上去时的目标一致。
+// SshIdentity 用「谁登哪台机器的哪个端口」当身份，和连上去时的目标一致。
 // 不用名字：不同分组里两台都叫「测试机」很常见，按名字认会互相覆盖。
-func sshKey(h model.SshHost) string {
+// 导入时要靠它把文件里的凭据对回库里的那一台。
+func SshIdentity(h model.SshHost) string {
 	return strings.ToLower(strings.TrimSpace(h.User)) + "@" +
 		strings.ToLower(strings.TrimSpace(h.Host)) + ":" + strconv.Itoa(sshPort(h))
 }
@@ -318,7 +319,7 @@ func MergeSshHosts(local, incoming []model.SshHost) (out []model.SshHost, added,
 	index := make(map[string]int, len(out))
 	maxSort := 0
 	for i, h := range out {
-		index[sshKey(h)] = i
+		index[SshIdentity(h)] = i
 		if h.Sort > maxSort {
 			maxSort = h.Sort
 		}
@@ -340,13 +341,13 @@ func MergeSshHosts(local, incoming []model.SshHost) (out []model.SshHost, added,
 		if in.Port <= 0 || in.Port > 65535 {
 			in.Port = 22
 		}
-		i, ok := index[sshKey(in)]
+		i, ok := index[SshIdentity(in)]
 		if !ok {
 			in.ID = fmt.Sprintf("ssh-%d", time.Now().UnixNano()+int64(added))
 			in.Sort = maxSort + 1 + added
 			in.Fingerprint, in.KeyType, in.LastUsed, in.HasPassword = "", "", "", false
 			out = append(out, in)
-			index[sshKey(in)] = len(out) - 1
+			index[SshIdentity(in)] = len(out) - 1
 			added++
 			continue
 		}
@@ -377,7 +378,7 @@ func dropSshKeys(hosts []model.SshHost, keys []string) []model.SshHost {
 	}
 	out := make([]model.SshHost, 0, len(hosts))
 	for _, h := range hosts {
-		if want[sshKey(h)] {
+		if want[SshIdentity(h)] {
 			out = append(out, h)
 		}
 	}

@@ -544,7 +544,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 				writeErr(w, http.StatusInternalServerError, err.Error())
 				return
 			}
-			writeJSON(w, p)
+			writeJSON(w, portablePayload(scope, p))
 
 		case http.MethodPost:
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -738,7 +738,7 @@ func (s *Server) Push(target, token string, scopes, keys []string) (model.SyncRe
 		if err != nil {
 			return model.SyncResult{}, err
 		}
-		raw, err := json.Marshal(keepChosen(scope, local, byScope[scope]))
+		raw, err := json.Marshal(keepChosen(scope, portablePayload(scope, local), byScope[scope]))
 		if err != nil {
 			return model.SyncResult{}, err
 		}

@@ -456,7 +456,7 @@ func TestSyncSshHosts(t *testing.T) {
 		func() (string, string) { return "100.64.0.9", "nas" }, nil)
 	srv2 := httptest.NewServer(target.Mux())
 	defer srv2.Close()
-	if _, err := local.Push(srv2.URL, testToken, []string{"ssh"}, []string{"ssh:" + sshKey(prod)}); err != nil {
+	if _, err := local.Push(srv2.URL, testToken, []string{"ssh"}, []string{"ssh:" + SshIdentity(prod)}); err != nil {
 		t.Fatalf("推送失败：%v", err)
 	}
 	if got, _ := dst.ListSshHosts(); len(got) != 1 || got[0].Port != 2222 {

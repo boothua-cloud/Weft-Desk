@@ -569,6 +569,10 @@ type SshHost struct {
 	UpdatedAt string `json:"updatedAt"`
 	// HasPassword 只表示钥匙串里存没存密码，不把密码本身传给界面。
 	HasPassword bool `json:"hasPassword"`
+	// Secret 是密码登录的密码，或者私钥口令。平时不落库，只在
+	// 配置文件里出现一趟：加密后写出去，导入时写进对方钥匙串。
+	// 少了它，搬过去的那几台要么连不上、要么每次都要手输。
+	Secret string `json:"secret,omitempty"`
 }
 
 // SshFile 是 SFTP 列目录的一行。

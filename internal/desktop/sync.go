@@ -4,6 +4,7 @@ package desktop
 // 前端能看到的入口与同步码的存取。
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"net"
@@ -221,17 +222,32 @@ func (s *WeftService) ClearSyncLog() error {
 	return s.store.ClearSyncLog()
 }
 
-// ExportConfig 把挑中的数据写成一个文件，返回落盘路径；
+// ExportConfig 把挑中的数据写成一个加密文件，返回落盘路径；
 // 用户在保存框里取消时返回空串，界面据此不吭声。
 //
-// 这条路径不联网：ACL 把两台设备隔开、子网路由没批、两边版本对不上，
-// 都能靠它把配置搬过去。
-func (s *WeftService) ExportConfig(scopes, keys []string) (string, error) {
+// 文件里可能有私钥、密码，所以密码是必填的：一样的东西写明文出去，
+// 谁捡到都能登那几台机器。这条路径不联网：ACL 把两台设备隔开、
+// 子网路由没批、两边版本对不上，都能靠它把配置搬过去。
+func (s *WeftService) ExportConfig(scopes, keys []string, password string) (string, error) {
+	password = strings.TrimSpace(password)
+	if len([]rune(password)) < 6 {
+		return "", fmt.Errorf("密码至少 6 位")
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("还没准备好，稍等一下")
 	}
-	data, err := ss.Export(scopes, keys)
+	plain, err := ss.Export(scopes, keys)
+	if err != nil {
+		return "", err
+	}
+	// 私钥只存了路径的，Export 已经换成内容；密码和私钥口令还在
+	// 钥匙串里，一并带走，否则对面拿到配置也得挨个问一遍
+	plain, err = s.fillHostSecrets(plain)
+	if err != nil {
+		return "", err
+	}
+	data, err := appsync.Seal(plain, password)
 	if err != nil {
 		return "", err
 	}
@@ -249,54 +265,137 @@ func (s *WeftService) ExportConfig(scopes, keys []string) (string, error) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return "", fmt.Errorf("写不了这个位置：%v", err)
 	}
-	// 文件权限只给本人：里面是明文私钥
+	// 权限只给本人：密码只挡内容，不挡文件名
 	_ = os.Chmod(path, 0o600)
+	var f appsync.PortFile
+	_ = json.Unmarshal(plain, &f)
 	_, host := s.selfPlace()
 	s.store.AddSyncLog(model.SyncLog{
 		Dir: "export", Peer: host, Scopes: scopes, OK: true,
-		Added: strings.Count(string(data), "\"id\":"),
+		Added: f.Count(),
 	})
 	return path, nil
 }
 
-// ImportConfig 选一个配置文件，按合并规则并进本机。
-// 返回结果 JSON；取消时返回空串。
-func (s *WeftService) ImportConfig() (string, error) {
+// fillHostSecrets 把钥匙串里的密码、私钥口令填进导出的那份。
+// 只在内存和加密文件里存在，不落库。
+func (s *WeftService) fillHostSecrets(plain []byte) ([]byte, error) {
+	var f appsync.PortFile
+	if err := json.Unmarshal(plain, &f); err != nil {
+		return nil, err
+	}
+	for i := range f.Hosts {
+		h := &f.Hosts[i]
+		if h.Auth == "key" {
+			h.Secret = secret.Get(sshPpKey(h.ID))
+		} else {
+			h.Secret = secret.Get(sshPwKey(h.ID))
+		}
+	}
+	return json.MarshalIndent(f, "", "  ")
+}
+
+// adoptHostSecrets 把导入文件里的凭据写进本机钥匙串。
+// 合并在前：同一台机器本机已经有时，库里留的是本机 ID，凭据要认它。
+func (s *WeftService) adoptHostSecrets(plain []byte) {
+	var f appsync.PortFile
+	if err := json.Unmarshal(plain, &f); err != nil {
+		return
+	}
+	var byID map[string]string
+	for i := range f.Hosts {
+		h := f.Hosts[i]
+		if h.Secret == "" {
+			continue
+		}
+		if byID == nil {
+			byID = map[string]string{}
+			if list, err := s.store.ListSshHosts(); err == nil {
+				for _, one := range list {
+					byID[appsync.SshIdentity(one)] = one.ID
+				}
+			}
+		}
+		id := byID[appsync.SshIdentity(h)]
+		if id == "" {
+			continue
+		}
+		key := sshPwKey(id)
+		if h.Auth == "key" {
+			key = sshPpKey(id)
+		}
+		if err := secret.Set(key, h.Secret); err != nil {
+			log.Printf("[sync] 导入凭据写入钥匙串失败: %v", err)
+		}
+	}
+}
+
+// importOutcome 是导入接口的返回。加密文件要先问一次密码，
+// 界面拿到 needPassword 就弹框，再带着同一个 path 调一次。
+type importOutcome struct {
+	NeedPassword bool              `json:"needPassword,omitempty"`
+	Path         string            `json:"path,omitempty"`
+	Name         string            `json:"name,omitempty"`
+	Result       *model.SyncResult `json:"result,omitempty"`
+}
+
+// ImportConfig 读一个配置文件，按合并规则并进本机。
+// path 为空就弹系统选择框；返回空串表示用户取消。
+func (s *WeftService) ImportConfig(path, password string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
 		return "", fmt.Errorf("还没准备好，稍等一下")
 	}
-	s.mu.Lock()
-	app := s.app
-	s.mu.Unlock()
-	if app == nil {
-		return "", fmt.Errorf("没找到主窗口")
-	}
-	path, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                   "导入配置",
-		CanChooseFiles:          true,
-		CanChooseDirectories:    false,
-		AllowsMultipleSelection: false,
-		Filters: []application.FileFilter{
-			{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
-			{DisplayName: "JSON 文件", Pattern: "*.json"},
-		},
-	}).PromptForSingleSelection()
-	if err != nil {
-		return "", err
-	}
-	if path == "" {
-		return "", nil
+	if strings.TrimSpace(path) == "" {
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app == nil {
+			return "", fmt.Errorf("没找到主窗口")
+		}
+		picked, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+			Title:                   "导入配置",
+			CanChooseFiles:          true,
+			CanChooseDirectories:    false,
+			AllowsMultipleSelection: false,
+			Filters: []application.FileFilter{
+				{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
+				{DisplayName: "JSON 文件", Pattern: "*.json"},
+			},
+		}).PromptForSingleSelection()
+		if err != nil {
+			return "", err
+		}
+		if picked == "" {
+			return "", nil
+		}
+		path = picked
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("读不了 %s", filepath.Base(path))
 	}
-	res, err := ss.Import(data)
+	// 先问密码再动手：密码错的时候什么都不该落库
+	if appsync.IsSealed(data) && password == "" {
+		return toJSON(importOutcome{
+			NeedPassword: true,
+			Path:         path,
+			Name:         filepath.Base(path),
+		})
+	}
+	plain, err := appsync.Open(data, password)
+	if err != nil {
+		s.store.AddSyncLog(model.SyncLog{
+			Dir: "import", Peer: filepath.Base(path), OK: false, Error: err.Error(),
+		})
+		return "", err
+	}
+	res, err := ss.Import(plain)
 	if err != nil {
 		s.logSync("import", filepath.Base(path), nil, res, err)
 		return "", err
 	}
+	s.adoptHostSecrets(plain)
 	var scopes []string
 	for _, one := range res.Scopes {
 		scopes = append(scopes, one.Scope)
@@ -304,7 +403,7 @@ func (s *WeftService) ImportConfig() (string, error) {
 	s.logSync("import", filepath.Base(path), scopes, res, nil)
 	s.store.AddAudit("", "导入配置",
 		fmt.Sprintf("从 %s 导入：新增 %d、更新 %d", filepath.Base(path), res.Added, res.Updated), nil)
-	return toJSON(res)
+	return toJSON(importOutcome{Result: &res})
 }
 
 // RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和

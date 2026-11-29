@@ -220,14 +220,15 @@ export function ExpireDevice(id: string): $CancellablePromise<void> {
 }
 
 /**
- * ExportConfig 把挑中的数据写成一个文件，返回落盘路径；
+ * ExportConfig 把挑中的数据写成一个加密文件，返回落盘路径；
  * 用户在保存框里取消时返回空串，界面据此不吭声。
  * 
- * 这条路径不联网：ACL 把两台设备隔开、子网路由没批、两边版本对不上，
- * 都能靠它把配置搬过去。
+ * 文件里可能有私钥、密码，所以密码是必填的：一样的东西写明文出去，
+ * 谁捡到都能登那几台机器。这条路径不联网：ACL 把两台设备隔开、
+ * 子网路由没批、两边版本对不上，都能靠它把配置搬过去。
  */
-export function ExportConfig(scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(3853594445, scopes, keys);
+export function ExportConfig(scopes: string[] | null, keys: string[] | null, password: string): $CancellablePromise<string> {
+    return $Call.ByID(3853594445, scopes, keys, password);
 }
 
 /**
@@ -320,11 +321,11 @@ export function GetSync(): $CancellablePromise<string> {
 }
 
 /**
- * ImportConfig 选一个配置文件，按合并规则并进本机。
- * 返回结果 JSON；取消时返回空串。
+ * ImportConfig 读一个配置文件，按合并规则并进本机。
+ * path 为空就弹系统选择框；返回空串表示用户取消。
  */
-export function ImportConfig(): $CancellablePromise<string> {
-    return $Call.ByID(1624616510);
+export function ImportConfig(path: string, password: string): $CancellablePromise<string> {
+    return $Call.ByID(1624616510, path, password);
 }
 
 /**
