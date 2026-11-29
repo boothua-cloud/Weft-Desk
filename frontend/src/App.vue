@@ -370,6 +370,7 @@ let offUpdate: (() => void) | undefined
 let offRefresh: (() => void) | undefined
 let offSyncAsk: (() => void) | undefined
 let offFileIn: (() => void) | undefined
+let offData: (() => void) | undefined
 
 // ---------- 同步请求 ----------
 // 别的设备点「请求同步」时，本机得当场给个答复。事件到了就弹；
@@ -471,6 +472,18 @@ onMounted(async () => {
       notify(t('{peer} 发来文件：{name}', { peer: f.peer || t('对方设备'), name: f.name }))
     })
   } catch { /* 忽略 */ }
+  // 对端往本机写完数据：立刻重拉一次状态，别等下一轮轮询。
+  // 终端服务器不在状态里，那一页自己监听这条事件重拉列表。
+  try {
+    offData = Events.On('weft:data-changed', (ev) => {
+      const d = (ev?.data as any)?.data ?? ev?.data
+      void refresh()
+      const what = d?.scope === 'ssh' ? t('终端服务器')
+        : d?.scope === 'forwards' ? t('端口转发')
+        : d?.scope === 'apps' ? t('应用书签') : t('配置')
+      notify(t('{peer} 传来了{what}', { peer: d?.peer || t('对方设备'), what }))
+    })
+  } catch { /* 忽略 */ }
   syncTimer = window.setInterval(pollSyncInbox, 3000)
 
   // 窗口此刻还是隐藏的：先把窗口叫出来，#boot 已在 DOM 里，第一帧就是启动动画，
@@ -511,6 +524,7 @@ onUnmounted(() => {
   try { offRefresh?.() } catch { /* 忽略 */ }
   try { offSyncAsk?.() } catch { /* 忽略 */ }
   try { offFileIn?.() } catch { /* 忽略 */ }
+  try { offData?.() } catch { /* 忽略 */ }
   window.clearInterval(pollTimer)
   window.clearInterval(syncTimer)
   window.clearTimeout(refreshFlash)

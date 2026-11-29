@@ -452,7 +452,10 @@ function hasWebGL2(): boolean {
 
 function makeTerm(tab: Tab) {
   const term = new Terminal({
-    fontFamily: '"SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
+    // Menlo 之后的 "Weft Mono" 是随包带的那份：Windows 和 Linux 上没有
+    // SF Mono / Menlo，会一路落到各自系统里的等宽字体，字形和字宽都不一样，
+    // 同一条命令在两台机器上看过去像两种字体
+    fontFamily: '"SF Mono", Menlo, "Weft Mono", "DejaVu Sans Mono", Consolas, monospace',
     fontSize: fontSize.value,
     lineHeight: 1.34,
     letterSpacing: 0,
@@ -491,8 +494,12 @@ function makeTerm(tab: Tab) {
   // 服务器上敲 sz/rz 时，这里才开始拦字节。
   const zm = new ZmodemLink({
     toTerminal: (b) => term.write(b),
-    toPeer: (b) => {
-      if (tab.state === 'open') void api.sshWrite(tab.sessionId, bytesToB64(b)).catch(() => {})
+    // 必须 await：ZMODEM 的字节是有序流，一次发几千个不等结果的写请求，
+    // 运行时按什么顺序落到通道上就没人管了，对端只会看到 CRC 失败重传，
+    // 最后装出来一个大小对、内容坏的文件（dpkg 报 internal gzip read error）
+    toPeer: async (b) => {
+      if (tab.state !== 'open') return
+      await api.sshWrite(tab.sessionId, bytesToB64(b))
     },
     save: (name, bytes) => api.sshSaveIncoming(name, bytesToB64(bytes)),
     askFile: async () => {
@@ -871,6 +878,9 @@ function startHost(h: SshHost) {
 const offs: (() => void)[] = []
 
 onMounted(async () => {
+  // 字体是从包里加载的，量字宽要等它到位：xterm 在创建时按当前字体算列宽，
+  // 字体后到就会整体错位
+  try { await document.fonts.load('400 12px "Weft Mono"') } catch { /* 忽略 */ }
   await loadHosts()
   if (canvas.value) ro.observe(canvas.value)
   window.addEventListener('keydown', onFontKey, true)
@@ -884,6 +894,13 @@ onMounted(async () => {
     if (!tab) { keepOrphan(id, bytes); return }
     const it = inst.get(tab.id)
     if (it) it.zm.consume(bytes)
+  }))
+
+  // 对端把终端配置推过来（或者从配置文件导入），本机的列表不会自己变：
+  // api.sshHosts() 只在打开页面和本机增删改之后才拉一次。
+  offs.push(Events.On('weft:data-changed', (ev: any) => {
+    const d = (ev?.data as any)?.data ?? ev?.data
+    if (d?.scope === 'ssh') void loadHosts()
   }))
 
   offs.push(Events.On('weft:ssh-exit', (ev: any) => {

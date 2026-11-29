@@ -13,6 +13,14 @@ sudo systemctl start weft
 
 `weft login` 写的是 `/etc/weft/config.json`（权限 600，里面有 Auth Key）。
 
+如果 `apt install` 报 `internal gzip read error` 或 `unexpected end of file`，
+是这个 .deb 没下全（下载链路中间转了一手），不是包坏了。发布页有
+`SHA256SUMS`，核对一下再重下：
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
 ## 看状态
 
 ```sh

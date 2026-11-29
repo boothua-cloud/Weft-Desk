@@ -156,6 +156,21 @@ func New(store *store.Store) *WeftService {
 			app.Event.Emit("weft:sync-request", req)
 		}
 	})
+	// 别人往本机写完数据（网络传输、配置文件导入）要告诉界面。
+	// 端口转发和应用书签靠 3 秒一次的轮询自己会更新，终端服务器是单独的
+	// 接口，不在那份状态里，界面不重拉就一直显示旧列表。
+	s.syncSrv.OnApplied(func(scope string, res model.SyncScopeResult, peer string) {
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app == nil {
+			return
+		}
+		app.Event.Emit("weft:data-changed", map[string]any{
+			"scope": scope, "peer": peer,
+			"added": res.Added, "updated": res.Updated,
+		})
+	})
 	s.xferSrv = filexfer.New(store, s.inboxDir, s.listenTailnet, s.xferPeer)
 	// 收到文件就告诉界面：底部弹一条，点开是收件箱。窗口没开时事件会丢，
 	// 那边下次进页面会重新拉一遍清单，不影响文件本身已经落盘。

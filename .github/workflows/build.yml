@@ -398,6 +398,15 @@ jobs:
 
           ## 下载
 
+          装之前先核对一眼文件：
+
+          ```sh
+          sha256sum -c --ignore-missing SHA256SUMS     # Windows: Get-FileHash
+          ```
+
+          如果 `apt install` 报 `internal gzip read error` 或 `unexpected end of file`，
+          是这个文件没下全，不是包坏了，重新下一次即可。
+
           | 平台 | 文件 |
           |---|---|
           | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg` |
@@ -440,6 +449,15 @@ jobs:
           EOF
           echo "--- 发布说明 ---"
           cat release-body.md
+
+      - name: 生成校验文件
+        # 下载链路上转一手（代理、CDN、自己的文件传输）偶尔会把二进制弄坏，
+        # dpkg 只会甩一句 internal gzip read error，看不出到底是谁的锅。
+        # 附一份 SHA256SUMS，装之前核对一行就知道文件是不是完整的。
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:

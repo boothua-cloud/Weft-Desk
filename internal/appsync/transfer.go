@@ -122,6 +122,7 @@ func (s *Server) Import(data []byte) (model.SyncResult, error) {
 			return res, err
 		}
 		res.Scopes = append(res.Scopes, one)
+		s.notifyApplied(it.scope, one, res.Peer)
 		res.Added += one.Added
 		res.Updated += one.Updated
 		res.Skipped += one.Skipped

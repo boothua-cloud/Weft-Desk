@@ -87,8 +87,8 @@ export type ZmodemAsk = {
 export type ZmodemHooks = {
   // 写进终端
   toTerminal: (bytes: Uint8Array) => void
-  // 写进 SSH 通道
-  toPeer: (bytes: Uint8Array) => void
+  // 写进 SSH 通道。返回 Promise 时按它排顺序，慢一点没关系，顺序不能乱
+  toPeer: (bytes: Uint8Array) => void | Promise<void>
   // 收下来的文件：交给后端落盘，返回最终路径
   save: (name: string, bytes: Uint8Array) => Promise<string>
   // 远端在等文件，问用户要发哪个（返回空表示不发）
@@ -112,6 +112,14 @@ export class ZmodemLink {
   // 可能是一个 ZMODEM 头开头的尾巴，先扣住等后续字节
   private hold = new Uint8Array(0)
   private holdTimer: ReturnType<typeof setTimeout> | undefined
+  // 发往远端的字节队列。zmodem.js 的 sender 回调是同步的，而把它送到 SSH
+  // 是异步的（走 IPC）。原来直接 fire-and-forget，等于把几千个写请求同时
+  // 扔给运行时，顺序没人保证——字节一乱，rz 那边看到的就是 CRC 失败，
+  // 重传之后按错误的偏移接着写，最后得到一个「大小对、内容坏」的文件。
+  // 这里串成一条线：进队列，一个泵按顺序写，写不完不让下一块进。
+  private outQ: Uint8Array[] = []
+  private pumping: Promise<void> | null = null
+  private outErr: Error | null = null
 
   constructor(hooks: ZmodemHooks) {
     this.hooks = hooks
@@ -122,7 +130,7 @@ export class ZmodemLink {
       },
       // ZMODEM 自己的控制帧发回远端
       sender: (octets: number[] | Uint8Array) => {
-        this.hooks.toPeer(octets instanceof Uint8Array ? octets : new Uint8Array(octets))
+        this.enqueue(octets instanceof Uint8Array ? octets : new Uint8Array(octets))
       },
       on_detect: (detection: any) => void this.onDetect(detection),
       on_retract: () => { /* 认错了，字节已经回流到终端，什么都不用做 */ },
@@ -181,6 +189,39 @@ export class ZmodemLink {
       }, 400)
     } else {
       clearTimeout(this.holdTimer)
+    }
+  }
+
+  // 往发送队列里放一段。泵已经在跑就什么都不用做。
+  private enqueue(bytes: Uint8Array) {
+    if (!bytes.length) return
+    this.outQ.push(bytes)
+    if (!this.pumping) this.pumping = this.pump()
+  }
+
+  // 按顺序一段一段写出去。写失败就记下来：静默丢掉一段等于交给对方一个
+  // 坏文件，比直接报错难查得多。
+  private async pump() {
+    try {
+      while (this.outQ.length) {
+        const b = this.outQ.shift()!
+        await this.hooks.toPeer(b)
+      }
+    } catch (e: any) {
+      this.outErr = e instanceof Error ? e : new Error(String(e ?? ''))
+      this.outQ.length = 0
+    } finally {
+      this.pumping = null
+    }
+  }
+
+  // 等队列写完。发送过程中每块之后调一次，起到背压作用。
+  private async drain() {
+    while (this.pumping) await this.pumping.catch(() => {})
+    if (this.outErr) {
+      const e = this.outErr
+      this.outErr = null
+      throw new Error(t('写不进远端通道：{why}', { why: e.message || String(e) }))
     }
   }
 
@@ -314,8 +355,11 @@ export class ZmodemLink {
       const CHUNK = 32 * 1024
       for (let i = 0; i < pick.bytes.length; i += CHUNK) {
         xfer.send(pick.bytes.subarray(i, i + CHUNK))
+        await this.drain()
       }
       await xfer.end(new Uint8Array(0))
+      // ZEOF 也要真的发出去，否则 rz 那边还在等
+      await this.drain()
       await session.close()
       this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.bytes.length) }), 'ok')
     } catch (e: any) {
@@ -332,7 +376,7 @@ export class ZmodemLink {
   private abortSend(session: Session, msg: string) {
     this.busy = false
     this.sending = null
-    try { this.hooks.toPeer(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
+    try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
     // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
     void Promise.resolve(session.close()).catch(() => { /* 远端已经放弃 */ })
     this.resetSentry()

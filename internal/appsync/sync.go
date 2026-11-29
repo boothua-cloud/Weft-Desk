@@ -50,6 +50,9 @@ type Server struct {
 	place  Place
 	listen func(port int) (net.Listener, error)
 	notify func(model.SyncRequest)
+	// applied 是「别人往本机写完东西」的回调。桌面层拿它通知界面：
+	// 对端推过来的这类数据没有别的信号，界面开着的时候只会一直看旧列表。
+	applied func(scope string, res model.SyncScopeResult, peer string)
 
 	mu     sync.Mutex
 	ln     net.Listener
@@ -85,6 +88,26 @@ func New(st *store.Store, token func() string, place Place, listen func(port int
 		st: st, token: token, place: place, listen: listen,
 		reqs:  map[string]*pending{},
 		pairs: map[string]grant{},
+	}
+}
+
+// OnApplied 注册「数据已经并进本机」的回调，桌面层用它让界面重新拉一次。
+// 只在真的新增或更新了东西时触发：一条都没变就别惊动界面。
+func (s *Server) OnApplied(f func(scope string, res model.SyncScopeResult, peer string)) {
+	s.mu.Lock()
+	s.applied = f
+	s.mu.Unlock()
+}
+
+func (s *Server) notifyApplied(scope string, res model.SyncScopeResult, peer string) {
+	if res.Added+res.Updated == 0 {
+		return
+	}
+	s.mu.Lock()
+	f := s.applied
+	s.mu.Unlock()
+	if f != nil {
+		f(scope, res, peer)
 	}
 }
 
@@ -566,6 +589,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			if res.Added+res.Updated > 0 {
 				s.st.AddAudit("", "接收"+ScopeLabel(scope),
 					fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, res.Added, res.Updated), nil)
+				s.notifyApplied(scope, res, p.Host)
 			}
 			s.st.AddSyncLog(model.SyncLog{
 				Dir: "in", Peer: p.Host, Scopes: []string{scope},

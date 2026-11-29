@@ -1,3 +1,23 @@
+/* 等宽字体随包带一份（JetBrains Mono，OFL 许可，见 assets/fonts/LICENSE）。
+   系统里的等宽字体各家差得太远：macOS 有 SF Mono / Menlo，Windows 只有
+   Consolas，Linux 常常落到 DejaVu，同一条命令在三个平台上读起来不是一个东西。
+   放在 Menlo 之后，Mac 的手感不变，Linux 和 Windows 用这一份。 */
+@font-face {
+  font-family: "Weft Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/weft-mono-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Weft Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/weft-mono-700.woff2") format("woff2");
+}
+
 /* ------------------------------------------------------------------
    云栈 主题与基础样式
    亮色 / 暗色两套，全部走 CSS 变量；data-theme 挂在 <html> 上。
@@ -45,7 +65,7 @@
   --r-sm: 8px;
   --r: 12px;
   --r-lg: 16px;
-  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Weft Mono", "DejaVu Sans Mono", Consolas, monospace;
 }
 
 html[data-theme="dark"] {

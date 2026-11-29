@@ -567,6 +567,9 @@ export const EN: Record<string, Translation> = {
   '同意': 'Approve',
   '对方': 'Peer',
   '对方设备': 'The other device',
+  '配置': 'settings',
+  '{peer} 传来了{what}': '{peer} sent over {what}',
+  '写不进远端通道：{why}': 'Could not write to the remote channel: {why}',
 
   // ---------- 服务端管理 · 设备与成员 ----------
   '重命名': 'Rename',

@@ -99,3 +99,45 @@ func TestImportRejectsForeignFile(t *testing.T) {
 		t.Fatal("没有内容的文件应当报错")
 	}
 }
+
+// 别人把数据并进本机之后，界面得知道去重拉一遍。
+// 这里盯住那条回调：新增时要响，什么都没变时不要响（否则每次对面
+// 重复推同一份都会弹一次提示）。
+func TestImportNotifiesOnlyWhenSomethingChanged(t *testing.T) {
+	src := testStore(t)
+	src.SaveSshHost(model.SshHost{
+		ID: "h1", Name: "ubuntu", Host: "10.0.1.5", Port: 22, User: "ubuntu", Auth: "password",
+	})
+	src.SaveAppRaw(model.AppBookmark{ID: "a1", Name: "Wiki", URL: "http://10.0.1.1:8080"})
+
+	out := New(src, func() string { return testToken },
+		func() (string, string) { return "100.64.0.1", "mac" }, nil)
+	data, err := out.Export([]string{ScopeApps, ScopeSSH}, nil)
+	if err != nil {
+		t.Fatalf("导出失败：%v", err)
+	}
+
+	dst := testStore(t)
+	in := New(dst, func() string { return "" },
+		func() (string, string) { return "100.64.0.2", "ubuntu-box" }, nil)
+	var got []string
+	in.OnApplied(func(scope string, res model.SyncScopeResult, peer string) {
+		got = append(got, scope+"@"+peer)
+	})
+
+	if _, err := in.Import(data); err != nil {
+		t.Fatalf("导入失败：%v", err)
+	}
+	if len(got) != 2 || got[0] != ScopeApps+"@mac" || got[1] != ScopeSSH+"@mac" {
+		t.Fatalf("新增时应当按类各通知一次，实际 %v", got)
+	}
+
+	// 再导一遍同样的内容：一条都不新，别让界面又刷一遍
+	got = nil
+	if _, err := in.Import(data); err != nil {
+		t.Fatalf("二次导入失败：%v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("没有变化时不该通知，实际 %v", got)
+	}
+}
