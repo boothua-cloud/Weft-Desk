@@ -72,15 +72,33 @@ func (s *Server) Export(scopes, keys []string) ([]byte, error) {
 	return json.MarshalIndent(f, "", "  ")
 }
 
+// Peek 只把文件读成结构，不动库。导入前给界面看里面有什么。
+func Peek(data []byte) (PortFile, error) {
+	var f PortFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		return f, fmt.Errorf("这个文件不是云栈的配置")
+	}
+	if f.Count() == 0 {
+		return f, fmt.Errorf("文件里没有可导入的内容")
+	}
+	return f, nil
+}
+
+// Items 把文件内容摊成清单。键和网络传输那套一样，
+// 以后要按条挑着导入也不用另写。
+func (f PortFile) Items() []model.SyncItem {
+	out := itemsOf(ScopeApps, payload{Apps: f.Apps})
+	out = append(out, itemsOf(ScopeForwards, payload{Forwards: f.Forwards})...)
+	out = append(out, itemsOf(ScopeSSH, payload{Hosts: f.Hosts})...)
+	return out
+}
+
 // Import 读文件里的内容，按合并规则并进本机。
 // 和网络传输一致：按条比、留改得晚的、本机没有的补进来，不删东西。
 func (s *Server) Import(data []byte) (model.SyncResult, error) {
-	var f PortFile
-	if err := json.Unmarshal(data, &f); err != nil {
-		return model.SyncResult{}, fmt.Errorf("这个文件不是云栈的配置")
-	}
-	if f.Count() == 0 {
-		return model.SyncResult{}, fmt.Errorf("文件里没有可导入的内容")
+	f, err := Peek(data)
+	if err != nil {
+		return model.SyncResult{}, err
 	}
 
 	res := model.SyncResult{Peer: f.Host}

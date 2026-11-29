@@ -339,6 +339,90 @@ type importOutcome struct {
 	Result       *model.SyncResult `json:"result,omitempty"`
 }
 
+// configPreview 是导入前给界面看的那一份。只列名字和地址，
+// 不带私钥内容和密码：预览框不需要它们。
+type configPreview struct {
+	NeedPassword bool             `json:"needPassword,omitempty"`
+	Path         string           `json:"path,omitempty"`
+	Name         string           `json:"name,omitempty"`
+	Host         string           `json:"host,omitempty"`
+	Exported     string           `json:"exported,omitempty"`
+	Items        []model.SyncItem `json:"items,omitempty"`
+	Counts       map[string]int   `json:"counts,omitempty"`
+}
+
+// pickConfigPath 弹选择框。取消时返回空串。
+func (s *WeftService) pickConfigPath() (string, error) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", fmt.Errorf("没找到主窗口")
+	}
+	picked, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "导入配置",
+		CanChooseFiles:          true,
+		CanChooseDirectories:    false,
+		AllowsMultipleSelection: false,
+		Filters: []application.FileFilter{
+			{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
+			{DisplayName: "JSON 文件", Pattern: "*.json"},
+		},
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return picked, nil
+}
+
+// PreviewConfig 选一个配置文件读出来，先让人看一眼里面有什么，不动库。
+// path 为空就弹选择框；返回空串表示用户取消。
+func (s *WeftService) PreviewConfig(path, password string) (string, error) {
+	if strings.TrimSpace(path) == "" {
+		picked, err := s.pickConfigPath()
+		if err != nil {
+			return "", err
+		}
+		if picked == "" {
+			return "", nil
+		}
+		path = picked
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("读不了 %s", filepath.Base(path))
+	}
+	// 加了密码的文件先要密码，解开才算得出清单
+	if appsync.IsSealed(data) && password == "" {
+		return toJSON(configPreview{
+			NeedPassword: true,
+			Path:         path,
+			Name:         filepath.Base(path),
+		})
+	}
+	plain, err := appsync.Open(data, password)
+	if err != nil {
+		return "", err
+	}
+	f, err := appsync.Peek(plain)
+	if err != nil {
+		return "", err
+	}
+	items := f.Items()
+	counts := map[string]int{}
+	for _, it := range items {
+		counts[it.Scope]++
+	}
+	return toJSON(configPreview{
+		Path:     path,
+		Name:     filepath.Base(path),
+		Host:     f.Host,
+		Exported: f.Exported,
+		Items:    items,
+		Counts:   counts,
+	})
+}
+
 // ImportConfig 读一个配置文件，按合并规则并进本机。
 // path 为空就弹系统选择框；返回空串表示用户取消。
 func (s *WeftService) ImportConfig(path, password string) (string, error) {
@@ -347,22 +431,7 @@ func (s *WeftService) ImportConfig(path, password string) (string, error) {
 		return "", fmt.Errorf("还没准备好，稍等一下")
 	}
 	if strings.TrimSpace(path) == "" {
-		s.mu.Lock()
-		app := s.app
-		s.mu.Unlock()
-		if app == nil {
-			return "", fmt.Errorf("没找到主窗口")
-		}
-		picked, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-			Title:                   "导入配置",
-			CanChooseFiles:          true,
-			CanChooseDirectories:    false,
-			AllowsMultipleSelection: false,
-			Filters: []application.FileFilter{
-				{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
-				{DisplayName: "JSON 文件", Pattern: "*.json"},
-			},
-		}).PromptForSingleSelection()
+		picked, err := s.pickConfigPath()
 		if err != nil {
 			return "", err
 		}

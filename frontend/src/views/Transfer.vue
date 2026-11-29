@@ -335,7 +335,7 @@ async function importFile() {
   busy.value = 'file'
   say('')
   try {
-    const raw = await api.importConfig('', '')
+    const raw = await api.previewConfig('', '')
     if (!raw) return
     const r = JSON.parse(raw)
     if (r.needPassword) {
@@ -346,17 +346,67 @@ async function importFile() {
       pwErr.value = ''
       return
     }
-    await applyImport(r.result ?? r)
+    openPreview(r, '')
   } catch (err: any) {
-    say('导入失败：' + (err?.message ?? err), true)
-    loadLog()
+    say('打不开这个文件：' + (err?.message ?? err), true)
   } finally { busy.value = '' }
 }
 
-async function applyImport(res: any) {
-  await load()
-  loadLog()
-  say(result(res, '导入'))
+// ---------- 导入预览 ----------
+//
+// 选完文件先把里面的条目摊出来看一眼，再决定要不要并进来。
+// 导入完同一个弹框换成结果，新增几条、更新几条、哪些本机已是最新。
+
+const imp = ref<{ path: string; pw: string; preview: any } | null>(null)
+const impDone = ref<any | null>(null)
+const impBusy = ref(false)
+const impErr = ref('')
+const { root: impRoot } = useEsc(() => closeImp())
+
+const impItems = computed<any[]>(() => imp.value?.preview?.items ?? [])
+// 空的那类不占地方
+const impGroups = computed(() => SCOPES
+  .map(s => ({ ...s, items: impItems.value.filter(i => i.scope === s.id) }))
+  .filter(g => g.items.length))
+
+function scopeLabel(id: string) {
+  return SCOPES.find(s => s.id === id)?.label ?? id
+}
+
+function openPreview(r: any, pw: string) {
+  imp.value = { path: r.path ?? '', pw, preview: r }
+  impDone.value = null
+  impErr.value = ''
+}
+
+function closeImp() {
+  imp.value = null
+  impDone.value = null
+  impErr.value = ''
+}
+
+async function runImport() {
+  if (!imp.value) return
+  impBusy.value = true
+  impErr.value = ''
+  try {
+    const raw = await api.importConfig(imp.value.path, imp.value.pw)
+    if (!raw) { closeImp(); return }
+    const r = JSON.parse(raw)
+    if (r.needPassword) { impErr.value = '密码不对，或者文件被改过'; return }
+    impDone.value = r.result ?? r
+    await load()
+    loadLog()
+  } catch (err: any) {
+    impErr.value = '导入失败：' + (err?.message ?? err)
+    loadLog()
+  } finally { impBusy.value = false }
+}
+
+function finishImport() {
+  const res = impDone.value
+  closeImp()
+  if (res) say(result(res, '导入'))
 }
 
 async function submitPw() {
@@ -378,12 +428,12 @@ async function submitPw() {
   if (!pw1.value) { pwErr.value = '请输入密码'; return }
   busy.value = 'file'
   try {
-    const raw = await api.importConfig(pwPath.value, pw1.value)
+    const raw = await api.previewConfig(pwPath.value, pw1.value)
     if (!raw) { pwMode.value = ''; return }
     const r = JSON.parse(raw)
     if (r.needPassword) { pwErr.value = '密码不对，或者文件被改过'; return }
     pwMode.value = ''
-    await applyImport(r.result ?? r)
+    openPreview(r, pw1.value)
   } catch (err: any) {
     // 密码错时停在这一步，改一下就能重试，不用重选文件
     pwErr.value = err?.message ?? String(err)
@@ -702,6 +752,56 @@ function clearLog() {
         </div>
       </div>
     </div>
+    <div v-if="imp" ref="impRoot" data-esc class="modal-mask" style="z-index:76" @click.self="closeImp">
+      <div class="modal imp-modal">
+        <template v-if="!impDone">
+          <b class="imp-title">导入预览</b>
+          <p class="imp-sub">
+            <span>{{ imp.preview.host || '不知道从哪台导出' }}</span>
+            <span v-if="imp.preview.exported"> · {{ fmtWhen(imp.preview.exported) }} 导出</span>
+            <span> · 共 {{ impItems.length }} 条</span>
+          </p>
+          <div class="imp-body">
+            <div v-for="g in impGroups" :key="g.id" class="imp-group">
+              <div class="imp-gh"><b>{{ g.label }}</b><small>{{ g.items.length }} 条</small></div>
+              <div v-for="it in g.items" :key="it.key" class="imp-row">
+                <span class="imp-name">{{ it.name }}</span>
+                <small class="imp-sub2">{{ it.sub }}</small>
+              </div>
+            </div>
+          </div>
+          <p class="imp-note">
+            并进本机，同一条两边都有时留改得晚的那份，本机多出来的不动。
+            <template v-if="imp.preview.counts?.ssh">终端服务器的私钥和保存的密码会一起进来。</template>
+          </p>
+          <div v-if="impErr" class="imp-err">{{ impErr }}</div>
+          <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
+            <button class="btn" @click="closeImp">取消</button>
+            <button class="btn primary" :disabled="impBusy" @click="runImport">
+              <span v-if="impBusy" class="spinner" style="margin-right:6px"></span>导入
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <b class="imp-title">导入完成</b>
+          <p class="imp-sub">{{ imp.preview.name }}</p>
+          <div class="imp-body">
+            <div v-for="s in (impDone.scopes || [])" :key="s.scope" class="imp-res">
+              <b>{{ scopeLabel(s.scope) }}</b>
+              <span v-if="s.added" class="imp-plus">+{{ s.added }}</span>
+              <span v-if="s.updated" class="imp-upd">改 {{ s.updated }}</span>
+              <span v-if="!s.added && !s.updated && !s.skipped" class="imp-same">一致</span>
+              <small v-if="s.skipped">{{ s.skipped }} 条本机已是最新</small>
+            </div>
+            <div v-if="!(impDone.scopes || []).length" class="imp-none">没有可并进来的条目</div>
+          </div>
+          <div class="row" style="justify-content:flex-end;margin-top:16px">
+            <button class="btn primary" @click="finishImport">完成</button>
+          </div>
+        </template>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -903,6 +1003,41 @@ function clearLog() {
 .pw-title { display: block; font-size: 13.5px; }
 .pw-desc { margin: 8px 0 14px; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
 .pw-err { margin-top: 10px; font-size: 11px; color: var(--danger); }
+
+.imp-modal { width: min(520px, 100%); padding: 24px 26px; }
+.imp-title { display: block; font-size: 13.5px; }
+.imp-sub { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
+.imp-body { margin-top: 14px; max-height: 320px; overflow-y: auto; }
+.imp-group + .imp-group { margin-top: 14px; }
+.imp-gh {
+  display: flex; align-items: baseline; gap: 8px; padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.imp-gh b { font-size: 11.5px; font-weight: 600; }
+.imp-gh small { margin-left: auto; font-size: 10.5px; color: var(--faint); }
+.imp-row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 6px 2px; border-bottom: 1px solid var(--line-soft);
+}
+.imp-row:last-child { border-bottom: 0; }
+.imp-name { font-size: 11.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.imp-sub2 {
+  margin-left: auto; font-size: 10.5px; color: var(--faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60%;
+}
+.imp-none { padding: 14px 2px; font-size: 11px; color: var(--faint); }
+.imp-note { margin: 12px 0 0; font-size: 10.5px; line-height: 1.7; color: var(--faint); }
+.imp-err { margin-top: 10px; font-size: 11px; color: var(--danger); }
+.imp-res {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 8px 2px; border-bottom: 1px solid var(--line-soft);
+}
+.imp-res:last-child { border-bottom: 0; }
+.imp-res b { font-size: 11.5px; font-weight: 600; min-width: 70px; }
+.imp-plus { color: var(--brand); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.imp-upd { color: var(--info); font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.imp-same { color: var(--muted); font-size: 11.5px; }
+.imp-res small { margin-left: auto; font-size: 10.5px; color: var(--faint); }
 
 @media (max-width: 1040px) {
   .split { grid-template-columns: minmax(0, 1fr); }

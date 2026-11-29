@@ -547,6 +547,9 @@ export const api = {
   // 取消对话框时回空串；导入时若文件加密而没给密码，回来的是 needPassword。
   exportConfig: (scopes: string[], keys: string[], password: string) =>
     WeftService.ExportConfig(scopes, keys, password) as unknown as Promise<string>,
+  // 导入前先看清单：不动库，文件加密而没给密码时回来 needPassword
+  previewConfig: (path: string, password: string) =>
+    WeftService.PreviewConfig(path, password) as unknown as Promise<string>,
   importConfig: (path: string, password: string) =>
     WeftService.ImportConfig(path, password) as unknown as Promise<string>,
 

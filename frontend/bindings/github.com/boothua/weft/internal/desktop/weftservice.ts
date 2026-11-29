@@ -437,6 +437,14 @@ export function PingPeer(ip: string): $CancellablePromise<string> {
 }
 
 /**
+ * PreviewConfig 选一个配置文件读出来，先让人看一眼里面有什么，不动库。
+ * path 为空就弹选择框；返回空串表示用户取消。
+ */
+export function PreviewConfig(path: string, password: string): $CancellablePromise<string> {
+    return $Call.ByID(560643457, path, password);
+}
+
+/**
  * PreviewSync 只看对方有哪些数据，两边都不改，用来挑这次要同步哪些。
  * scopes 是数据项（apps / forwards），空表示全部。
  */
