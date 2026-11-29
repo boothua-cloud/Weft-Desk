@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type State, type UpdateProgress, type UpdateStatus } from '../api'
+import { useEsc } from '../esc'
 
 const props = defineProps<{ state?: State | null }>()
 const emit = defineEmits(['close', 'notify'])
@@ -11,6 +12,9 @@ const emit = defineEmits(['close', 'notify'])
 const phase = ref<'checking' | 'idle' | 'downloading' | 'manual' | 'error'>('checking')
 const st = ref<UpdateStatus | null>(null)
 const errMsg = ref('')
+// 正在下载安装包时不让关：进度就在这个框里，关了看不到结果
+const busy = computed(() => phase.value === 'downloading')
+const { root } = useEsc(() => { if (!busy.value) emit('close') })
 const percent = ref(0)
 const rateText = ref('')
 let offProgress: (() => void) | undefined
@@ -135,7 +139,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="emit('close')">
+  <div ref="root" data-esc class="modal-mask" @click.self="!busy && emit('close')">
     <div class="modal modal-update">
       <button class="modal-x" @click="emit('close')">✕</button>
 

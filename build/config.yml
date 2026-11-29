@@ -5,11 +5,11 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Boothua" # The name of the company
+  companyName: "Joey" # The name of the company
   productName: "云栈" # The name of the application
   productIdentifier: "com.boothua.weftdesk" # The unique product identifier
   description: "云栈 - Tailscale / Headscale 桌面客户端" # The application description
-  copyright: "(c) 2026, Boothua" # Copyright text
+  copyright: "(c) 2026 Joey" # Copyright text
   comments: "云栈" # Comments
   version: "1.0.0-rc2" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)

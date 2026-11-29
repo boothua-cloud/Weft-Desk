@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type State, type PolicyDoc, type Device, type User, type PolicyVersion, type PolicyTemplate } from '../api'
 import { reloadTick } from '../bus'
+import { useEsc } from '../esc'
 import ChipsInput from '../components/ChipsInput.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PermissionMatrix from '../components/PermissionMatrix.vue'
@@ -120,6 +121,7 @@ const dirty = computed(() => currentText.value.trim() !== baseline.value.trim())
 // 保存前预览：线上 → 待保存 的行级差异，风险提示并进这个窗，
 // 不再先弹一次「有风险」再弹一次「确认保存」
 const previewOpen = ref(false)
+const { root: previewRoot } = useEsc(() => { previewOpen.value = false })
 const previewLines = ref<DiffLine[]>([])
 const previewStat = computed(() => diffStat(previewLines.value))
 
@@ -407,6 +409,7 @@ async function doSave() {
 // ---------- 模板 ----------
 // 模板存本地库，跟服务端无关：换一台服务端也能套用同一份起点。
 const tplOpen = ref(false)
+const { root: tplRoot } = useEsc(() => { tplOpen.value = false })
 const tplList = ref<PolicyTemplate[]>([])
 const tplName = ref('')
 const tplErr = ref('')
@@ -479,6 +482,7 @@ function removeTemplate(t: PolicyTemplate) {
 // ---------- 策略历史 ----------
 
 const histOpen = ref(false)
+const { root: histRoot } = useEsc(() => { histOpen.value = false })
 const hist = ref<PolicyVersion[]>([])
 const histPick = ref<PolicyVersion | null>(null)
 const histDiff = ref<DiffLine[]>([])
@@ -1039,7 +1043,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     <!-- 保存前预览：线上 → 待保存。风险也在这一个窗里说完，不再叠第二个确认框 -->
     <template v-if="previewOpen">
       <div class="mask" @click="previewOpen = false"></div>
-      <div class="save-dialog">
+      <div ref="previewRoot" data-esc class="save-dialog">
         <div class="save-head">
           <div>
             <h3 class="sec" style="margin:0">保存前确认</h3>
@@ -1077,7 +1081,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     <!-- 模板抽屉：列表在本地，套用只填表单 -->
     <template v-if="tplOpen">
       <div class="mask" @click="tplOpen = false"></div>
-      <div class="hist-drawer">
+      <div ref="tplRoot" data-esc class="hist-drawer">
         <div class="spread">
           <h3 class="sec" style="margin:0">策略模板</h3>
           <button class="btn ghost sm" @click="tplOpen = false">✕</button>
@@ -1115,7 +1119,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     <!-- 策略历史抽屉：放在整条 v-if 链之后，插在中间会让 v-else 断掉 -->
     <template v-if="histOpen">
       <div class="mask" @click="histOpen = false"></div>
-      <div class="hist-drawer">
+      <div ref="histRoot" data-esc class="hist-drawer">
         <div class="spread">
           <h3 class="sec" style="margin:0">策略历史</h3>
           <button class="btn ghost sm" @click="histOpen = false">✕</button>

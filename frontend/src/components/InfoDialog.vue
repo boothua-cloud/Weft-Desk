@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { State } from '../api'
+import { useEsc } from '../esc'
 
 const props = defineProps<{ kind: 'about' | 'help'; state?: State | null }>()
 const emit = defineEmits(['close', 'check-update'])
+const { root } = useEsc(() => emit('close'))
 
 const isMac = computed(() => (props.state?.platform ?? 'darwin') === 'darwin')
 const isWin = computed(() => props.state?.platform === 'windows')
@@ -56,7 +58,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="emit('close')">
+  <div ref="root" data-esc class="modal-mask" @click.self="emit('close')">
     <div class="modal" :class="{ 'modal-wide': kind === 'help' }">
       <button class="modal-x" @click="emit('close')">✕</button>
 
@@ -484,6 +486,9 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <p style="margin-top:10px">
                 「关于」里有版本、开发者、许可、数据目录，底部是检查更新、生成诊断包和
                 <b>接收预览版本</b>：打开后检查更新也会提示预览版，装的是预览版时这里还能退回最近的正式版。
+              </p>
+              <p style="margin-top:10px">
+                窗口、弹窗、抽屉一律按 <span class="mono">esc</span> 关；叠了好几层的时候只关最上面那一层。
               </p>
             </section>
 

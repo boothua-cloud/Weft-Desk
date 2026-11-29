@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { ref } from 'vue'
+import { useEsc } from '../esc'
 
 // 确认框只负责「问一句再执行」，具体做什么由 action 决定，
 // 失败提示由 action 自己 emit，这里不吞异常也不重复提示。
@@ -14,19 +15,8 @@ const props = defineProps<{
 const emit = defineEmits(['close'])
 
 const busy = ref(false)
-const root = ref<HTMLElement | null>(null)
-
-// Esc 关掉自己。叠了好几层弹窗时只认最上面那层，
-// 免得一句话把底下的窗口一起收了。
-function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || busy.value) return
-  const masks = document.querySelectorAll('.modal-mask')
-  if (masks.length && masks[masks.length - 1] !== root.value) return
-  e.preventDefault()
-  emit('close')
-}
-onMounted(() => window.addEventListener('keydown', onKey))
-onUnmounted(() => window.removeEventListener('keydown', onKey))
+// 叠了好几层时只关最上面那层，交给 useEsc 判断
+const { root } = useEsc(() => { if (!busy.value) emit('close') })
 
 async function go() {
   if (busy.value) return

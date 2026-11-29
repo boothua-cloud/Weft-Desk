@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { api, type SshHost } from '../api'
+import { useEsc } from '../esc'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 
@@ -41,6 +42,13 @@ const testing = ref<null | { state: 'busy' | 'ok' | 'bad'; text: string }>(null)
 const peerOpen = ref(false)
 const isEdit = computed(() => !!props.host?.id)
 const hasSavedPw = computed(() => !!props.host?.hasPassword)
+
+// Esc 先收起「从设备里选」那个下拉，再关窗；正在保存时不打断
+const { root } = useEsc(() => {
+  if (saving.value) return
+  if (peerOpen.value) { peerOpen.value = false; return }
+  emit('close')
+})
 
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
 // 记下的指纹。重新信任之后本地这份也要清掉，不然弹窗还显示旧值，
@@ -143,7 +151,7 @@ async function test() {
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="!saving && emit('close')">
+  <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
     <div class="modal host-modal">
       <div class="spread" style="margin-bottom:18px">
         <div>

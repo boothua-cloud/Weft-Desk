@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type State, type AppBookmark, type SyncInfo, type IconFailure } from '../api'
+import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -21,6 +22,7 @@ const groups = computed(() => {
   return [...set].sort()
 })
 const drawer = ref(false)
+const { root: drawerRoot } = useEsc(() => { drawer.value = false })
 const form = ref<AppBookmark>({ id: '', name: '', url: '', group: '常用', icon: '#0F6E56', iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' })
 // 记下进抽屉时的地址：保存后只有「新建」或「地址变了」才重新抓图标，
 // 改个名字就重新抓一遍，等于每次编辑都多等几秒
@@ -238,6 +240,7 @@ async function external(a: AppBookmark) {
 
 // ---------- 设备间同步 ----------
 const syncOpen = ref(false)
+const { root: syncRoot } = useEsc(() => { syncOpen.value = false })
 const syncInfo = ref<SyncInfo | null>(null)
 const syncTarget = ref('')
 const syncCode = ref('')
@@ -453,7 +456,7 @@ function describe(r: { peer: string; added: number; updated: number; skipped: nu
 
     <template v-if="drawer">
       <div class="mask" @click="drawer = false"></div>
-      <div class="drawer">
+      <div ref="drawerRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:20px">
           <b style="font-size:14px">{{ form.id ? '编辑应用' : '添加应用' }}</b>
           <button class="btn ghost sm" @click="drawer = false">✕</button>
@@ -507,7 +510,7 @@ function describe(r: { peer: string; added: number; updated: number; skipped: nu
 
     <template v-if="syncOpen">
       <div class="mask" @click="syncOpen = false"></div>
-      <div class="drawer">
+      <div ref="syncRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:16px">
           <b style="font-size:14px">应用同步</b>
           <button class="btn ghost sm" @click="syncOpen = false">✕</button>

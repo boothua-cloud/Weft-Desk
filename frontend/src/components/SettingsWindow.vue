@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, type StableTarget, type State } from '../api'
+import { useEsc } from '../esc'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
 import Audit from '../views/Audit.vue'
@@ -125,23 +126,17 @@ function backToStable() {
 
 watch(version, () => { void loadStable() })
 
-function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return
-  // 里面还开着确认框、服务端编辑框时，Esc 先归它们
-  if (document.querySelectorAll('.modal-mask').length > 1) return
-  e.preventDefault()
-  emit('close')
-}
+// 里面还开着确认框、服务端编辑框时，Esc 自动归它们：那几层在 DOM 里靠后
+const { root } = useEsc(() => emit('close'))
+
 onMounted(() => {
-  window.addEventListener('keydown', onKey)
   void loadPrefs()
   void loadStable()
 })
-onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
-  <div class="modal-mask set-mask" @click.self="emit('close')">
+  <div ref="root" data-esc class="modal-mask set-mask" @click.self="emit('close')">
     <div class="set-win">
       <header class="set-head">
         <b>设置</b>
@@ -194,7 +189,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             <div class="ab-grid">
               <div class="ab-cell">
                 <span>开发者</span>
-                <button class="ab-val link" @click="openURL(AUTHOR)">boothua-cloud</button>
+                <button class="ab-val link" @click="openURL(AUTHOR)">Joey</button>
               </div>
               <div class="ab-cell">
                 <span>许可</span>
@@ -246,7 +241,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               凭证只写系统钥匙串，不落数据库。隧道走 WireGuard，服务端是 Headscale。
               名字出自《蜀道难》的「天梯石栈相钩连」。
             </div>
-            <div class="ab-copy">© 2026 boothua-cloud · MIT License</div>
+            <div class="ab-copy">© 2026 Joey · MIT License</div>
           </div>
         </section>
       </div>

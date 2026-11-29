@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
+import { useEsc } from '../esc'
 
 // 补密码/口令的小弹窗。单独一个组件是因为它出现在连接流程里，
 // 不是主界面的一部分：输入完直接把值交出去，不负责存。
@@ -8,6 +9,8 @@ const emit = defineEmits<{ (e: 'submit', v: string): void; (e: 'cancel'): void }
 
 const value = ref('')
 const box = ref<HTMLInputElement | null>(null)
+// 焦点不在输入框时（点过别处）也要能用 Esc 取消
+const { root } = useEsc(() => emit('cancel'))
 
 onMounted(() => nextTick(() => box.value?.focus()))
 
@@ -19,7 +22,7 @@ function go() {
 </script>
 
 <template>
-  <div class="modal-mask" style="z-index:75" @click.self="emit('cancel')">
+  <div ref="root" data-esc class="modal-mask" style="z-index:75" @click.self="emit('cancel')">
     <div class="modal auth-modal">
       <b style="font-size:13.5px">
         {{ props.kind === 'passphrase' ? '私钥有口令' : '登录 ' + props.host }}
@@ -31,7 +34,7 @@ function go() {
       </p>
       <input ref="box" v-model="value" class="input" type="password" autocomplete="new-password"
              style="margin-top:14px" :placeholder="props.kind === 'passphrase' ? '私钥口令' : '密码'"
-             @keydown.enter.prevent="go" @keydown.esc.prevent="emit('cancel')" />
+             @keydown.enter.prevent="go" />
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px">
         <button class="btn" @click="emit('cancel')">取消</button>
         <button class="btn primary" @click="go">连接</button>

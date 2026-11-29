@@ -14,11 +14,11 @@ platform: "linux"
 version: "${VERSION}"
 section: "net"
 priority: "optional"
-maintainer: "Boothua <boothua@boothua.cn>"
+maintainer: "Joey <boothua@boothua.cn>"
 description: |-
   云栈 —— Tailscale / Headscale 桌面客户端。
   节点跑在应用进程内，接管系统网络后 ssh / mysql / psql 等外部工具可直接访问 tailnet 与内网网段。
-vendor: "Boothua"
+vendor: "Joey"
 homepage: "https://github.com/boothua-cloud/Weft-Desk"
 release: "1"
 

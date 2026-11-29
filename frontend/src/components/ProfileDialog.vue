@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api } from '../api'
+import { useEsc } from '../esc'
 
 type Row = { id: string; name: string; baseURL: string; hostname?: string; allowInsecure?: boolean; caCert?: string; controlInsecure?: boolean }
 
@@ -19,6 +20,8 @@ const allowInsecure = ref(false)
 const selfSigned = ref(false)
 const caCert = ref('')
 const saving = ref(false)
+// 保存中用 Esc 关掉会让人以为没保存上，等它写完
+const { root } = useEsc(() => { if (!saving.value) emit('close') })
 // 已存的密钥默认不显示，点「显示」才从钥匙串读明文
 const shownKey = ref<Record<string, string>>({})
 // 「显示」失败的原因是字段级的（比如根本没存过），
@@ -114,7 +117,7 @@ async function save() {
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="emit('close')">
+  <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
     <div class="modal pf">
       <button class="modal-x" @click="emit('close')">✕</button>
 

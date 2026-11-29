@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, type AppBookmark, type Device, type State } from '../api'
 import { pendingDeviceQuery } from '../bus'
+import { useEsc } from '../esc'
 
 // ⌘K 面板：页面、动作、设备、应用都在一个框里找。
 // 只做「跳过去 / 做一下」这两类事，参数多的操作仍然回原页面，
@@ -179,12 +180,14 @@ const composing = ref(false)
 function onCompStart() { composing.value = true }
 function onCompEnd() { setTimeout(() => { composing.value = false }, 0) }
 
+// 焦点跑到输入框外面时 Esc 也要能关；组合输入由 useEsc 自己放过
+const { root } = useEsc(() => emit('close'))
+
 function onKey(e: KeyboardEvent) {
   if (composing.value || e.isComposing || e.keyCode === 229) return
   if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
   else if (e.key === 'Enter') { e.preventDefault(); run() }
-  else if (e.key === 'Escape') { e.preventDefault(); emit('close') }
 }
 
 onMounted(async () => {
@@ -199,7 +202,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="cp-mask" @mousedown.self="emit('close')">
+  <div ref="root" data-esc class="cp-mask" @mousedown.self="emit('close')">
     <div class="cp" @keydown="onKey">
       <div class="cp-head">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"

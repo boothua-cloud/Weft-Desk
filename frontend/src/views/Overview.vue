@@ -4,6 +4,7 @@ import { api, type State, type AppBookmark, type AuditEvent, type Device, type A
 import Pick from '../components/Pick.vue'
 import TrafficChart from '../components/TrafficChart.vue'
 import { reloadTick } from '../bus'
+import { useEsc } from '../esc'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['refresh', 'notify', 'navigate'])
@@ -59,6 +60,7 @@ const keyDays = computed(() => {
 const keyExpires = computed(() => selfKey.value?.expires || '')
 const renewing = ref(false)
 const renewOpen = ref(false)
+const { root: renewRoot } = useEsc(() => { renewOpen.value = false })
 const renewDays = ref(90)
 const renewOptions = [30, 60, 90, 180, 365].map(d => ({ value: d, label: d + ' 天' }))
 function openRenew() { renewDays.value = 90; renewOpen.value = true }
@@ -605,7 +607,7 @@ async function fetchAuth() {
 
     <template v-if="renewOpen">
       <div class="mask" @click="renewOpen = false"></div>
-      <div class="drawer">
+      <div ref="renewRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:18px">
           <b style="font-size:14px">续期管理密钥</b>
           <button class="btn ghost sm" @click="renewOpen = false">✕</button>

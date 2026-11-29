@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { api, type State } from '../api'
+import { useEsc } from '../esc'
 
 // 首次启动向导：一台新机器上要填的东西一共三样——服务地址、两把钥匙。
 // 都在设置页里能找到，但那是「已经知道要填什么」的人才找得到的地方。
@@ -43,6 +44,9 @@ const displayName = computed(() => name.value.trim() || autoName.value)
 function skip() {
   emit('close')
 }
+
+// 向导可以随时跳过，Esc 就是跳过；正在写配置时先别打断
+const { root } = useEsc(() => { if (!saving.value) skip() })
 
 async function next() {
   if (step.value === 0) {
@@ -119,7 +123,7 @@ async function connect() {
 </script>
 
 <template>
-  <div class="modal-mask" @click.self="skip">
+  <div ref="root" data-esc class="modal-mask" @click.self="skip">
     <div class="modal wiz">
       <header class="wiz-head">
         <div class="wiz-top">

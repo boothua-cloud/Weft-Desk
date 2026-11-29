@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { api, type State, type Device, type User, type AuthKey, type APIKey, type Cached, type BatchResult, type KeyRef } from '../api'
+import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -197,6 +198,8 @@ function close() {
   generated.value = ''
   sel.value = null
 }
+// 抽屉和弹窗一样吃 Esc
+const { root: drawerRoot } = useEsc(close)
 
 // ---------- 设备 ----------
 
@@ -1060,7 +1063,7 @@ function splitList(v: string) {
 
     <template v-if="drawer">
       <div class="mask" @click="close"></div>
-      <div class="drawer">
+      <div ref="drawerRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:18px">
           <b style="font-size:14px">
             {{ drawer === 'device' ? '设备详情' : drawer === 'register' ? '注册设备'

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type ForwardRule, type ForwardView, type State } from '../api'
+import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -13,8 +14,10 @@ const view = ref<ForwardView | null>(null)
 const loading = ref(false)
 const busy = ref(false)
 const drawer = ref(false)
+const { root: drawerRoot } = useEsc(() => { drawer.value = false })
 const snippet = ref('')
 const snippetOpen = ref(false)
+const { root: snippetRoot } = useEsc(() => { snippetOpen.value = false })
 const form = ref<ForwardRule>({ id: '', name: '', kind: 'ssh', target: '', targetPort: 22, localPort: 2222, enabled: true })
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
 
@@ -190,7 +193,7 @@ function fmtBytes(n?: number): string {
 
     <template v-if="drawer">
       <div class="mask" @click="drawer = false"></div>
-      <div class="drawer">
+      <div ref="drawerRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:18px">
           <b style="font-size:14px">{{ form.id ? '编辑规则' : '新建规则' }}</b>
           <button class="btn ghost sm" @click="drawer = false">✕</button>
@@ -215,7 +218,7 @@ function fmtBytes(n?: number): string {
 
     <template v-if="snippetOpen">
       <div class="mask" @click="snippetOpen = false"></div>
-      <div class="drawer">
+      <div ref="snippetRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:14px">
           <b style="font-size:14px">连接命令</b>
           <button class="btn ghost sm" @click="snippetOpen = false">✕</button>
