@@ -32,8 +32,8 @@ interface Item {
   run: () => void
 }
 
-// manage: 这几个页面全靠管理 API Key，没有 Key 时侧栏整组不显示，
-// 面板里也得跟着藏起来，不然搜出来点进去只是满屏 401
+// manage: 这几个页签在设置窗口的「服务端管理」里，全靠管理 API Key，
+// 没有 Key 时整栏不出现，面板里也得跟着藏起来，不然搜出来点进去只是满屏 401
 const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'overview', label: '隧道总览' },
   { key: 'devices', label: '设备管理', manage: true },
@@ -54,7 +54,7 @@ const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'about', label: '关于云栈' },
 ]
 // 这几项不是跳页面，是打开设置窗口的某一栏，副标题说实话
-const IN_WINDOW = new Set(['general', 'settings', 'shortcuts', 'about'])
+const IN_WINDOW = new Set(['general', 'settings', 'shortcuts', 'about', 'devices', 'routes', 'users', 'keys', 'api', 'acl'])
 // state 还没到的时候按「有 Key」算，避免面板刚打开那一下页面少了一截
 const hasAPIKey = computed(() => (props.state ? !!props.state.hasApiKey : true))
 

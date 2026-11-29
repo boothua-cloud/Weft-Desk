@@ -6,9 +6,6 @@ import { requestReload } from './bus'
 import { diffNetwork } from './netchange'
 import { darkMode, setTheme } from './theme'
 import Overview from './views/Overview.vue'
-import Manage from './views/Manage.vue'
-import Routes from './views/Routes.vue'
-import Acl from './views/Acl.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
 import Transfer from './views/Transfer.vue'
@@ -88,6 +85,33 @@ function openSettings(sec = 'conn') {
 function toggleSettings() {
   if (settingsOpen.value) { settingsOpen.value = false; return }
   openSettings('conn')
+}
+// 服务端管理：侧栏那组已经收进设置，外部入口（总览待处理、命令面板、
+// 诊断里的「去看策略」）统一走这里，落到设置里的对应页签
+function openServer(tab = 'devices') {
+  // state 还没到时先放行，等服务端状态回来那一栏自己会收起来
+  if (state.value && !hasAPIKey.value) {
+    const why = state.value?.apiKeyIssue
+    notify(why
+      ? `管理 API Key 不可用：${why}`
+      : '这台服务端没配管理 API Key，设备、成员、密钥和 ACL 暂时看不了')
+    openSettings('conn')
+    return
+  }
+  serverTab.value = tab
+  openSettings('server')
+}
+// 页面之间的跳转：落到服务端那几页时改开设置，其余照常切页
+function go(target: string) {
+  if (!target) return
+  if (managePages.includes(target)) { openServer(target); return }
+  if (target === 'general' || target === 'settings' || target === 'shortcuts'
+    || target === 'about' || target === 'diagnose' || target === 'audit') {
+    openPalette(target)
+    return
+  }
+  settingsOpen.value = false
+  page.value = target
 }
 // 侧栏带着 backdrop-filter，遮罩留在里面只能盖住侧栏自己，
 // 所以遮罩挂到最外层，点页面任何地方都能收起来
@@ -171,6 +195,8 @@ function openPalette(key: string) {
   if (key === 'about') { openSettings('about'); return }
   if (key === 'diagnose') { openSettings('diag'); return }
   if (key === 'audit') { openSettings('audit'); return }
+  if (key === 'server') { openSettings('server'); return }
+  if (managePages.includes(key)) { openServer(key); return }
   settingsOpen.value = false
   page.value = key
 }
@@ -181,23 +207,16 @@ let toastTimer: number | undefined
 
 const icons: Record<string, string> = {
   overview: 'M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z',
-  devices: 'M2 3h12v8H2zM1 13h14',
-  users: 'M8 5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M3 14c0-3 2.2-5 5-5s5 2 5 5',
-  keys: 'M5.5 10.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5M7.5 8.5 14 2M11 5l2 2M9 7l2 2',
-  api: 'M6 3H5a2 2 0 0 0-2 2v2a2 2 0 0 1-2 2 2 2 0 0 1 2 2v2a2 2 0 0 0 2 2h1M10 3h1a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2 2 2 0 0 0-2 2v2a2 2 0 0 1-2 2h-1',
-  acl: 'M8 1.5 14 4v4c0 3.5-2.5 5.5-6 6.5-3.5-1-6-3-6-6.5V4zM5.5 8l1.7 1.7L11 6',
-  routes: 'M2 12h3.5c2 0 2.5-4 4.5-4H14M11.5 6 14 8l-2.5 2M2 4h3',
   apps: 'M6.5 2.5h7v7M2.5 6.5h7v7h-7z',
   // 一块终端窗口，里面一个 > 和一条提示符
   terminal: 'M2.2 3h11.6v10H2.2zM4.6 6.2 6.8 8l-2.2 1.8M8.6 9.8h2.8',
   forwards: 'M2 5h8M8 2l3 3-3 3M14 11H6M8 8l-3 3 3 3',
   // 两个箭头一上一下，说的是「数据来回搬」
   sync: 'M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5',
-  diagnose: 'M1 8h3l2-5 3 10 2-5h4',
-  audit: 'M3 2.5h10v13H3zM5.5 5.5h5M5.5 8.5h5M5.5 11.5h3',
 }
-// 「服务端管理」这一组页面全靠管理 API Key，没有就整组不显示。
-// 判断以后端为准：空 Key 和节点 Auth Key 都不算（后者管理接口一律 401）。
+// 「服务端管理」那几页（设备、路由、成员、钥匙、ACL）平时很少动，
+// 已经收进设置窗口，侧栏不再单开一组。这里留一份名单：
+// 总览的待处理、命令面板点过来时，统一转成「打开设置里的那一栏」
 const managePages = ['devices', 'routes', 'users', 'keys', 'api', 'acl']
 const hasAPIKey = computed(() => !!state.value?.hasApiKey)
 
@@ -205,21 +224,6 @@ const nav = computed(() => {
   const groups: { label: string; items: { key: string; label: string }[] }[] = [
     { label: '总览', items: [{ key: 'overview', label: '隧道总览' }] },
   ]
-  // 没有管理 API Key 时，这几个页面打开也只会是一串 401，
-  // 不如整组收起来，省得让人以为功能坏了
-  if (hasAPIKey.value) {
-    groups.push({
-      label: '服务端管理',
-      items: [
-        { key: 'devices', label: '设备管理' },
-        { key: 'routes', label: '子网路由' },
-        { key: 'users', label: '人员管理' },
-        { key: 'keys', label: '授权 Key' },
-        { key: 'api', label: 'API Key' },
-        { key: 'acl', label: 'ACL 策略' },
-      ],
-    })
-  }
   groups.push({
     label: '工作台',
     items: [
@@ -233,22 +237,20 @@ const nav = computed(() => {
 })
 // 诊断、记录、快捷键、关于都收在设置窗口里，侧栏只剩一枚齿轮按钮
 const meta: Record<string, [string, string]> = {
-  overview: ['隧道', '总览'], devices: ['服务端管理', '设备管理'],
-  routes: ['服务端管理', '子网路由'],
-  users: ['服务端管理', '人员管理'], keys: ['服务端管理', '密钥管理'],
-  api: ['服务端管理', '密钥管理'], acl: ['服务端管理', 'ACL 策略'],
+  overview: ['隧道', '总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'], sync: ['工作台', '数据传输'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
-const fixedLayout = computed(() => ['devices', 'users', 'keys', 'api', 'apps', 'acl'].includes(page.value))
+const fixedLayout = computed(() => ['apps'].includes(page.value))
 const crumb = computed(() => meta[page.value]?.[0] ?? '总览')
 const title = computed(() => meta[page.value]?.[1] ?? '总览')
-const manageTab = computed(() => ['devices', 'users', 'keys', 'api'].includes(page.value) ? page.value : 'devices')
-// 密钥被删、换到没配 Key 的服务端、或者填的是 Auth Key：当前页可能正好停在
-// 一个已经不该出现的地方，退回总览。
+// 服务端管理那一栏里正开着哪个页签（设备 / 路由 / …）
+const serverTab = ref('devices')
+// 密钥被删、换到没配 Key 的服务端、或者填的是 Auth Key：
+// 设置里那一栏已经不该出现，退回到连接设置。
 watch(hasAPIKey, (ok) => {
-  if (!ok && managePages.includes(page.value)) page.value = 'overview'
+  if (!ok && settingsSec.value === 'server') settingsSec.value = 'conn'
 })
 // 多服务端：顶栏那个胶囊点开就是切换器
 type Profile = { id: string; name: string; baseURL: string }
@@ -423,15 +425,7 @@ onMounted(async () => {
       } else if (target === 'settings') {
         openSettings('conn')
       } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
-        if (managePages.includes(target) && !hasAPIKey.value) {
-          const why = state.value?.apiKeyIssue
-          notify(why
-            ? `管理 API Key 不可用：${why}`
-            : '这台服务端没配管理 API Key，设备、人员、密钥和 ACL 暂时不显示')
-          page.value = 'overview'
-        } else {
-          page.value = target
-        }
+        go(target)
       }
     })
   } catch { /* 忽略 */ }
@@ -624,25 +618,22 @@ onUnmounted(() => {
                     @immerse="termBusy = $event" @side="setTermSide" />
         <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
-                  @navigate="page = $event" />
-        <Manage v-else-if="['devices','users','keys','api'].includes(page)" :tab="manageTab" :state="state"
-                @notify="notify" @navigate="page = $event" />
-        <Routes v-else-if="page === 'routes'" :state="state" @notify="notify" />
-        <Acl v-else-if="page === 'acl'" :state="state" @notify="notify" />
+                  @navigate="go" />
         <Apps v-else-if="page === 'apps'" :state="state" @notify="notify" />
         <Forwards v-else-if="page === 'forwards'" :state="state" @notify="notify" />
         <Transfer v-else-if="page === 'sync'" :state="state" @notify="notify" />
         <Overview v-else :state="state" @refresh="refresh" @notify="notify"
-                  @navigate="page = $event" />
+                  @navigate="go" />
         </template>
       </div>
     </main>
 
     <div v-if="switchOpen" class="menu-mask" @click="closeMenus"></div>
 
-    <SettingsWindow v-if="settingsOpen" v-model:section="settingsSec" :state="state"
+    <SettingsWindow v-if="settingsOpen" v-model:section="settingsSec" v-model:server-tab="serverTab"
+                    :state="state"
                     @close="settingsOpen = false" @notify="notify" @refresh="refresh"
-                    @navigate="(p: string) => { settingsOpen = false; page = p }"
+                    @navigate="go"
                     @open-update="openUpdate" @open-help="info = 'help'"
                     @bundle="exportBundle" />
     <InfoDialog v-if="info" :kind="info" :state="state" @close="info = ''"

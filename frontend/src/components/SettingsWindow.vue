@@ -5,6 +5,7 @@ import { useEsc } from '../esc'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
 import Audit from '../views/Audit.vue'
+import ServerPane from './ServerPane.vue'
 import ShortcutsPane from './ShortcutsPane.vue'
 import GeneralPane from './GeneralPane.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -12,10 +13,11 @@ import { useConfirm } from '../confirm'
 
 // 设置窗口：左边分栏，右边内容。
 // 原来这些都摊在「更多」菜单里，一列十项，既挡侧栏又不好找。
-const props = defineProps<{ state: State | null; section: string }>()
+const props = defineProps<{ state: State | null; section: string; serverTab: string }>()
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'update:section', v: string): void
+  (e: 'update:serverTab', v: string): void
   (e: 'notify', m: string): void
   (e: 'refresh'): void
   (e: 'navigate', page: string): void
@@ -24,16 +26,22 @@ const emit = defineEmits<{
   (e: 'bundle'): void
 }>()
 
-type SecKey = 'general' | 'conn' | 'keys' | 'diag' | 'audit' | 'about'
-const SECS: { key: SecKey; label: string }[] = [
+type SecKey = 'general' | 'conn' | 'server' | 'keys' | 'diag' | 'audit' | 'about'
+// 服务端管理那一栏全靠管理 API Key，没有就整栏收起来
+const SECS_ALL: { key: SecKey; label: string; needKey?: boolean }[] = [
   { key: 'general', label: '通用' },
   { key: 'conn', label: '连接' },
+  { key: 'server', label: '服务端管理', needKey: true },
   { key: 'keys', label: '快捷键' },
   { key: 'diag', label: '连接诊断' },
   { key: 'audit', label: '操作记录' },
   { key: 'about', label: '关于' },
 ]
-const sec = computed<SecKey>(() => (SECS.some((s) => s.key === props.section) ? (props.section as SecKey) : 'conn'))
+// 状态还没回来时先按有 Key 显示，免得刚打开设置栏位抖一下
+const secs = computed(() => SECS_ALL.filter(s => !s.needKey || !props.state || !!props.state.hasApiKey))
+const sec = computed<SecKey>(() => (SECS_ALL.some((s) => s.key === props.section) ? (props.section as SecKey) : 'conn'))
+// 管理页自带表头和滚动区，给它们一整块不留白的容器
+const fill = computed(() => sec.value === 'server')
 const fixed = computed(() => sec.value === 'diag' || sec.value === 'audit')
 
 const version = computed(() => props.state?.appVersion || '')
@@ -150,14 +158,17 @@ onMounted(() => {
 
       <div class="set-cols">
         <nav class="set-rail">
-          <button v-for="s in SECS" :key="s.key" class="set-nav" :class="{ on: sec === s.key }"
+          <button v-for="s in secs" :key="s.key" class="set-nav" :class="{ on: sec === s.key }"
                   @click="emit('update:section', s.key)">{{ s.label }}</button>
         </nav>
 
-        <section class="set-pane" :class="{ tight: fixed }">
+        <section class="set-pane" :class="{ tight: fixed, fill }">
           <GeneralPane v-if="sec === 'general'" @notify="(m: string) => emit('notify', m)" />
           <Settings v-else-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
                     @notify="(m: string) => emit('notify', m)" />
+          <ServerPane v-else-if="sec === 'server'" :tab="serverTab" :state="state"
+                      @update:tab="(v: string) => emit('update:serverTab', v)"
+                      @notify="(m: string) => emit('notify', m)" />
           <ShortcutsPane v-else-if="sec === 'keys'" @notify="(m: string) => emit('notify', m)" />
           <Diagnose v-else-if="sec === 'diag'" :state="state"
                     @notify="(m: string) => emit('notify', m)"
@@ -318,6 +329,8 @@ onMounted(() => {
 .set-pane { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 16px 18px; }
 /* 诊断和记录是「表头固定、只有表格滚」的整页：给它们一个满高容器，自己去滚 */
 .set-pane.tight { display: flex; flex-direction: column; padding: 12px 14px; overflow: hidden; }
+/* 服务端管理那一组页面自己带留白，外层不再套一层 */
+.set-pane.fill { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 
 /* ---------------- 关于 ---------------- */
 

@@ -7,7 +7,8 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { reloadTick, pendingDeviceQuery } from '../bus'
 
-const props = defineProps<{ tab: string; state: State | null }>()
+// bare：放进设置里时，页签由外面那排统一给，这里不再自己画一遍
+const props = defineProps<{ tab: string; state: State | null; bare?: boolean }>()
 const emit = defineEmits(['notify', 'navigate'])
 const devices = ref<Device[]>([])
 const users = ref<User[]>([])
@@ -797,7 +798,7 @@ function splitList(v: string) {
       </div>
     </div>
 
-    <div class="tabs" style="flex-shrink:0">
+    <div v-if="!bare" class="tabs" style="flex-shrink:0">
       <button class="tab" :class="{ active: tab === 'devices' }" @click="emit('navigate', 'devices')">设备管理</button>
       <button class="tab" :class="{ active: tab === 'users' }" @click="emit('navigate', 'users')">人员管理</button>
       <button class="tab" :class="{ active: tab === 'keys' }" @click="emit('navigate', 'keys')">授权 Key</button>

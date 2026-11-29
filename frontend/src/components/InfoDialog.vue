@@ -120,7 +120,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
               <ul>
                 <li><span class="hl">节点注册密钥 Auth Key</span>：让这台机器加入 tailnet。在服务端跑 <span class="mono">headscale preauthkeys create --user 1</span> 生成；留空则点连接时走浏览器授权，总览页会给出登录链接。</li>
-                <li><span class="hl">管理密钥 API Key</span>：调管理接口用，设备、人员、密钥、ACL 四个页面都依赖它。在服务端跑 <span class="mono">headscale apikeys create</span> 生成，格式是 <span class="mono">hskey-api-</span> 开头。</li>
+                <li><span class="hl">管理密钥 API Key</span>：调管理接口用，设置里「服务端管理」的几页都依赖它。在服务端跑 <span class="mono">headscale apikeys create</span> 生成，格式是 <span class="mono">hskey-api-</span> 开头。</li>
               </ul>
               <p style="margin-top:8px">
                 填完点保存，回「总览」点<span class="hl">连接</span>。
@@ -166,6 +166,10 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             <section class="help-sec" id="help-s3">
               <h4><span class="step">3</span>设备管理</h4>
               <p>
+                设备、人员、授权 Key、API Key、ACL 这五件事都在<span class="hl">设置 → 服务端管理</span>里，
+                顶上那排页签切换，跟「连接」放在一起，日常的主窗口不再占位置。
+              </p>
+              <p style="margin-top:8px">
                 列出 tailnet 里所有节点：设备名、归属成员、IP、连接方式（直连 / 中继）、标签、最后在线、在线状态。
                 上面一排可以按名字 / IP / 标签搜索，也能按状态、成员、标签筛选，右侧显示「在线 / 离线 / 过期」计数。
               </p>
@@ -206,7 +210,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <h4><span class="step">4</span>人员管理</h4>
               <p>
                 成员就是 headscale 的用户命名空间，设备归属在成员下，ACL 里引用成员也用这里的名字。
-                表格给出成员名、显示名称、邮箱、设备数（在线 / 总数）和创建时间；点设备数字会跳到设备页并按该成员筛好。
+                表格给出成员名、显示名称、邮箱、设备数（在线 / 总数）和创建时间；点设备数字会切到设备管理页并按该成员筛好。
               </p>
               <figure class="shot">
                 <img src="/help/manage-users.png" alt="人员管理" />
@@ -547,8 +551,9 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             <section class="help-sec" id="help-s14">
               <h4><span class="step">14</span>左下角那组按钮与快捷键</h4>
               <p>
-                <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，剩下的都收在左下角
-                <span class="hl">齿轮按钮</span>打开的设置窗口里：通用、连接、快捷键、连接诊断、操作记录、关于，
+                <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页：总览、应用管理、
+                终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在<span class="hl">设置 → 服务端管理</span>，
+                其余也在左下角<span class="hl">齿轮按钮</span>打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、操作记录、关于，
                 左侧换栏、右侧看内容，不用来回跳页。
               </p>
               <p style="margin-top:8px">
@@ -561,7 +566,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <p style="margin-top:8px">
                 点搜索框或者按 <span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> 打开<span class="hl">命令面板</span>：
                 一个框里搜页面、设备名、应用书签名，也能直接打「刷新」「连接」「诊断包」「切换主题」。
-                ↑↓ 选，回车执行，esc 关掉。搜到设备会跳到设备页并把名字填进搜索框，省得再打一遍。
+                ↑↓ 选，回车执行，esc 关掉。搜到设备会打开「设置 → 服务端管理 → 设备管理」，把名字填进搜索框，省得再打一遍。
               </p>
               <p style="margin-top:8px">
                 快捷键在「设置 → 快捷键」里改：点右侧的键位，按下新组合键就生效，按退格清空。
