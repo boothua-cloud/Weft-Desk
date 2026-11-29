@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api, type AuditEvent } from '../api'
 import { reloadTick } from '../bus'
 import Pick from '../components/Pick.vue'
+import { t } from '../i18n'
 
 const emit = defineEmits(['notify'])
 
@@ -14,15 +15,15 @@ const span = ref('7')
 const openRow = ref<number | null>(null)
 
 const resultOptions = [
-  { value: '', label: '全部结果' },
-  { value: 'ok', label: '成功' },
-  { value: 'fail', label: '失败' },
+  { value: '', label: t('全部结果') },
+  { value: 'ok', label: t('成功') },
+  { value: 'fail', label: t('失败') },
 ]
 const spanOptions = [
-  { value: '1', label: '今天' },
-  { value: '7', label: '近 7 天' },
-  { value: '30', label: '近 30 天' },
-  { value: '0', label: '全部' },
+  { value: '1', label: t('今天') },
+  { value: '7', label: t('近 7 天') },
+  { value: '30', label: t('近 30 天') },
+  { value: '0', label: t('全部') },
 ]
 
 // 记录里可能有服务端地址、设备名，关键字按整行匹配，省得记不住该搜哪一列
@@ -64,7 +65,7 @@ async function load() {
   try {
     items.value = await api.audit()
   } catch (err: any) {
-    emit('notify', '读取操作记录失败：' + (err?.message ?? err))
+    emit('notify', t('读取操作记录失败：') + (err?.message ?? err))
   } finally {
     const rest = 300 - (Date.now() - t0)
     if (rest > 0) await new Promise((r) => setTimeout(r, rest))
@@ -87,17 +88,17 @@ function csvCell(v: string): string {
 }
 
 async function exportCSV() {
-  const rows = [['时间', '动作', '对象', '服务端', '结果', '错误']]
+  const rows = [[t('时间'), t('动作'), t('对象'), t('服务端'), t('结果'), t('错误')]]
   for (const { e } of shown.value) {
-    rows.push([fmtWhen(e.time), e.action, e.target || e.detail, e.profile, e.result === 'fail' ? '失败' : '成功', e.error])
+    rows.push([fmtWhen(e.time), e.action, e.target || e.detail, e.profile, e.result === 'fail' ? t('失败') : t('成功'), e.error])
   }
   const body = '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
   const name = `weft-audit-${new Date().toISOString().slice(0, 10)}.csv`
   try {
     const path = await api.exportText(name, body)
-    emit('notify', path ? `已导出到 ${path}` : '已取消')
+    emit('notify', path ? t('已导出到 {path}', { path }) : t('已取消'))
   } catch (err: any) {
-    emit('notify', '导出失败：' + (err?.message ?? err))
+    emit('notify', t('导出失败：') + (err?.message ?? err))
   }
 }
 </script>
@@ -107,36 +108,36 @@ async function exportCSV() {
     <div class="spread" style="margin-bottom:14px;flex-shrink:0">
       <div class="row" style="gap:10px">
         <span class="faint" style="font-size:11.5px">
-          共 {{ items.length }} 条{{ failCount ? `，其中 ${failCount} 条失败` : '' }}
+          {{ failCount ? t('共 {n} 条，其中 {f} 条失败', { n: items.length, f: failCount }) : t('共 {n} 条', { n: items.length }) }}
         </span>
       </div>
       <div class="row">
         <button class="btn" :disabled="loading" @click="load">
-          <span v-if="loading" class="spinner"></span>{{ loading ? '刷新中…' : '刷新' }}
+          <span v-if="loading" class="spinner"></span>{{ loading ? t('刷新中…') : t('刷新') }}
         </button>
-        <button class="btn primary" :disabled="!shown.length" @click="exportCSV">导出 CSV</button>
+        <button class="btn primary" :disabled="!shown.length" @click="exportCSV">{{ t('导出 CSV') }}</button>
       </div>
     </div>
 
     <div class="filter-bar">
       <input class="input" style="width:260px" v-model="keyword"
-             placeholder="搜索动作 / 对象 / 服务端 / 错误…" />
+             :placeholder="t('搜索动作 / 对象 / 服务端 / 错误…')" />
       <div style="width:132px"><Pick v-model="result" :options="resultOptions" /></div>
       <div style="width:132px"><Pick v-model="span" :options="spanOptions" /></div>
       <button v-if="keyword || result || span !== '7'" class="btn ghost sm"
-              @click="keyword = ''; result = ''; span = '7'">清空条件</button>
-      <span class="faint" style="margin-left:auto;font-size:11px">只留最近 2000 条</span>
+              @click="keyword = ''; result = ''; span = '7'">{{ t('清空条件') }}</button>
+      <span class="faint" style="margin-left:auto;font-size:11px">{{ t('只留最近 2000 条') }}</span>
     </div>
 
     <div class="card table-scroll" style="padding:0;position:relative">
-      <div v-if="loading" class="load-overlay"><span class="spinner"></span>加载中…</div>
+      <div v-if="loading" class="load-overlay"><span class="spinner"></span>{{ t('加载中…') }}</div>
       <table class="tbl">
         <thead><tr>
-          <th style="width:130px">时间</th>
-          <th style="width:150px">动作</th>
-          <th>对象</th>
-          <th style="width:150px">服务端</th>
-          <th style="width:70px">结果</th>
+          <th style="width:130px">{{ t('时间') }}</th>
+          <th style="width:150px">{{ t('动作') }}</th>
+          <th>{{ t('对象') }}</th>
+          <th style="width:150px">{{ t('服务端') }}</th>
+          <th style="width:70px">{{ t('结果') }}</th>
         </tr></thead>
         <tbody>
           <template v-for="{ e, i } in shown" :key="i">
@@ -151,7 +152,7 @@ async function exportCSV() {
               <td class="faint" style="font-size:11px">{{ e.profile || '—' }}</td>
               <td>
                 <span class="tag" :class="e.result === 'fail' ? 'red' : 'green'">
-                  {{ e.result === 'fail' ? '失败' : '成功' }}
+                  {{ e.result === 'fail' ? t('失败') : t('成功') }}
                 </span>
               </td>
             </tr>
@@ -167,8 +168,8 @@ async function exportCSV() {
               <div class="empty-state">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.4" stroke-linecap="round"><path d="M4 5h16M4 10h16M4 15h10M4 20h6"/></svg>
-                <b>{{ items.length ? '没有符合条件的记录' : '还没有操作记录' }}</b>
-                <span>{{ items.length ? '换个关键字或时间范围试试' : '改配置、动设备、存策略这些操作都会被记下来' }}</span>
+                <b>{{ items.length ? t('没有符合条件的记录') : t('还没有操作记录') }}</b>
+                <span>{{ items.length ? t('换个关键字或时间范围试试') : t('改配置、动设备、存策略这些操作都会被记下来') }}</span>
               </div>
             </td>
           </tr>

@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { api } from '../api'
 import { useEsc } from '../esc'
+import { t } from '../i18n'
 
 type Row = { id: string; name: string; baseURL: string; hostname?: string; allowInsecure?: boolean; caCert?: string; controlInsecure?: boolean }
 
@@ -81,17 +82,17 @@ async function toggleReveal(kind: 'api' | 'auth') {
     const msg = String(err?.message ?? err)
     revealErr.value = {
       ...revealErr.value,
-      [kind]: msg.includes('尚未设置')
-        ? `这个服务端还没保存 ${kind === 'api' ? 'API Key' : 'Auth Key'}`
-        : '读取失败：' + msg,
+      [kind]: msg.includes(t('尚未设置'))
+        ? t('这个服务端还没保存 {what}', { what: kind === 'api' ? 'API Key' : 'Auth Key' })
+        : t('读取失败：') + msg,
     }
   }
 }
 
 async function save() {
   if (saving.value) return
-  if (!name.value.trim()) { emit('notify', '给这个服务端起个名字'); return }
-  if (!baseURL.value.trim()) { emit('notify', '服务地址不能为空'); return }
+  if (!name.value.trim()) { emit('notify', t('给这个服务端起个名字')); return }
+  if (!baseURL.value.trim()) { emit('notify', t('服务地址不能为空')); return }
   saving.value = true
   try {
     await api.saveProfileRaw(JSON.stringify({
@@ -109,7 +110,7 @@ async function save() {
     }))
     emit('saved')
   } catch (err: any) {
-    emit('notify', '保存失败：' + (err?.message ?? err))
+    emit('notify', t('保存失败：') + (err?.message ?? err))
   } finally {
     saving.value = false
   }
@@ -122,117 +123,115 @@ async function save() {
       <button class="modal-x" @click="emit('close')">✕</button>
 
       <header class="pf-head">
-        <h2>{{ profile?.id ? '编辑服务端' : '新增服务端' }}</h2>
+        <h2>{{ profile?.id ? t('编辑服务端') : t('新增服务端') }}</h2>
         <p class="pf-lead">
-          {{ profile?.id ? '保存后立即重连（当前服务端）' : '每个服务端有独立的节点身份，互不影响' }}
+          {{ profile?.id ? t('保存后立即重连（当前服务端）') : t('每个服务端有独立的节点身份，互不影响') }}
         </p>
       </header>
 
       <section class="pf-sec">
         <div class="pf-grid">
           <div class="pf-field">
-            <label class="field-label">显示名称</label>
-            <input class="input" v-model="name" placeholder="公司内网 / 测试环境" />
+            <label class="field-label">{{ t('显示名称') }}</label>
+            <input class="input" v-model="name" :placeholder="t('公司内网 / 测试环境')" />
           </div>
           <div class="pf-field">
-            <label class="field-label">本节点名称 <span class="pf-en">Hostname</span></label>
-            <input class="input mono" v-model="hostname" placeholder="留空用本机名" />
+            <label class="field-label">{{ t('本节点名称') }} <span class="pf-en">Hostname</span></label>
+            <input class="input mono" v-model="hostname" :placeholder="t('留空用本机名')" />
           </div>
         </div>
         <div class="pf-field">
-          <label class="field-label">服务地址 <span class="pf-en">Base URL</span></label>
+          <label class="field-label">{{ t('服务地址') }} <span class="pf-en">Base URL</span></label>
           <input class="input mono" v-model="baseURL" placeholder="https://headscale.example.com" />
           <p v-if="plainHTTP" class="pf-hint warn">
-            这是明文 http：管理密钥会以请求头形式在网络上直传。只在完全可信的内网里这么填。
+            {{ t('这是明文 http：管理密钥会以请求头形式在网络上直传。只在完全可信的内网里这么填。') }}
           </p>
         </div>
       </section>
 
       <section class="pf-sec">
-        <div class="pf-sec-title">凭证</div>
+        <div class="pf-sec-title">{{ t('凭证') }}</div>
 
         <div class="pf-field">
           <div class="pf-label-row">
-            <label class="field-label">节点注册密钥 <span class="pf-en">Auth Key</span></label>
+            <label class="field-label">{{ t('节点注册密钥') }} <span class="pf-en">Auth Key</span></label>
             <div class="pf-actions">
               <button v-if="profile?.id" type="button" class="pf-link" @click="toggleReveal('auth')">
-                {{ shownKey.auth ? '隐藏' : '显示' }}
+                {{ shownKey.auth ? t('隐藏') : t('显示') }}
               </button>
               <button v-if="profile?.id" type="button" class="pf-link" :class="{ danger: clearAuth }"
                       @click="clearAuth = !clearAuth; clearAuth && (authKey = '')">
-                {{ clearAuth ? '取消清空' : '清空' }}
+                {{ clearAuth ? t('取消清空') : t('清空') }}
               </button>
             </div>
           </div>
           <input class="input" :type="shownKey.auth ? 'text' : 'password'" v-model="authKey"
                  :disabled="clearAuth"
-                 :placeholder="clearAuth ? '保存后清空' : profile?.id ? '留空表示不修改' : '可留空，走浏览器授权'" />
-          <p v-if="clearAuth" class="pf-hint warn">保存后删除，下次连接改为浏览器授权</p>
+                 :placeholder="clearAuth ? t('保存后清空') : profile?.id ? t('留空表示不修改') : t('可留空，走浏览器授权')" />
+          <p v-if="clearAuth" class="pf-hint warn">{{ t('保存后删除，下次连接改为浏览器授权') }}</p>
           <p v-else-if="revealErr.auth" class="pf-hint warn">{{ revealErr.auth }}</p>
-          <p v-else class="pf-hint">留空则走服务端授权：总览页给出登录链接，在浏览器里确认即可完成注册</p>
+          <p v-else class="pf-hint">{{ t('留空则走服务端授权：总览页给出登录链接，在浏览器里确认即可完成注册') }}</p>
         </div>
 
         <div class="pf-field">
           <div class="pf-label-row">
-            <label class="field-label">管理密钥 <span class="pf-en">API Key</span></label>
+            <label class="field-label">{{ t('管理密钥') }} <span class="pf-en">API Key</span></label>
             <div class="pf-actions">
               <button v-if="profile?.id" type="button" class="pf-link" @click="toggleReveal('api')">
-                {{ shownKey.api ? '隐藏' : '显示' }}
+                {{ shownKey.api ? t('隐藏') : t('显示') }}
               </button>
               <button v-if="profile?.id" type="button" class="pf-link" :class="{ danger: clearApi }"
                       @click="clearApi = !clearApi; clearApi && (apiKey = '')">
-                {{ clearApi ? '取消清空' : '清空' }}
+                {{ clearApi ? t('取消清空') : t('清空') }}
               </button>
             </div>
           </div>
           <input class="input" :type="shownKey.api ? 'text' : 'password'" v-model="apiKey"
                  :disabled="clearApi"
-                 :placeholder="clearApi ? '保存后清空' : profile?.id ? '留空表示不修改' : 'hskey-api-…'" />
-          <p v-if="clearApi" class="pf-hint warn">保存后删除该 Key，设备管理、人员管理、密钥管理和 ACL 策略将不再显示</p>
+                 :placeholder="clearApi ? t('保存后清空') : profile?.id ? t('留空表示不修改') : 'hskey-api-…'" />
+          <p v-if="clearApi" class="pf-hint warn">{{ t('保存后删除该 Key，设备管理、人员管理、密钥管理和 ACL 策略将不再显示') }}</p>
           <p v-else-if="revealErr.api" class="pf-hint warn">{{ revealErr.api }}</p>
           <p v-else-if="keyHint === 'auth'" class="pf-hint warn">
-            这是节点注册用的 Auth Key，管理接口不接受；请填 <code>headscale apikeys create</code> 生成的 Key
+            {{ t('这是节点注册用的 Auth Key，管理接口不接受；请填 {cmd} 生成的 Key', { cmd: 'headscale apikeys create' }) }}
           </p>
           <p v-else-if="keyHint === 'shape'" class="pf-hint warn">
-            格式不正确：headscale 的管理 Key 以 <code>hskey-</code> 开头，保存后会被服务端拒绝
+            {{ t('格式不正确：headscale 的管理 Key 以 {prefix} 开头，保存后会被服务端拒绝', { prefix: 'hskey-' }) }}
           </p>
-          <p v-else class="pf-hint">填了可用 Key 才会显示设备管理、人员管理、密钥管理和 ACL 策略</p>
+          <p v-else class="pf-hint">{{ t('填了可用 Key 才会显示设备管理、人员管理、密钥管理和 ACL 策略') }}</p>
         </div>
       </section>
 
       <section class="pf-sec">
-        <div class="pf-sec-title">服务端证书</div>
+        <div class="pf-sec-title">{{ t('服务端证书') }}</div>
         <div class="pf-inline" style="padding-top:0;border-top:0">
           <div style="min-width:0">
-            <span class="pf-switch-title">服务端用自签证书</span>
-            <p class="pf-hint" style="margin-top:4px">地址是 https、证书不是公网 CA 签的，就打开</p>
+            <span class="pf-switch-title">{{ t('服务端用自签证书') }}</span>
+            <p class="pf-hint" style="margin-top:4px">{{ t('地址是 https、证书不是公网 CA 签的，就打开') }}</p>
           </div>
           <button class="switch" :class="{ on: selfSigned }" @click="selfSigned = !selfSigned"></button>
         </div>
         <div v-if="selfSigned" class="pf-field">
-          <label class="field-label">CA 证书 <span class="pf-en">PEM</span></label>
+          <label class="field-label">{{ t('CA 证书') }} <span class="pf-en">PEM</span></label>
           <textarea class="input mono" rows="4" v-model="caCert"
                     placeholder="-----BEGIN CERTIFICATE-----"></textarea>
           <p class="pf-hint">
-            贴了只认这份 CA；留空就不校验证书，能连上但挡不住中间人。
-            caddy 的 CA 在 <code>~/.local/share/caddy/pki/authorities/local/root.crt</code>，
-            mkcert 的用 <code>mkcert -CAROOT</code> 找。
+            {{ t('贴了只认这份 CA；留空就不校验证书，能连上但挡不住中间人。caddy 的 CA 在 {caddy}，mkcert 的用 {mkcert} 找。', { caddy: '~/.local/share/caddy/pki/authorities/local/root.crt', mkcert: 'mkcert -CAROOT' }) }}
           </p>
         </div>
       </section>
 
       <section class="pf-sec pf-inline">
         <div style="min-width:0">
-          <span class="pf-switch-title">信任内网应用的自签证书</span>
-          <p class="pf-hint" style="margin-top:4px">应用窗口打开内网 https 站点时不报错</p>
+          <span class="pf-switch-title">{{ t('信任内网应用的自签证书') }}</span>
+          <p class="pf-hint" style="margin-top:4px">{{ t('应用窗口打开内网 https 站点时不报错') }}</p>
         </div>
         <button class="switch" :class="{ on: allowInsecure }" @click="allowInsecure = !allowInsecure"></button>
       </section>
 
       <footer class="pf-foot">
-        <button class="btn" @click="emit('close')">取消</button>
+        <button class="btn" @click="emit('close')">{{ t('取消') }}</button>
         <button class="btn primary" :disabled="saving" @click="save">
-          <span v-if="saving" class="spinner"></span>{{ saving ? '保存中…' : '保存' }}
+          <span v-if="saving" class="spinner"></span>{{ saving ? t('保存中…') : t('保存') }}
         </button>
       </footer>
     </div>

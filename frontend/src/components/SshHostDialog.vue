@@ -4,6 +4,7 @@ import { api, type SshHost } from '../api'
 import { useEsc } from '../esc'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
+import { t } from '../i18n'
 
 // 添加/编辑一台服务器的配置。密码和私钥口令不在这里显示已有值：
 // 钥匙串里的密码不会再传出来，编辑时留空表示「不改」。
@@ -59,17 +60,17 @@ function retrust() {
   const id = props.host?.id
   if (!id) return
   askConfirm({
-    title: `重新信任「${form.name || form.host}」？`,
-    desc: '下次连上会把新密钥记下来。\n只在确认这台机器确实是你自己的时候点。',
-    ok: '重新信任',
+    title: t('重新信任「{name}」？', { name: form.name || form.host }),
+    desc: t('下次连上会把新密钥记下来。\n只在确认这台机器确实是你自己的时候点。'),
+    ok: t('重新信任'),
     action: async () => {
       try {
         await api.sshTrustHost(id)
         fingerprint.value = ''
-        emit('notify', '已重新信任，下次连接会记下新密钥')
+        emit('notify', t('已重新信任，下次连接会记下新密钥'))
         emit('trusted')
       } catch (e: any) {
-        emit('notify', '操作失败：' + (e?.message ?? e))
+        emit('notify', t('操作失败：') + (e?.message ?? e))
       }
     },
   })
@@ -88,16 +89,16 @@ async function pickKey() {
     const p = await api.sshPickKeyFile()
     if (p) { form.keyPath = p; pasteMode.value = false }
   } catch (e: any) {
-    emit('notify', '选文件失败：' + (e?.message ?? e))
+    emit('notify', t('选文件失败：') + (e?.message ?? e))
   }
 }
 
 // persist 只管落盘，不关弹窗：测试连接前也要先存一次。
 async function persist(): Promise<SshHost | null> {
-  if (!form.host.trim()) { emit('notify', '地址不能为空'); return null }
-  if (!form.user.trim()) { emit('notify', '用户名不能为空'); return null }
+  if (!form.host.trim()) { emit('notify', t('地址不能为空')); return null }
+  if (!form.user.trim()) { emit('notify', t('用户名不能为空')); return null }
   if (form.auth === 'key' && !pasteMode.value && !form.keyPath.trim()) {
-    emit('notify', '私钥登录要指定私钥文件'); return null
+    emit('notify', t('私钥登录要指定私钥文件')); return null
   }
   saving.value = true
   try {
@@ -119,7 +120,7 @@ async function persist(): Promise<SshHost | null> {
     }
     return saved
   } catch (e: any) {
-    emit('notify', '保存失败：' + (e?.message ?? e))
+    emit('notify', t('保存失败：') + (e?.message ?? e))
     return null
   } finally {
     saving.value = false
@@ -129,7 +130,7 @@ async function persist(): Promise<SshHost | null> {
 async function save() {
   const saved = await persist()
   if (!saved) return
-  emit('notify', isEdit.value ? '已保存' : '已添加 ' + saved.name)
+  emit('notify', isEdit.value ? t('已保存') : t('已添加 ') + saved.name)
   emit('saved', saved)
 }
 
@@ -138,12 +139,12 @@ async function save() {
 async function test() {
   const saved = await persist()
   if (!saved) return
-  testing.value = { state: 'busy', text: '正在连…' }
+  testing.value = { state: 'busy', text: t('正在连…') }
   try {
     const res = await api.sshTest(saved.id, '')
     testing.value = res.ok
-      ? { state: 'ok', text: '测试成功' }
-      : { state: 'bad', text: res.message || '连接失败' }
+      ? { state: 'ok', text: t('测试成功') }
+      : { state: 'bad', text: res.message || t('连接失败') }
   } catch (e: any) {
     testing.value = { state: 'bad', text: String(e?.message ?? e) }
   }
@@ -155,12 +156,12 @@ async function test() {
     <div class="modal host-modal">
       <div class="spread" style="margin-bottom:18px">
         <div>
-          <b style="font-size:14px">{{ isEdit ? '编辑服务器' : '添加服务器' }}</b>
+          <b style="font-size:14px">{{ isEdit ? t('编辑服务器') : t('添加服务器') }}</b>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
-            密码和口令存在系统钥匙串，不进配置文件
+            {{ t('密码和口令存在系统钥匙串，不进配置文件') }}
           </div>
         </div>
-        <button class="icon-btn" title="关闭" @click="emit('close')">
+        <button class="icon-btn" :title="t('关闭')" @click="emit('close')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
         </button>
@@ -168,29 +169,29 @@ async function test() {
 
       <div class="hm-grid">
         <label class="hm-f">
-          <span>名称</span>
-          <input v-model="form.name" class="input" placeholder="留空就用 用户名@地址" />
+          <span>{{ t('名称') }}</span>
+          <input v-model="form.name" class="input" :placeholder="t('留空就用 用户名@地址')" />
         </label>
 
         <label class="hm-f">
-          <span>分组</span>
-          <input v-model="form.group" class="input" placeholder="可选，比如「内网」" />
+          <span>{{ t('分组') }}</span>
+          <input v-model="form.group" class="input" :placeholder="t('可选，比如「内网」')" />
         </label>
 
         <label class="hm-f hm-wide">
-          <span>地址</span>
+          <span>{{ t('地址') }}</span>
           <div class="hm-addr">
-            <input v-model="form.host" class="input mono" placeholder="100.x / 域名 / IP" />
+            <input v-model="form.host" class="input mono" :placeholder="t('100.x / 域名 / IP')" />
             <div class="hm-port">
               <input v-model="form.port" class="input mono" type="number" placeholder="22" />
             </div>
             <div class="menu-wrap">
-              <button class="btn sm" @click="peerOpen = !peerOpen" :title="'从 tailnet 设备里选'">
-                从设备选
+              <button class="btn sm" @click="peerOpen = !peerOpen" :title="t('从 tailnet 设备里选')">
+                {{ t('从设备选') }}
               </button>
               <div v-if="peerOpen" class="hm-peers">
                 <div v-if="!peerList.length" class="faint" style="padding:8px 10px;font-size:11px">
-                  隧道没连着，拿不到设备列表
+                  {{ t('隧道没连着，拿不到设备列表') }}
                 </div>
                 <button v-for="p in peerList" :key="p.ip" class="hm-peer" @click="pickPeer(p)">
                   <span class="th-dot" :class="{ on: p.online }"></span>
@@ -203,48 +204,48 @@ async function test() {
         </label>
 
         <label class="hm-f hm-wide">
-          <span>用户名</span>
+          <span>{{ t('用户名') }}</span>
           <input v-model="form.user" class="input mono" placeholder="root" />
         </label>
       </div>
 
       <div class="hm-seg">
-        <button :class="{ on: form.auth === 'password' }" @click="form.auth = 'password'">密码登录</button>
-        <button :class="{ on: form.auth === 'key' }" @click="form.auth = 'key'">私钥登录</button>
+        <button :class="{ on: form.auth === 'password' }" @click="form.auth = 'password'">{{ t('密码登录') }}</button>
+        <button :class="{ on: form.auth === 'key' }" @click="form.auth = 'key'">{{ t('私钥登录') }}</button>
       </div>
 
       <div v-if="form.auth === 'password'" class="hm-block">
         <label class="hm-f">
-          <span>密码</span>
+          <span>{{ t('密码') }}</span>
           <input v-model="password" class="input" type="password" autocomplete="new-password"
-                 :placeholder="hasSavedPw ? '已保存，留空表示不改' : '现在不填也行，第一次连的时候会问'" />
+                 :placeholder="hasSavedPw ? t('已保存，留空表示不改') : t('现在不填也行，第一次连的时候会问')" />
         </label>
       </div>
 
       <div v-else class="hm-block">
         <div class="hm-seg sm">
-          <button :class="{ on: !pasteMode }" @click="pasteMode = false">用文件</button>
-          <button :class="{ on: pasteMode }" @click="pasteMode = true">粘贴内容</button>
+          <button :class="{ on: !pasteMode }" @click="pasteMode = false">{{ t('用文件') }}</button>
+          <button :class="{ on: pasteMode }" @click="pasteMode = true">{{ t('粘贴内容') }}</button>
         </div>
         <div v-if="!pasteMode" class="hm-addr" style="margin-top:8px">
           <input v-model="form.keyPath" class="input mono" placeholder="~/.ssh/id_ed25519" />
-          <button class="btn sm" @click="pickKey">选择</button>
+          <button class="btn sm" @click="pickKey">{{ t('选择') }}</button>
         </div>
         <textarea v-else v-model="form.keyData" class="input hm-key mono" rows="6"
                   placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"></textarea>
         <label class="hm-f" style="margin-top:8px">
-          <span>私钥口令</span>
+          <span>{{ t('私钥口令') }}</span>
           <input v-model="passphrase" class="input" type="password" autocomplete="new-password"
-                 placeholder="没设口令就留空" />
+                 :placeholder="t('没设口令就留空')" />
         </label>
       </div>
 
       <div v-if="isEdit" class="hm-keyinfo">
         <div>
-          <span>主机密钥</span>
-          <div class="mono">{{ fingerprint || '还没有记下，下次连上会自动记住' }}</div>
+          <span>{{ t('主机密钥') }}</span>
+          <div class="mono">{{ fingerprint || t('还没有记下，下次连上会自动记住') }}</div>
         </div>
-        <button v-if="fingerprint" class="btn sm" style="flex:none" @click="retrust">重新信任</button>
+        <button v-if="fingerprint" class="btn sm" style="flex:none" @click="retrust">{{ t('重新信任') }}</button>
       </div>
 
       <div v-if="testing" class="hm-test" :class="testing.state">
@@ -254,12 +255,12 @@ async function test() {
 
       <div class="row" style="justify-content:space-between;margin-top:20px">
         <div class="row" style="gap:8px">
-          <button class="btn" :disabled="saving || testing?.state === 'busy'" @click="test">测试连接</button>
+          <button class="btn" :disabled="saving || testing?.state === 'busy'" @click="test">{{ t('测试连接') }}</button>
         </div>
         <div class="row" style="gap:8px">
-          <button class="btn" :disabled="saving" @click="emit('close')">取消</button>
+          <button class="btn" :disabled="saving" @click="emit('close')">{{ t('取消') }}</button>
           <button class="btn primary" :disabled="saving" @click="save">
-            <span v-if="saving" class="spinner" style="margin-right:6px"></span>保存
+            <span v-if="saving" class="spinner" style="margin-right:6px"></span>{{ t('保存') }}
           </button>
         </div>
       </div>

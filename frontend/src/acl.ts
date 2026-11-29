@@ -7,6 +7,8 @@
 //      autoApprovers、nodeAttrs、tests…）原样保留，保存时一起写回；
 //   3. 规则里表单不认识的字段（比如用 ip 代替 dst）也原样保留，不丢配置。
 
+import { t as tr, clauseSep, joinList } from './i18n'
+
 export interface AclEntry {
   name: string
   values: string[]
@@ -157,11 +159,11 @@ export function tagKey(name: string): string {
 
 function readEntries(raw: unknown, key: string, kind: 'group' | 'tag'): { entries: AclEntry[]; error?: string } {
   if (raw === undefined) return { entries: [] }
-  if (!isObject(raw)) return { entries: [], error: `${key} 不是对象，无法用表单编辑` }
+  if (!isObject(raw)) return { entries: [], error: tr('{key} 不是对象，无法用表单编辑', { key: key }) }
   const fix = kind === 'group' ? groupKey : tagKey
   const entries: AclEntry[] = []
   for (const [name, v] of Object.entries(raw)) {
-    if (!isStringArray(v)) return { entries: [], error: `${key} 里「${name}」的值不是字符串数组，无法用表单编辑` }
+    if (!isStringArray(v)) return { entries: [], error: tr('{key} 里「{name}」的值不是字符串数组，无法用表单编辑', { key: key, name: name }) }
     const fixed = fix(name)
     // groups / tagOwners 里的值都是身份（成员、特殊组），统一成带 @ 的写法
     const values = v.map(userToken)
@@ -199,17 +201,17 @@ function refToken(token: string, refs: Map<string, string>): string {
 
 function readRules(raw: unknown, refs: Map<string, string> = new Map()): { rules: AclRule[]; error?: string; hasIP: boolean } {
   if (raw === undefined) return { rules: [], hasIP: false }
-  if (!Array.isArray(raw)) return { rules: [], error: 'acls 不是数组，无法用表单编辑', hasIP: false }
+  if (!Array.isArray(raw)) return { rules: [], error: tr('acls 不是数组，无法用表单编辑'), hasIP: false }
   const rules: AclRule[] = []
   let hasIP = false
   for (let i = 0; i < raw.length; i++) {
     const r = raw[i]
-    const at = `acls 第 ${i + 1} 条`
-    if (!isObject(r)) return { rules: [], error: `${at}不是对象，无法用表单编辑`, hasIP }
+    const at = tr('acls 第 {n} 条', { n: i + 1 })
+    if (!isObject(r)) return { rules: [], error: tr('{at}不是对象，无法用表单编辑', { at: at }), hasIP }
     const src = r.src
     const dst = r.dst
-    if (src !== undefined && !isStringArray(src)) return { rules: [], error: `${at}的 src 不是字符串数组`, hasIP }
-    if (dst !== undefined && !isStringArray(dst)) return { rules: [], error: `${at}的 dst 不是字符串数组`, hasIP }
+    if (src !== undefined && !isStringArray(src)) return { rules: [], error: tr('{at}的 src 不是字符串数组', { at: at }), hasIP }
+    if (dst !== undefined && !isStringArray(dst)) return { rules: [], error: tr('{at}的 dst 不是字符串数组', { at: at }), hasIP }
     if (dst === undefined && r.ip !== undefined) hasIP = true
     const extra: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(r)) {
@@ -278,9 +280,9 @@ export function parseAcl(text: string): ParseResult {
   try {
     root = JSON.parse(stripTrailingCommas(stripped.text))
   } catch (err: any) {
-    return { ok: false, error: '策略不是合法 JSON：' + (err?.message ?? err) }
+    return { ok: false, error: tr('策略不是合法 JSON：') + (err?.message ?? err) }
   }
-  if (!isObject(root)) return { ok: false, error: '策略根节点不是对象' }
+  if (!isObject(root)) return { ok: false, error: tr('策略根节点不是对象') }
 
   const groups = readEntries(root.groups, 'groups', 'group')
   if (groups.error) return { ok: false, error: groups.error }
@@ -402,35 +404,35 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
   const dup = new Set<string>()
   form.groups.forEach((g, gi) => {
     const n = g.name.trim()
-    if (!n) { issues.push({ level: 'error', text: '有用户组没填名字' }); return }
+    if (!n) { issues.push({ level: 'error', text: tr('有用户组没填名字') }); return }
     const k = groupKey(n)
     if (k !== n) {
       issues.push({
         level: 'warn',
-        text: `「${n}」会补成 ${k}（服务端要求 group: 开头）`,
-        fix: { id: 'group-prefix', label: `改成 ${k}`, at: gi, to: k },
+        text: tr('「{n}」会补成 {k}（服务端要求 group: 开头）', { n: n, k: k }),
+        fix: { id: 'group-prefix', label: tr('改成 {k}', { k: k }), at: gi, to: k },
       })
     }
-    if (dup.has(k)) issues.push({ level: 'error', text: `用户组「${k}」重复定义` })
+    if (dup.has(k)) issues.push({ level: 'error', text: tr('用户组「{k}」重复定义', { k: k }) })
     dup.add(k)
-    if (!g.values.length) issues.push({ level: 'warn', text: `用户组「${k}」没有成员` })
+    if (!g.values.length) issues.push({ level: 'warn', text: tr('用户组「{k}」没有成员', { k: k }) })
   })
 
   const dupTag = new Set<string>()
   form.tagOwners.forEach((t, ti) => {
     const n = t.name.trim()
-    if (!n) { issues.push({ level: 'error', text: '有标签没填名字' }); return }
+    if (!n) { issues.push({ level: 'error', text: tr('有标签没填名字') }); return }
     const k = tagKey(n)
     if (k !== n) {
       issues.push({
         level: 'warn',
-        text: `「${n}」会补成 ${k}（服务端要求 tag: 开头）`,
-        fix: { id: 'tag-prefix', label: `改成 ${k}`, at: ti, to: k },
+        text: tr('「{n}」会补成 {k}（服务端要求 tag: 开头）', { n: n, k: k }),
+        fix: { id: 'tag-prefix', label: tr('改成 {k}', { k: k }), at: ti, to: k },
       })
     }
-    if (dupTag.has(k)) issues.push({ level: 'error', text: `标签「${k}」重复定义` })
+    if (dupTag.has(k)) issues.push({ level: 'error', text: tr('标签「{k}」重复定义', { k: k }) })
     dupTag.add(k)
-    if (!t.values.length) issues.push({ level: 'warn', text: `标签「${k}」没有归属` })
+    if (!t.values.length) issues.push({ level: 'warn', text: tr('标签「{k}」没有归属', { k: k }) })
   })
 
   // hosts 别名：名字重复会互相覆盖，地址写错规则就指到别处去
@@ -438,26 +440,26 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
   for (const h of form.hosts) {
     const n = h.name.trim()
     const a = h.addr.trim()
-    if (!n) { issues.push({ level: 'error', text: '有条别名没填名字' }); continue }
-    if (hostNames.has(n)) issues.push({ level: 'error', text: `别名「${n}」重复定义` })
+    if (!n) { issues.push({ level: 'error', text: tr('有条别名没填名字') }); continue }
+    if (hostNames.has(n)) issues.push({ level: 'error', text: tr('别名「{n}」重复定义', { n: n }) })
     hostNames.add(n)
-    if (!a) issues.push({ level: 'warn', text: `别名「${n}」没填地址` })
-    else if (!IP_LIKE.test(a)) issues.push({ level: 'warn', text: `别名「${n}」的地址「${a}」不像 IP` })
+    if (!a) issues.push({ level: 'warn', text: tr('别名「{n}」没填地址', { n: n }) })
+    else if (!IP_LIKE.test(a)) issues.push({ level: 'warn', text: tr('别名「{n}」的地址「{a}」不像 IP', { n: n, a: a }) })
   }
 
   // 自动批准里写 tag: 或人名。标签没在 tagOwners 里定义，服务端直接拒
   const checkApprovers = (values: string[], label: string) => {
     for (const v of values) {
       if (v.startsWith('tag:') && !tagNames.has(v)) {
-        issues.push({ level: 'warn', text: `自动批准${label}的 ${v} 没在 tagOwners 里定义` })
+        issues.push({ level: 'warn', text: tr('自动批准{label}的 {v} 没在 tagOwners 里定义', { label: label, v: v }) })
       }
       if (v.startsWith('group:') && !groupNames.has(v)) {
-        issues.push({ level: 'warn', text: `自动批准${label}的 ${v} 没定义` })
+        issues.push({ level: 'warn', text: tr('自动批准{label}的 {v} 没定义', { label: label, v: v }) })
       }
     }
   }
-  checkApprovers(form.approvers.routes, '子网路由')
-  checkApprovers(form.approvers.exitNode, '出口节点')
+  checkApprovers(form.approvers.routes, tr('子网路由'))
+  checkApprovers(form.approvers.exitNode, tr('出口节点'))
 
   const members = new Set<string>()
   for (const v of [...(ctx.members ?? []), ...form.groups.flatMap((g) => g.values)]) {
@@ -479,7 +481,9 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
   }
   const unknownMember = (v: string): string => {
     const hint = near(v)
-    return `「${tokenLabel(v)}」服务端不认识，可能写错了${hint ? `（服务端里叫「${hint}」）` : ''}`
+    return hint
+      ? tr('服务端不认识，可能写错了（服务端里叫「{hint}」）', { hint })
+      : tr('服务端不认识，可能写错了')
   }
   const knownDst = new Set([...(ctx.hosts ?? []), ...(ctx.devices ?? [])].map((v) => v.trim()).filter(Boolean))
 
@@ -492,9 +496,9 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
         const hint = near(v)
         issues.push({
           level: 'warn',
-          text: `用户组「${n}」的成员${unknownMember(v)}`,
+          text: tr('用户组「{n}」的成员「{v}」{why}', { n, v: tokenLabel(v), why: unknownMember(v) }),
           fix: hint
-            ? { id: 'group-member-name', label: `改成 ${hint}`, at: gi, pos: vi, token: v, to: userToken(hint) }
+            ? { id: 'group-member-name', label: tr('改成 {hint}', { hint: hint }), at: gi, pos: vi, token: v, to: userToken(hint) }
             : undefined,
         })
       }
@@ -502,17 +506,17 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
   })
 
   form.acls.forEach((r, i) => {
-    const at = `第 ${i + 1} 条规则`
-    if (!r.src.length) issues.push({ level: 'error', text: `${at}没有来源` })
-    if (!r.dst.length && !('ip' in r.extra)) issues.push({ level: 'error', text: `${at}没有目标` })
-    if (r.action !== 'accept') issues.push({ level: 'warn', text: `${at}的动作是「${r.action}」，目前只支持 accept` })
+    const at = tr('第 {n} 条规则', { n: i + 1 })
+    if (!r.src.length) issues.push({ level: 'error', text: tr('{at}没有来源', { at: at }) })
+    if (!r.dst.length && !('ip' in r.extra)) issues.push({ level: 'error', text: tr('{at}没有目标', { at: at }) })
+    if (r.action !== 'accept') issues.push({ level: 'warn', text: tr('{at}的动作是「{action}」，目前只支持 accept', { at: at, action: r.action }) })
     for (const s of r.src) {
       if (s.startsWith('group:')) {
-        if (!groupNames.has(s)) issues.push({ level: 'warn', text: `${at}引用了没定义的 ${s}` })
+        if (!groupNames.has(s)) issues.push({ level: 'warn', text: tr('{at}引用了没定义的 {s}', { at: at, s: s }) })
         continue
       }
       if (s.startsWith('tag:')) {
-        if (!tagNames.has(s)) issues.push({ level: 'warn', text: `${at}引用了 tagOwners 里没有的 ${s}` })
+        if (!tagNames.has(s)) issues.push({ level: 'warn', text: tr('{at}引用了 tagOwners 里没有的 {s}', { at: at, s: s }) })
         continue
       }
       if (s === '*' || s.startsWith('autogroup:')) continue
@@ -521,8 +525,8 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
       if (bareRef) {
         issues.push({
           level: 'warn',
-          text: `${at}的来源「${tokenLabel(s)}」会按 group:${tokenLabel(s)} 处理`,
-          fix: { id: 'src-group-prefix', label: `写成 group:${tokenLabel(s)}`, at: i, token: s, to: 'group:' + tokenLabel(s) },
+          text: tr('{at}的来源「{v}」会按 group:{v} 处理', { at, v: tokenLabel(s) }),
+          fix: { id: 'src-group-prefix', label: tr('写成 group:{v}', { v: tokenLabel(s) }), at: i, token: s, to: 'group:' + tokenLabel(s) },
         })
         continue
       }
@@ -530,9 +534,9 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
         const hint = near(s)
         issues.push({
           level: 'warn',
-          text: `${at}的来源${unknownMember(s)}`,
+          text: tr('{at}的来源「{v}」{why}', { at, v: tokenLabel(s), why: unknownMember(s) }),
           fix: hint
-            ? { id: 'src-member-name', label: `改成 ${hint}`, at: i, token: s, to: userToken(hint) }
+            ? { id: 'src-member-name', label: tr('改成 {hint}', { hint: hint }), at: i, token: s, to: userToken(hint) }
             : undefined,
         })
       }
@@ -543,25 +547,25 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
       const { host, ports } = parseDstEntry(d)
       // 只有连冒号都没有才算「忘了写端口」；IPv6 本身带冒号，不能误判
       if (!ports.length && !d.includes(':')) {
-        issues.push({ level: 'warn', text: `${at}的目标「${d}」缺端口，应写成 host:port` })
+        issues.push({ level: 'warn', text: tr('{at}的目标「{d}」缺端口，应写成 host:port', { at: at, d: d }) })
       }
       if (host.startsWith('tag:') && !tagNames.has(host)) {
-        issues.push({ level: 'warn', text: `${at}的目标 ${host} 没在 tagOwners 里定义` })
+        issues.push({ level: 'warn', text: tr('{at}的目标 {host} 没在 tagOwners 里定义', { at: at, host: host }) })
       }
       // dst 只认设备 / 标签 / autogroup:self / IP，写成组或人名服务端必然报错
       if (host.startsWith('group:')) {
-        issues.push({ level: 'error', text: `${at}的目标不能写用户组「${host}」。改成设备或标签，例如 tag:server:22` })
+        issues.push({ level: 'error', text: tr('{at}的目标不能写用户组「{host}」。改成设备或标签，例如 tag:server:22', { at: at, host: host }) })
         continue
       }
       if (host === '*' || host.startsWith('autogroup:') || host.startsWith('tag:')) continue
       if (IP_LIKE.test(host)) continue
       if (knownDst.has(host)) continue
       if (members.has(host)) {
-        issues.push({ level: 'error', text: `${at}的目标「${host}」是成员名，服务端不认。目标只能写设备名、标签或 hosts 别名` })
+        issues.push({ level: 'error', text: tr('{at}的目标「{host}」是成员名，服务端不认。目标只能写设备名、标签或 hosts 别名', { at: at, host: host }) })
         continue
       }
       if (ctx.devices?.length || ctx.hosts?.length) {
-        issues.push({ level: 'error', text: `${at}的目标「${host}」不是已知设备或 hosts 别名，服务端会报 host not defined` })
+        issues.push({ level: 'error', text: tr('{at}的目标「{host}」不是已知设备或 hosts 别名，服务端会报 host not defined', { at: at, host: host }) })
       }
     }
   })
@@ -576,7 +580,7 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
       if (covered.has(cidr)) continue
       issues.push({
         level: 'warn',
-        text: `子网路由 ${cidr} 没写进任何目标，连上后不会生效。在目标里加一组 ${cidr}`,
+        text: tr('子网路由 {cidr} 没写进任何目标，连上后不会生效。在目标里加一组 {cidr2}', { cidr: cidr, cidr2: cidr }),
       })
     }
   }
@@ -594,7 +598,7 @@ export function applyFix(form: AclForm, fix: AclFix): string {
       const from = g.name
       if (from === fix.to) return ''
       g.name = fix.to
-      return `用户组「${from}」补成 ${fix.to}`
+      return tr('用户组「{from}」补成 {to}', { from: from, to: fix.to })
     }
     case 'tag-prefix': {
       const t = fix.at == null ? undefined : form.tagOwners[fix.at]
@@ -602,14 +606,14 @@ export function applyFix(form: AclForm, fix: AclFix): string {
       const from = t.name
       if (from === fix.to) return ''
       t.name = fix.to
-      return `标签「${from}」补成 ${fix.to}`
+      return tr('标签「{from}」补成 {to}', { from: from, to: fix.to })
     }
     case 'group-member-name': {
       const g = fix.at == null ? undefined : form.groups[fix.at]
       const v = g && fix.pos != null ? g.values[fix.pos] : undefined
       if (!g || v === undefined || !fix.to) return ''
       g.values[fix.pos as number] = fix.to
-      return `「${tokenLabel(v)}」改成 ${tokenLabel(fix.to)}`
+      return tr('「{from}」改成 {to}', { from: tokenLabel(v), to: tokenLabel(fix.to) })
     }
     case 'src-group-prefix':
     case 'src-member-name': {
@@ -618,7 +622,7 @@ export function applyFix(form: AclForm, fix: AclFix): string {
       const idx = r.src.indexOf(fix.token ?? '')
       if (idx < 0) return ''
       r.src[idx] = fix.to
-      return `第 ${(fix.at ?? 0) + 1} 条规则的来源「${tokenLabel(fix.token ?? '')}」改成 ${tokenLabel(fix.to)}`
+      return tr('第 {n} 条规则的来源「{from}」改成 {to}', { n: (fix.at ?? 0) + 1, from: tokenLabel(fix.token ?? ''), to: tokenLabel(fix.to) })
     }
   }
   return ''
@@ -652,15 +656,15 @@ export const SERVICES: ServiceDef[] = [
 const SERVICE_BY_PORT = new Map(SERVICES.map((s) => [s.port, s]))
 
 export function portLabel(port: string): string {
-  if (port === '*') return '全部端口'
+  if (port === '*') return tr('全部端口')
   const r = splitPortRange(port)
-  if (r) return `端口范围 ${r[0]} – ${r[1]}`
+  if (r) return tr('端口范围 {r} – {r2}', { r: r[0], r2: r[1] })
   const s = SERVICE_BY_PORT.get(port)
-  return s ? `${s.label} · ${port}` : port
+  return s ? `${tr(s.label)} · ${port}` : port
 }
 
 export function portShort(port: string): string {
-  if (port === '*') return '全部端口'
+  if (port === '*') return tr('全部端口')
   const r = splitPortRange(port)
   if (r) return `${r[0]}–${r[1]}`
   return SERVICE_BY_PORT.get(port)?.short ?? port
@@ -765,8 +769,9 @@ function coversPort(ports: string[], port: number): boolean {
 const EVERYONE = ['*', 'autogroup:member']
 
 function portNames(hits: number[]): string {
-  const names = hits.map((p) => PORT_LABEL[p])
-  return names.length <= 3 ? names.join('、') : `${names.slice(0, 3).join('、')} 等 ${names.length} 个`
+  const names = hits.map((p) => tr(PORT_LABEL[p]))
+  const head = joinList(names.slice(0, 3))
+  return names.length <= 3 ? head : tr('{head} 等 {n} 个', { head, n: names.length })
 }
 
 // 与 validateAcl 分工：那边管「能不能存」，这里管「存了会不会出事」。
@@ -793,8 +798,8 @@ export function auditAcl(form: AclForm): Risk[] {
         out.push({
           level: 'high',
           rule: i,
-          title: '对所有设备开放全部端口',
-          detail: '目标写成 *:*，任何来源都能连任意设备的任意端口，这条等于没设防。',
+          title: tr('对所有设备开放全部端口'),
+          detail: tr('目标写成 *:*，任何来源都能连任意设备的任意端口，这条等于没设防。'),
         })
         continue
       }
@@ -806,15 +811,15 @@ export function auditAcl(form: AclForm): Risk[] {
           out.push({
             level: 'high',
             rule: i,
-            title: hits.length === 1 ? `任何设备都能连 ${PORT_LABEL[hits[0]]}` : `任何设备都能连 ${hits.length} 个敏感端口`,
-            detail: `目标写成 ${d}，所有设备都会放开 ${portNames(hits)}。改成具体设备或标签。`,
+            title: hits.length === 1 ? tr('任何设备都能连 {svc}', { svc: tr(PORT_LABEL[hits[0]]) }) : tr('任何设备都能连 {n} 个敏感端口', { n: hits.length }),
+            detail: tr('目标写成 {d}，所有设备都会放开 {ports}。改成具体设备或标签。', { d, ports: portNames(hits) }),
           })
         } else {
           out.push({
             level: 'mid',
             rule: i,
-            title: '目标对任何设备开放',
-            detail: `目标写成 ${d}，所有设备都会开放这组端口，以后新加的机器也在里面。`,
+            title: tr('目标对任何设备开放'),
+            detail: tr('目标写成 {d}，所有设备都会开放这组端口，以后新加的机器也在里面。', { d: d }),
           })
         }
         continue
@@ -827,8 +832,8 @@ export function auditAcl(form: AclForm): Risk[] {
           out.push({
             level: 'high',
             rule: i,
-            title: hits.length === 1 ? `${host} 的 ${PORT_LABEL[hits[0]]} 对全员开放` : `${host} 上有 ${hits.length} 个敏感端口对全员开放`,
-            detail: `命中 ${portNames(hits)}，来源是 ${who}。这类端口拿到登录就是 shell 或整个库。`,
+            title: hits.length === 1 ? tr('{host} 的 {svc} 对全员开放', { host, svc: tr(PORT_LABEL[hits[0]]) }) : tr('{host} 上有 {n} 个敏感端口对全员开放', { host: host, n: hits.length }),
+            detail: tr('命中 {ports}，来源是 {who}。这类端口拿到登录就是 shell 或整个库。', { ports: portNames(hits), who }),
           })
         }
       }
@@ -902,33 +907,33 @@ export function userToken(name: string): string {
 // 成员名去掉结尾的 @（那是 headscale 的记号，不是名字的一部分）。
 // 前缀在 chip 的角标里单独标出来。
 export function tokenLabel(token: string): string {
-  if (token === '*') return '所有人'
+  if (token === '*') return tr('所有人')
   if (token.startsWith('group:')) return token.slice(6)
   if (token.startsWith('tag:')) return token.slice(4)
-  if (token.startsWith('autogroup:')) return AUTOGROUP_LABEL[token] ?? token.slice(10)
+  if (token.startsWith('autogroup:')) return AUTOGROUP_LABEL[token] ? tr(AUTOGROUP_LABEL[token]) : token.slice(10)
   return token.replace(/@$/, '')
 }
 
 // 目标位置上的 `*` 是「所有设备」，和来源处的「所有人」不是一回事
 export function dstLabel(token: string): string {
-  if (token === '*') return '所有设备'
+  if (token === '*') return tr('所有设备')
   return tokenLabel(token)
 }
 
 export function tokenPrefix(token: string): string {
   switch (tokenKind(token)) {
-    case 'group': return '组'
-    case 'tag': return '标签'
+    case 'group': return tr('组')
+    case 'tag': return tr('标签')
     case 'autogroup': return ''
     case 'all': return ''
-    default: return '成员'
+    default: return tr('成员')
   }
 }
 
 // 目标位置上的前缀另有说法：那里只有设备、标签、别名，
 // 一律标「成员」会误导（组成员本来就不该出现在目标里）
 export function dstPrefix(token: string): string {
-  return token.startsWith('tag:') ? '标签' : ''
+  return token.startsWith('tag:') ? tr('标签') : ''
 }
 
 // ---------- 权限计算（给矩阵用） ----------
@@ -994,16 +999,16 @@ export function accessPorts(form: AclForm, srcOwned: Set<string>, dstOwned: Set<
 
 // 一句话解释一条规则，放在规则卡片底部，方便确认「我到底写了什么」
 export function ruleSummary(rule: AclRule): string {
-  const src = rule.src.length ? rule.src.map(tokenLabel).join('、') : '（没写来源）'
+  const src = rule.src.length ? joinList(rule.src.map(tokenLabel)) : tr('（没写来源）')
   const groups = groupDst(rule.dst).filter((g) => g.hosts.length)
-  if (!groups.length) return `${src} 可以访问（没写目标）`
+  if (!groups.length) return tr('{src} 可以访问（没写目标）', { src: src })
   const parts = groups.map((g) => {
-    const hosts = g.hosts.map(dstLabel).join('、')
-    const ports = g.ports.length ? g.ports.map(portShort).join('、') : '全部端口'
-    return `${hosts} 的 ${ports}`
+    const hosts = joinList(g.hosts.map(dstLabel))
+    const ports = g.ports.length ? joinList(g.ports.map(portShort)) : tr('全部端口')
+    return tr('{hosts} 的 {ports}', { hosts: hosts, ports: ports })
   })
-  const verb = rule.action === 'accept' ? '可以访问' : `${rule.action}`
-  return `${src} ${verb} ${parts.join('；')}`
+  const verb = rule.action === 'accept' ? tr('可以访问') : `${rule.action}`
+  return `${src} ${verb} ${parts.join(clauseSep())}`
 }
 
 // 服务端有几类错误是「它的配置问题」，改代码没用，但用户得知道去服务器上动什么。
@@ -1011,13 +1016,13 @@ export function ruleSummary(rule: AclRule): string {
 export function explainPolicyError(message: string): string {
   const m = message ?? ''
   if (m.includes("update is disabled for modes other than 'database'")) {
-    return '这台 headscale 把策略存在文件里（policy.mode: file），API 不能改。两条路：把 config.yaml 的 policy.mode 改成 database 后重启，再用 headscale policy set -f 把现有策略导进库；或者保持 file 模式，直接改服务器上的文件，然后 systemctl reload headscale'
+    return tr('这台 headscale 把策略存在文件里（policy.mode: file），API 不能改。两条路：把 config.yaml 的 policy.mode 改成 database 后重启，再用 headscale policy set -f 把现有策略导进库；或者保持 file 模式，直接改服务器上的文件，然后 systemctl reload headscale')
   }
   if (m.includes('username must contain @')) {
-    return '用户名要写成「名字@」（邮箱用户直接写 a@b.com），以服务端用户名为准'
+    return tr('用户名要写成「名字@」（邮箱用户直接写 a@b.com），以服务端用户名为准')
   }
   if (m.includes("group must start with 'group:'")) {
-    return 'groups 的键要以 group: 开头，tagOwners 的键要以 tag: 开头'
+    return tr('groups 的键要以 group: 开头，tagOwners 的键要以 tag: 开头')
   }
   return ''
 }
@@ -1037,7 +1042,7 @@ export function policyKeyHints(text: string): string[] {
     if (!isObject(raw)) return
     for (const n of Object.keys(raw)) {
       const f = fix(n)
-      if (f !== n) hints.push(`${key} 里的「${n}」要写成「${f}」`)
+      if (f !== n) hints.push(tr('{key} 里的「{n}」要写成「{f}」', { key: key, n: n, f: f }))
     }
   }
   check(root.groups, 'groups', groupKey)

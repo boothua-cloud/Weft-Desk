@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { t } from '../i18n'
 
 type Opt = { value: string | number; label: string }
 
@@ -44,7 +45,7 @@ onBeforeUnmount(() => {
       :disabled="disabled"
       @click="open = !open"
     >
-      <span class="pick-label">{{ current?.label ?? placeholder ?? '请选择' }}</span>
+      <span class="pick-label">{{ current?.label ?? placeholder ?? t('请选择') }}</span>
       <span class="pick-caret">▾</span>
     </button>
 
@@ -60,7 +61,7 @@ onBeforeUnmount(() => {
         <span class="pick-text">{{ o.label }}</span>
         <span v-if="o.value === modelValue" class="pick-check">✓</span>
       </button>
-      <div v-if="!options.length" class="pick-empty">没有可选项</div>
+      <div v-if="!options.length" class="pick-empty">{{ t('没有可选项') }}</div>
     </div>
   </div>
 </template>

@@ -7,6 +7,7 @@ import {
   DEFS, bindings, chordOf, clearBinding, formatChord, ownerOf, resetAll, resetBinding,
   setBinding, type Action,
 } from '../shortcuts'
+import { t } from '../i18n'
 
 const emit = defineEmits<{ (e: 'notify', m: string): void }>()
 
@@ -30,7 +31,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Backspace' || e.key === 'Delete') {
     recording.value = ''
     clearBinding(action)
-    emit('notify', '已清掉这个键位，动作还能从按钮和搜索面板执行')
+    emit('notify', t('已清掉这个键位，动作还能从按钮和搜索面板执行'))
     return
   }
 
@@ -39,13 +40,13 @@ function onKey(e: KeyboardEvent) {
   if (!chord) return
   // 没有 mod 的组合会跟打字抢键，不接
   if (!chord.startsWith('mod+')) {
-    clash.value = '要带 Ctrl 或 ⌘。光按字母会和打字抢键'
+    clash.value = t('要带 Ctrl 或 ⌘。光按字母会和打字抢键')
     return
   }
   const owner = ownerOf(chord)
   if (owner) {
-    const label = DEFS.find((d) => d.action === owner)?.label ?? owner
-    clash.value = `${formatChord(chord)} 已经给了「${label}」，先换掉那边`
+    const label = t(DEFS.find((d) => d.action === owner)?.label ?? owner)
+    clash.value = t('{chord} 已经给了「{label}」，先换掉那边', { chord: formatChord(chord), label })
     return
   }
 
@@ -62,25 +63,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   <div class="sc">
     <div class="sc-head">
       <div>
-        <b>快捷键</b>
-        <div class="faint">点右侧的键位再按新的组合键。按退格清空，Esc 取消</div>
+        <b>{{ t('快捷键') }}</b>
+        <div class="faint">{{ t('点右侧的键位再按新的组合键。按退格清空，Esc 取消') }}</div>
       </div>
-      <button class="btn ghost sm" @click="resetAll(); emit('notify', '已恢复默认键位')">恢复默认</button>
+      <button class="btn ghost sm" @click="resetAll(); emit('notify', t('已恢复默认键位'))">{{ t('恢复默认') }}</button>
     </div>
 
     <div class="sc-list">
       <div v-for="d in DEFS" :key="d.action" class="sc-row" :class="{ rec: recording === d.action }">
         <div class="sc-text">
-          <b>{{ d.label }}</b>
-          <div class="faint">{{ d.desc }}</div>
+          <b>{{ t(d.label) }}</b>
+          <div class="faint">{{ t(d.desc) }}</div>
         </div>
         <button class="sc-key" :class="{ rec: recording === d.action }" @click="start(d.action)">
-          <template v-if="recording === d.action">按下组合键…</template>
-          <template v-else-if="!bindings[d.action]">未设置</template>
+          <template v-if="recording === d.action">{{ t('按下组合键…') }}</template>
+          <template v-else-if="!bindings[d.action]">{{ t('未设置') }}</template>
           <template v-else>{{ formatChord(bindings[d.action]) }}</template>
         </button>
-        <button class="sc-reset" title="恢复这一项的默认键位"
-                :disabled="bindings[d.action] === d.def" @click="resetBinding(d.action); emit('notify', '已恢复默认键位')">
+        <button class="sc-reset" :title="t('恢复这一项的默认键位')"
+                :disabled="bindings[d.action] === d.def" @click="resetBinding(d.action); emit('notify', t('已恢复默认键位'))">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                stroke-linecap="round" stroke-linejoin="round">
             <path d="M13.4 9.2A5.6 5.6 0 1 1 11.7 4.3" /><path d="M13.5 2.2v3.5h-3.5" />
@@ -92,7 +93,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
     <div v-if="clash" class="notice warn" style="margin-top:12px">{{ clash }}</div>
 
     <div class="faint sc-note">
-      键位记在这台机器上。带 ⌘（Windows 上是 Ctrl）的组合优先，不会影响在输入框里打字。
+      {{ t('键位记在这台机器上。带 ⌘（Windows 上是 Ctrl）的组合优先，不会影响在输入框里打字。') }}
     </div>
   </div>
 </template>

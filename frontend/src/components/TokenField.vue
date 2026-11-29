@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { dstLabel, dstPrefix, groupKey, tagKey, tokenKind, tokenLabel, tokenPrefix, userToken, type AccessPeer, type AclEntry } from '../acl'
+import { t as tr } from '../i18n'
 
 // 来源 / 目标的统一选择器。
 // 不用手写 `tag:server` 这种串：点开就是一个分组清单，
@@ -51,10 +52,10 @@ const allGroups = computed<Group[]>(() => {
   const out: Group[] = []
   if (props.mode === 'src') {
     out.push({
-      title: '特殊',
+      title: tr('特殊'),
       items: [
-        { token: '*', label: '所有人', sub: '包括今后新加入的成员' },
-        { token: 'autogroup:member', label: '所有成员', sub: '不含已打标签的设备' },
+        { token: '*', label: tr('所有人'), sub: tr('包括今后新加入的成员') },
+        { token: 'autogroup:member', label: tr('所有成员'), sub: tr('不含已打标签的设备') },
       ],
     })
 
@@ -63,27 +64,27 @@ const allGroups = computed<Group[]>(() => {
       .map((m) => {
         // 值必须带 @（headscale 的写法），标签去掉 @ 更好读
         const token = userToken(m)
-        return { token, label: tokenLabel(token), sub: '成员' }
+        return { token, label: tokenLabel(token), sub: tr('成员') }
       })
-    if (memberItems.length) out.push({ title: '成员', items: memberItems })
+    if (memberItems.length) out.push({ title: tr('成员'), items: memberItems })
 
     if (props.groups.length) {
       out.push({
-        title: '用户组',
+        title: tr('用户组'),
         items: props.groups
           .filter((g) => g.name.trim())
           .map((g) => {
             const token = groupKey(g.name)
-            return { token, label: tokenLabel(token), sub: `${g.values.length} 人` }
+            return { token, label: tokenLabel(token), sub: tr('{n} 人', { n: g.values.length }) }
           }),
       })
     }
   } else {
     out.push({
-      title: '特殊',
+      title: tr('特殊'),
       items: [
-        { token: 'autogroup:self', label: '本人设备', sub: '每个人只能访问自己名下的设备' },
-        { token: '*', label: '所有设备', sub: '不推荐，等于全放开' },
+        { token: 'autogroup:self', label: tr('本人设备'), sub: tr('每个人只能访问自己名下的设备') },
+        { token: '*', label: tr('所有设备'), sub: tr('不推荐，等于全放开') },
       ],
     })
 
@@ -92,39 +93,39 @@ const allGroups = computed<Group[]>(() => {
     const rs = props.routes ?? []
     if (rs.length) {
       out.push({
-        title: '子网路由',
-        items: rs.map((r) => ({ token: r.cidr, label: r.cidr, sub: `经 ${r.via}` })),
+        title: tr('子网路由'),
+        items: rs.map((r) => ({ token: r.cidr, label: r.cidr, sub: tr('经 {via}', { via: r.via }) })),
       })
     }
   }
 
   if (props.tags.length) {
     out.push({
-      title: '标签',
+      title: tr('标签'),
       items: props.tags
         .filter((t) => t.name.trim())
         .map((t) => {
           const token = tagKey(t.name)
           const n = props.peers.filter((p) => p.tags.map(tagKey).includes(token)).length
-          return { token, label: tokenLabel(token), sub: n ? `${n} 台设备` : '暂无设备' }
+          return { token, label: tokenLabel(token), sub: n ? tr('{n} 台设备', { n }) : tr('暂无设备') }
         }),
     })
   }
 
   if (props.mode === 'dst' && (props.hosts ?? []).length) {
     out.push({
-      title: 'hosts 别名',
-      items: (props.hosts ?? []).map((h) => ({ token: h, label: h, sub: '策略 hosts 里定义' })),
+      title: tr('hosts 别名'),
+      items: (props.hosts ?? []).map((h) => ({ token: h, label: h, sub: tr('策略 hosts 里定义') })),
     })
   }
 
   if (props.mode === 'dst' && props.peers.length) {
     out.push({
-      title: '设备',
+      title: tr('设备'),
       items: props.peers.map((p) => ({
         token: p.name,
         label: p.name,
-        sub: [p.user, p.online ? '在线' : '离线'].filter(Boolean).join(' · '),
+        sub: [p.user, p.online ? tr('在线') : tr('离线')].filter(Boolean).join(' · '),
       })),
     })
   }
@@ -281,10 +282,10 @@ onBeforeUnmount(() => {
       >
         <span v-if="chipPrefix(t)" class="tf-prefix">{{ chipPrefix(t) }}</span>
         <span class="tf-name">{{ mode === 'dst' ? dstLabel(t) : tokenLabel(t) }}</span>
-        <button v-if="!disabled" type="button" class="tf-x" title="移除" @click.stop="remove(t)">×</button>
+        <button v-if="!disabled" type="button" class="tf-x" :title="tr('移除')" @click.stop="remove(t)">×</button>
       </span>
-      <button v-if="!disabled" type="button" class="tf-add" @click="toggle">+ 添加</button>
-      <span v-else-if="!modelValue.length" class="tf-none">未设置</span>
+      <button v-if="!disabled" type="button" class="tf-add" @click="toggle">{{ tr('+ 添加') }}</button>
+      <span v-else-if="!modelValue.length" class="tf-none">{{ tr('未设置') }}</span>
     </div>
 
     <Teleport to="body">
@@ -305,7 +306,7 @@ onBeforeUnmount(() => {
             ref="searchEl"
             v-model="kw"
             class="tf-input"
-            :placeholder="adding ? '输入名字后回车' : mode === 'dst' ? '搜索设备 / 标签 / 网段，或输入后回车' : '搜索，或直接输入成员名后回车'"
+            :placeholder="adding ? tr('输入名字后回车') : mode === 'dst' ? tr('搜索设备 / 标签 / 网段，或输入后回车') : tr('搜索，或直接输入成员名后回车')"
             spellcheck="false"
             @keydown.enter.prevent="adding ? commitCreate() : commitRaw()"
             @keydown.esc.prevent="adding ? (adding = '') : close()"
@@ -330,23 +331,23 @@ onBeforeUnmount(() => {
               <span class="tf-check">{{ selected.has(o.token) ? '✓' : '' }}</span>
             </button>
           </template>
-          <div v-if="!filtered.length" class="tf-empty">没有匹配项，回车按原样添加</div>
+          <div v-if="!filtered.length" class="tf-empty">{{ tr('没有匹配项，回车按原样添加') }}</div>
         </div>
 
         <div v-else class="tf-create">
           <span class="tf-create-hint">
-            新建{{ adding === 'group' ? '用户组' : '标签' }}：会自动加上
-            <code>{{ adding === 'group' ? 'group:' : 'tag:' }}</code> 前缀，回车确认
+            {{ tr('新建{what}：', { what: adding === 'group' ? tr('用户组') : tr('标签') }) }}
+            <code>{{ adding === 'group' ? 'group:' : 'tag:' }}</code> {{ tr('会自动加上这个前缀，回车确认') }}
           </span>
         </div>
 
         <div class="tf-foot">
           <template v-if="!adding">
-            <button type="button" class="tf-foot-btn" @click="startCreate('group')">+ 新建用户组</button>
-            <button type="button" class="tf-foot-btn" @click="startCreate('tag')">+ 新建标签</button>
+            <button type="button" class="tf-foot-btn" @click="startCreate('group')">{{ tr('+ 新建用户组') }}</button>
+            <button type="button" class="tf-foot-btn" @click="startCreate('tag')">{{ tr('+ 新建标签') }}</button>
           </template>
           <template v-else>
-            <button type="button" class="tf-foot-btn" @click="adding = ''">返回</button>
+            <button type="button" class="tf-foot-btn" @click="adding = ''">{{ tr('返回') }}</button>
           </template>
         </div>
       </div>

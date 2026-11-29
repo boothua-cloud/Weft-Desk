@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { SERVICES, normalizePorts, portLabel, portShort, splitPortRange } from '../acl'
+import { t, t as tr } from '../i18n'
 
 // 端口选择器：把「22/443」翻译成「SSH/HTTPS」，常用服务点一下就选中。
 // 特殊端口在底部一个框里手填：单个 8080、多个 22,80,443、一段 8000-8100 都认。
@@ -91,7 +92,7 @@ function commitDraft() {
   for (const p of parts) {
     if (p === '*' || /^\d{1,5}$/.test(p)) {
       if (p !== '*' && (Number(p) < 1 || Number(p) > 65535)) {
-        draftErr.value = `${p} 超出 1 – 65535`
+        draftErr.value = t('{p} 超出 1 – 65535', { p })
         return
       }
       ok.push(p)
@@ -99,7 +100,7 @@ function commitDraft() {
     }
     const r = splitPortRange(p)
     if (!r) {
-      draftErr.value = `认不出「${p}」，写成 8080 或 8000-8100`
+      draftErr.value = t('认不出「{p}」，写成 8080 或 8000-8100', { p })
       return
     }
     ok.push(`${r[0]}-${r[1]}`)
@@ -154,12 +155,12 @@ onBeforeUnmount(() => {
         :title="portLabel(p)"
       >
         {{ portShort(p) }}
-        <button v-if="!disabled" type="button" class="pf-x" :title="'移除 ' + portLabel(p)" @click.stop="remove(p)">×</button>
+        <button v-if="!disabled" type="button" class="pf-x" :title="tr('移除 ') + portLabel(p)" @click.stop="remove(p)">×</button>
       </span>
       <button v-if="!disabled" type="button" class="pf-add" @click="toggle">
-        {{ isEmpty ? '选择端口' : '+' }}
+        {{ isEmpty ? tr('选择端口') : '+' }}
       </button>
-      <span v-else-if="isEmpty" class="pf-none">未设置</span>
+      <span v-else-if="isEmpty" class="pf-none">{{ tr('未设置') }}</span>
     </div>
 
     <Teleport to="body">
@@ -175,7 +176,7 @@ onBeforeUnmount(() => {
         }"
         @mousedown.stop
       >
-        <div class="pf-group">常用服务</div>
+        <div class="pf-group">{{ tr('常用服务') }}</div>
         <div class="pf-list">
           <button
             v-for="s in SERVICES"
@@ -193,18 +194,18 @@ onBeforeUnmount(() => {
 
         <div class="pf-sep"></div>
         <button type="button" class="pf-item wide" :class="{ on: selected.has('*') }" @click="pick('*')">
-          <span class="pf-item-label">全部端口</span>
-          <span class="pf-item-port">不限制</span>
+          <span class="pf-item-label">{{ tr('全部端口') }}</span>
+          <span class="pf-item-port">{{ tr('不限制') }}</span>
           <span class="pf-check">{{ selected.has('*') ? '✓' : '' }}</span>
         </button>
 
         <div class="pf-custom">
-          <div class="pf-lab">其他端口 · 回车加入</div>
+          <div class="pf-lab">{{ tr('其他端口 · 回车加入') }}</div>
           <input
             ref="inputEl"
             v-model="draft"
             class="pf-input"
-            placeholder="8080、22,80 或 8000-8100"
+            :placeholder="tr('8080、22,80 或 8000-8100')"
             spellcheck="false"
             @keydown.enter.prevent="commitDraft"
             @keydown.esc.prevent="close"

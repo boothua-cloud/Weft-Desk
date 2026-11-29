@@ -8,6 +8,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type FilePeer, type FileProgress, type FileXferState } from '../api'
+import { t } from '../i18n'
 
 const emit = defineEmits<{ (e: 'notify', m: string): void }>()
 
@@ -37,7 +38,7 @@ async function load() {
       pick.value = first?.ip ?? ''
     }
   } catch (err: any) {
-    emit('notify', '读取文件互传状态失败：' + (err?.message ?? err))
+    emit('notify', t('读取文件互传状态失败：') + (err?.message ?? err))
   } finally {
     loading.value = false
   }
@@ -48,9 +49,9 @@ async function toggle() {
   busy.value = true
   try {
     state.value = await api.setFileXfer(want)
-    emit('notify', want ? '开始接收文件' : '已停止接收，仍可给别人发')
+    emit('notify', want ? t('开始接收文件') : t('已停止接收，仍可给别人发'))
   } catch (err: any) {
-    emit('notify', '切换失败：' + (err?.message ?? err))
+    emit('notify', t('切换失败：') + (err?.message ?? err))
     // 勾选框是用户点过的，后端没成，得把界面拉回真实状态
     await load()
   } finally {
@@ -65,9 +66,9 @@ async function send() {
     const raw = await api.sendFiles(pick.value)
     if (!raw) return
     const r = JSON.parse(raw)
-    emit('notify', `开始发送 ${r.count} 个文件`)
+    emit('notify', t('开始发送 {count} 个文件', { count: r.count }))
   } catch (err: any) {
-    emit('notify', '发送失败：' + (err?.message ?? err))
+    emit('notify', t('发送失败：') + (err?.message ?? err))
   } finally {
     busy.value = false
   }
@@ -77,7 +78,7 @@ async function openInbox() {
   try {
     await api.openInbox()
   } catch (err: any) {
-    emit('notify', '打不开收件目录：' + (err?.message ?? err))
+    emit('notify', t('打不开收件目录：') + (err?.message ?? err))
   }
 }
 
@@ -93,9 +94,9 @@ async function clearLog() {
   try {
     await api.clearFileXfers()
     await load()
-    emit('notify', '记录已清空，收到过的文件不动')
+    emit('notify', t('记录已清空，收到过的文件不动'))
   } catch (err: any) {
-    emit('notify', '清空失败：' + (err?.message ?? err))
+    emit('notify', t('清空失败：') + (err?.message ?? err))
   }
 }
 
@@ -132,8 +133,8 @@ onMounted(async () => {
       if (!p?.id) return
       progress.value = p as FileProgress
       if (p.done) {
-        if (p.error) emit('notify', `发送失败：${p.error}`)
-        else emit('notify', `已发出 ${p.name}`)
+        if (p.error) emit('notify', t('发送失败：{error}', { error: p.error }))
+        else emit('notify', t('已发出 {name}', { name: p.name }))
         window.setTimeout(() => {
           if (progress.value?.id === p.id) progress.value = null
         }, 2200)
@@ -158,20 +159,20 @@ onUnmounted(() => {
   <div class="fx-page">
     <header class="fx-head">
       <p class="fx-sub">
-        走 tailnet 直连，不经过公网。只接收同一个账号的设备发来的文件。
+        {{ t('走 tailnet 直连，不经过公网。只接收同一个账号的设备发来的文件。') }}
       </p>
       <div class="fx-head-actions">
-        <button class="btn sm ghost" @click="openInbox">打开收件目录</button>
+        <button class="btn sm ghost" @click="openInbox">{{ t('打开收件目录') }}</button>
         <label class="fx-switch" :title="state?.error || ''">
           <input type="checkbox" :checked="!!state?.enabled" :disabled="busy" @change="toggle" />
-          <span>{{ state?.enabled ? '正在接收' : '不接收' }}</span>
+          <span>{{ state?.enabled ? t('正在接收') : t('不接收') }}</span>
         </label>
       </div>
     </header>
 
     <div class="fx-cols">
       <aside class="fx-peerlist">
-        <div class="fx-col-head">发给谁</div>
+        <div class="fx-col-head">{{ t('发给谁') }}</div>
         <button
           v-for="p in peers"
           :key="p.ip"
@@ -181,10 +182,10 @@ onUnmounted(() => {
         >
           <span class="fx-dot" :class="{ on: p.online }"></span>
           <span class="fx-peer-name">{{ p.name || p.ip }}</span>
-          <span v-if="!p.same" class="fx-badge">其他账号</span>
+          <span v-if="!p.same" class="fx-badge">{{ t('其他账号') }}</span>
         </button>
         <div v-if="!loading && !peers.length" class="fx-empty">
-          隧道连上之后，这里会列出 tailnet 里的设备
+          {{ t('隧道连上之后，这里会列出 tailnet 里的设备') }}
         </div>
       </aside>
 
@@ -192,15 +193,15 @@ onUnmounted(() => {
         <div class="fx-sendbar">
           <div class="fx-send-who">
             <template v-if="target">
-              发给 <b>{{ target.name || target.ip }}</b>
+              {{ t('发给') }} <b>{{ target.name || target.ip }}</b>
               <span class="fx-mono">{{ target.ip }}</span>
-              <span v-if="!target.same" class="fx-warn">不是同一个账号，对方会拒收</span>
-              <span v-else-if="!target.online" class="fx-warn">这台当前离线</span>
+              <span v-if="!target.same" class="fx-warn">{{ t('不是同一个账号，对方会拒收') }}</span>
+              <span v-else-if="!target.online" class="fx-warn">{{ t('这台当前离线') }}</span>
             </template>
-            <template v-else>先选一台设备</template>
+            <template v-else>{{ t('先选一台设备') }}</template>
           </div>
           <button class="btn primary" :disabled="!pick || busy" @click="send">
-            选文件发送
+            {{ t('选文件发送') }}
           </button>
         </div>
 
@@ -214,23 +215,23 @@ onUnmounted(() => {
           <div class="fx-bar"><i :style="{ width: pct + '%' }"></i></div>
           <div class="fx-progress-foot">
             <span v-if="progress.error" class="fx-warn">{{ progress.error }}</span>
-            <span v-else-if="progress.done">已发出</span>
+            <span v-else-if="progress.done">{{ t('已发出') }}</span>
             <span v-else>{{ pct }}%</span>
           </div>
         </div>
 
         <div class="fx-log">
           <div class="fx-col-head">
-            <span>最近传输</span>
+            <span>{{ t('最近传输') }}</span>
             <span class="fx-log-path" v-if="state?.inbox">{{ state.inbox }}</span>
-            <button v-if="items.length" class="btn sm ghost" @click="clearLog">清空记录</button>
+            <button v-if="items.length" class="btn sm ghost" @click="clearLog">{{ t('清空记录') }}</button>
           </div>
           <div v-if="!items.length" class="fx-empty pad">
-            还没有传过文件。选中左边的设备，点「选文件发送」。
+            {{ t('还没有传过文件。选中左边的设备，点「选文件发送」。') }}
           </div>
           <div v-else class="fx-rows">
             <div v-for="it in items" :key="it.id" class="fx-row" :class="{ bad: !it.ok }">
-              <span class="fx-dir" :class="it.dir">{{ it.dir === 'in' ? '收' : '发' }}</span>
+              <span class="fx-dir" :class="it.dir">{{ it.dir === 'in' ? t('收') : t('发') }}</span>
               <span class="fx-name" :title="it.error || it.path || it.name">
                 <span>{{ it.name }}</span>
                 <small v-if="!it.ok" class="fx-err">{{ it.error }}</small>
@@ -242,23 +243,23 @@ onUnmounted(() => {
                 v-if="it.dir === 'in' && it.ok"
                 class="btn sm ghost fx-open"
                 @click="reveal(it)"
-              >显示</button>
+              >{{ t('显示') }}</button>
             </div>
           </div>
         </div>
 
         <p class="fx-hint">
           <template v-if="!listening && state?.enabled && state?.error">
-            接收端没起来：{{ state.error }}
+            {{ t('接收端没起来：{e}', { e: state.error }) }}
           </template>
           <template v-else-if="!listening && state?.enabled">
-            隧道连上之后才会开始接收。
+            {{ t('隧道连上之后才会开始接收。') }}
           </template>
           <template v-else-if="!state?.enabled">
-            当前不接收。别人发过来会直接失败，你自己发出去不受影响。
+            {{ t('当前不接收。别人发过来会直接失败，你自己发出去不受影响。') }}
           </template>
           <template v-else>
-            收件落在 {{ state?.inbox }}，同名文件自动加序号，半截的传输不会出现在这里。
+            {{ t('收件落在 {dir}，同名文件自动加序号，半截的传输不会出现在这里。', { dir: state?.inbox }) }}
           </template>
         </p>
       </section>

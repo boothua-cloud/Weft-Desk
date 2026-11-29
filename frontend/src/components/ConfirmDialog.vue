@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useEsc } from '../esc'
+import { t } from '../i18n'
 
 // 确认框只负责「问一句再执行」，具体做什么由 action 决定，
 // 失败提示由 action 自己 emit，这里不吞异常也不重复提示。
@@ -36,9 +37,9 @@ async function go() {
       <b class="confirm-title">{{ title }}</b>
       <p v-if="desc" class="confirm-desc">{{ desc }}</p>
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:20px">
-        <button class="btn" :disabled="busy" @click="emit('close')">{{ cancel || '取消' }}</button>
+        <button class="btn" :disabled="busy" @click="emit('close')">{{ cancel || t('取消') }}</button>
         <button class="btn" :class="tone === 'primary' ? 'primary' : 'danger'" :disabled="busy" @click="go">
-          <span v-if="busy" class="spinner" style="margin-right:6px"></span>{{ ok || '删除' }}
+          <span v-if="busy" class="spinner" style="margin-right:6px"></span>{{ ok || t('删除') }}
         </button>
       </div>
     </div>

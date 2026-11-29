@@ -31,6 +31,7 @@ import {
   type DstGroup,
   type Risk,
 } from '../acl'
+import { t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -77,7 +78,7 @@ const noPolicy = ref(false)
 // 手里是缓存就不能存：这时候的线上现状不知道，写回去会盖掉别人的改动。
 // 页面里的编辑照旧允许，只是「保存并应用」按不动。
 const stale = computed(() => !!cacheInfo.value)
-const staleHint = computed(() => (cacheInfo.value?.reason ? `读不到线上策略：${cacheInfo.value.reason}` : '服务端连不上，先恢复连接再保存'))
+const staleHint = computed(() => (cacheInfo.value?.reason ? t('读不到线上策略：{reason}', { reason: cacheInfo.value.reason }) : t('服务端连不上，先恢复连接再保存')))
 // 服务端 policy.mode: file 时接口只能读不能写。存一次就记住，
 // 免得用户反复点「保存并应用」看同一个 500。
 const policyLocked = ref(false)
@@ -138,7 +139,7 @@ function runFix(it: AclIssue) {
   if (!form.value || !it.fix) return
   const note = applyFix(form.value, it.fix)
   if (!note) {
-    emit('notify', '这条没改到，可能刚才已经被别处改过')
+    emit('notify', t('这条没改到，可能刚才已经被别处改过'))
     return
   }
   emit('notify', note)
@@ -251,7 +252,7 @@ async function load() {
     check.value = null
     matrixAutoOpened.value = false
   } catch (err: any) {
-    emit('notify', '读取 ACL 失败：' + (err?.message ?? err))
+    emit('notify', t('读取 ACL 失败：') + (err?.message ?? err))
   } finally {
     const rest = 320 - (Date.now() - t0)
     if (rest > 0) await new Promise((r) => setTimeout(r, rest))
@@ -294,7 +295,7 @@ function setMode(m: 'form' | 'scope' | 'source') {
   check.value = null
   if (mode.value === 'source') {
     if (!parseInto(text.value)) {
-      emit('notify', '这份策略没法用表单打开：' + parseError.value)
+      emit('notify', t('这份策略没法用表单打开：') + parseError.value)
       return
     }
     mode.value = m
@@ -307,11 +308,11 @@ function setMode(m: 'form' | 'scope' | 'source') {
 function formatSource() {
   const r = parseAcl(text.value)
   if (!r.ok) {
-    check.value = { kind: 'err', text: '格式化失败：' + r.error }
+    check.value = { kind: 'err', text: t('格式化失败：') + r.error }
     return
   }
   text.value = serializeAcl(r.form)
-  check.value = { kind: 'warn', text: '已格式化。注释和尾逗号没了，保存过去是纯 JSON。' }
+  check.value = { kind: 'warn', text: t('已格式化。注释和尾逗号没了，保存过去是纯 JSON。') }
 }
 
 async function validate() {
@@ -324,21 +325,21 @@ async function validate() {
   try {
     await api.checkPolicy(payload)
     if (hints.length) {
-      check.value = { kind: 'warn', text: `服务端过了，但源码写法不规范：${hints[0]}。点「格式化」修一下。` }
+      check.value = { kind: 'warn', text: t('服务端过了，但源码写法不规范：{hints}。点「格式化」修一下。', { hints: hints[0] }) }
     } else if (localErr) {
-      check.value = { kind: 'warn', text: `服务端过了，本地还有 ${localErr} 处错误，多为组/标签引用对不上。` }
+      check.value = { kind: 'warn', text: t('服务端过了，本地还有 {localErr} 处错误，多为组/标签引用对不上。', { localErr }) }
     } else if (local.length) {
-      check.value = { kind: 'warn', text: `服务端过了，本地有 ${local.length} 条提示，见下方。` }
+      check.value = { kind: 'warn', text: t('服务端过了，本地有 {n} 条提示，见下方。', { n: local.length }) }
     } else {
-      check.value = { kind: 'ok', text: '服务端校验通过，可以保存。' }
+      check.value = { kind: 'ok', text: t('服务端校验通过，可以保存。') }
     }
-    emit('notify', '校验通过')
+    emit('notify', t('校验通过'))
   } catch (err: any) {
     const raw = String(err?.message ?? err)
     const why = explainPolicyError(raw)
-    const hint = hints.length ? `（源码里 ${hints[0]}，点「格式化」可自动修正）` : ''
-    check.value = { kind: 'err', text: '服务端校验未通过：' + (why ? `${why}（服务端原文：${raw}）` : raw) + hint }
-    emit('notify', '校验未通过')
+    const hint = hints.length ? t('（源码里 {hints}，点「格式化」可自动修正）', { hints: hints[0] }) : ''
+    check.value = { kind: 'err', text: t('服务端校验未通过：') + (why ? t('{why}（服务端原文：{raw}）', { why: why, raw: raw }) : raw) + hint }
+    emit('notify', t('校验未通过'))
   } finally {
     checking.value = false
   }
@@ -349,8 +350,8 @@ async function save() {
   if (formMode.value) {
     if (!form.value) return
     if (errorCount.value) {
-      check.value = { kind: 'err', text: `还有 ${errorCount.value} 处错误，改完再保存。` }
-      emit('notify', '规则有错误，未保存')
+      check.value = { kind: 'err', text: t('还有 {value} 处错误，改完再保存。', { value: errorCount.value }) }
+      emit('notify', t('规则有错误，未保存'))
       return
     }
   }
@@ -363,14 +364,14 @@ async function save() {
     if (doc.source === 'cache') {
       // 拿到的是本地缓存，等于不知道线上现在长什么样，这时候写回去
       // 会把别人期间改的内容整份盖掉
-      const why = doc.reason || '服务端没有响应'
-      check.value = { kind: 'err', text: `读不到线上策略：${why}。恢复后再保存，免得把别人的改动盖掉。` }
-      emit('notify', '读不到线上策略，未保存')
+      const why = doc.reason || t('服务端没有响应')
+      check.value = { kind: 'err', text: t('读不到线上策略：{why}。恢复后再保存，免得把别人的改动盖掉。', { why }) }
+      emit('notify', t('读不到线上策略，未保存'))
       return
     }
     live = doc.content
   } catch (err: any) {
-    emit('notify', '读不到线上策略（' + (err?.message ?? err) + '），跳过对比直接保存')
+    emit('notify', t('读不到线上策略（{e}），跳过对比直接保存', { e: err?.message ?? err }))
     await doSave()
     return
   }
@@ -381,8 +382,8 @@ async function save() {
   previewLines.value = keepContext(lineDiff(base, next))
   const st = previewStat.value
   if (!st.add && !st.del) {
-    check.value = { kind: 'ok', text: '和线上一致，没有要保存的改动。' }
-    emit('notify', '没有改动')
+    check.value = { kind: 'ok', text: t('和线上一致，没有要保存的改动。') }
+    emit('notify', t('没有改动'))
     return
   }
   previewOpen.value = true
@@ -396,16 +397,16 @@ async function doSave() {
     const lost = hadComments.value
     await api.savePolicy(payload)
     policyLocked.value = false
-    emit('notify', lost ? '策略已保存，HuJSON 注释已移除' : '策略已保存并应用')
+    emit('notify', lost ? t('策略已保存，HuJSON 注释已移除') : t('策略已保存并应用'))
     await load()
-    check.value = { kind: 'ok', text: '已保存并应用。' }
+    check.value = { kind: 'ok', text: t('已保存并应用。') }
   } catch (err: any) {
     const raw = String(err?.message ?? err)
     const why = explainPolicyError(raw)
     if (raw.includes("update is disabled for modes other than 'database'")) policyLocked.value = true
-    const hint = hints.length ? `（源码里 ${hints[0]}，点「格式化」可自动修正）` : ''
-    check.value = { kind: 'err', text: '保存失败：' + (why ? `${why}（服务端原文：${raw}）` : raw) + hint }
-    emit('notify', '保存失败')
+    const hint = hints.length ? t('（源码里 {hints}，点「格式化」可自动修正）', { hints: hints[0] }) : ''
+    check.value = { kind: 'err', text: t('保存失败：') + (why ? t('{why}（服务端原文：{raw}）', { why: why, raw: raw }) : raw) + hint }
+    emit('notify', t('保存失败'))
   } finally {
     busy.value = false
   }
@@ -426,14 +427,14 @@ async function openTemplates() {
   try {
     tplList.value = await api.policyTemplates()
   } catch (err: any) {
-    tplErr.value = '读取模板失败：' + (err?.message ?? err)
+    tplErr.value = t('读取模板失败：') + (err?.message ?? err)
   }
 }
 
 async function saveAsTemplate() {
   const name = tplName.value.trim()
   if (!name) {
-    tplErr.value = '给这份模板起个名字'
+    tplErr.value = t('给这份模板起个名字')
     return
   }
   tplBusy.value = true
@@ -442,19 +443,19 @@ async function saveAsTemplate() {
     tplName.value = ''
     tplErr.value = ''
     tplList.value = await api.policyTemplates()
-    emit('notify', `已存为模板「${name}」`)
+    emit('notify', t('已存为模板「{name}」', { name }))
   } catch (err: any) {
-    tplErr.value = '保存失败：' + (err?.message ?? err)
+    tplErr.value = t('保存失败：') + (err?.message ?? err)
   } finally {
     tplBusy.value = false
   }
 }
 
 // 套用只是把内容填进表单，不写服务端；要生效还得点保存
-function useTemplate(t: PolicyTemplate) {
-  const r = parseAcl(t.content)
+function useTemplate(tpl: PolicyTemplate) {
+  const r = parseAcl(tpl.content)
   if (!r.ok) {
-    tplErr.value = '这份模板打不开：' + r.error
+    tplErr.value = t('这份模板打不开：') + r.error
     return
   }
   form.value = r.form
@@ -462,23 +463,23 @@ function useTemplate(t: PolicyTemplate) {
   syncEdits()
   if (mode.value === 'source') text.value = serializeAcl(r.form)
   tplOpen.value = false
-  check.value = { kind: 'warn', text: `已套用模板「${t.name}」，检查后点保存才生效。` }
-  emit('notify', '模板已套用，还没保存')
+  check.value = { kind: 'warn', text: t('已套用模板「{name}」，检查后点保存才生效。', { name: tpl.name }) }
+  emit('notify', t('模板已套用，还没保存'))
 }
 
-function removeTemplate(t: PolicyTemplate) {
+function removeTemplate(tpl: PolicyTemplate) {
   askConfirm({
-    title: `删掉模板「${t.name}」？`,
-    desc: '只删本地这份，线上策略不受影响。',
-    ok: '删除',
+    title: t('删掉模板「{name}」？', { name: tpl.name }),
+    desc: t('只删本地这份，线上策略不受影响。'),
+    ok: t('删除'),
     tone: 'danger',
     action: async () => {
       try {
-        await api.deletePolicyTemplate(t.id)
-        tplList.value = tplList.value.filter((x) => x.id !== t.id)
-        emit('notify', '已删除')
+        await api.deletePolicyTemplate(tpl.id)
+        tplList.value = tplList.value.filter((x) => x.id !== tpl.id)
+        emit('notify', t('已删除'))
       } catch (err: any) {
-        tplErr.value = '删除失败：' + (err?.message ?? err)
+        tplErr.value = t('删除失败：') + (err?.message ?? err)
       }
     },
   })
@@ -515,7 +516,7 @@ async function openHistory() {
   try {
     hist.value = await api.policyHistory()
   } catch (err: any) {
-    histErr.value = '读取历史失败：' + (err?.message ?? err)
+    histErr.value = t('读取历史失败：') + (err?.message ?? err)
   }
 }
 
@@ -527,7 +528,7 @@ async function pickVersion(v: PolicyVersion) {
     // 方向是「线上当前 → 这一版」：绿色是回滚后会出现的行，红色是会消失的行
     histDiff.value = keepContext(lineDiff(baseline.value || currentText.value, doc.content))
   } catch (err: any) {
-    histErr.value = '读取这一版失败：' + (err?.message ?? err)
+    histErr.value = t('读取这一版失败：') + (err?.message ?? err)
   }
 }
 
@@ -535,18 +536,18 @@ function rollback() {
   const v = histPick.value
   if (!v) return
   askConfirm({
-    title: '回到这一版？',
-    desc: `${fmtWhen(v.at)} 的策略会覆盖线上当前策略。现在这版也会进历史，反悔了还能回来。`,
-    ok: '回滚',
+    title: t('回到这一版？'),
+    desc: t('{at} 的策略会覆盖线上当前策略。现在这版也会进历史，反悔了还能回来。', { at: fmtWhen(v.at) }),
+    ok: t('回滚'),
     action: async () => {
       histBusy.value = true
       try {
         await api.restorePolicy(v.id)
-        emit('notify', '已回滚到 ' + fmtWhen(v.at))
+        emit('notify', t('已回滚到 ') + fmtWhen(v.at))
         histOpen.value = false
         await load()
       } catch (err: any) {
-        histErr.value = '回滚失败：' + (err?.message ?? err)
+        histErr.value = t('回滚失败：') + (err?.message ?? err)
       } finally {
         histBusy.value = false
       }
@@ -608,7 +609,7 @@ function onCreate(kind: 'group' | 'tag', name: string) {
   if (!f) return
   if (kind === 'group') f.groups.push({ name, values: [] })
   else f.tagOwners.push({ name, values: [] })
-  emit('notify', `${name} 已创建，去「用户组与标签」加成员才生效`)
+  emit('notify', t('{name} 已创建，去「用户组与标签」加成员才生效', { name }))
 }
 
 // ---------- 模板 ----------
@@ -630,7 +631,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     f.hasAclsKey = true
   }
   syncEdits()
-  emit('notify', '模板已套用，检查后保存')
+  emit('notify', t('模板已套用，检查后保存'))
 }
 </script>
 
@@ -641,62 +642,60 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <div class="spread acl-bar" style="gap:12px;flex-wrap:wrap">
         <div class="row" style="gap:9px;min-width:0">
           <div class="seg">
-            <button type="button" :class="{ on: mode === 'scope' }" @click="setMode('scope')">用户组与标签</button>
-            <button type="button" :class="{ on: mode === 'form' }" @click="setMode('form')">规则</button>
-            <button type="button" :class="{ on: mode === 'source' }" @click="setMode('source')">源码</button>
+            <button type="button" :class="{ on: mode === 'scope' }" @click="setMode('scope')">{{ t('用户组与标签') }}</button>
+            <button type="button" :class="{ on: mode === 'form' }" @click="setMode('form')">{{ t('规则') }}</button>
+            <button type="button" :class="{ on: mode === 'source' }" @click="setMode('source')">{{ t('源码') }}</button>
           </div>
-          <span v-if="dirty" class="tag amber" style="margin:0">未保存</span>
-          <span class="faint acl-updated">更新于 {{ updatedLabel }}</span>
+          <span v-if="dirty" class="tag amber" style="margin:0">{{ t('未保存') }}</span>
+          <span class="faint acl-updated">{{ t('更新于 {at}', { at: updatedLabel }) }}</span>
         </div>
         <!-- 统计原来独占一行，压进工具栏；窄窗口自动隐去，信息不丢（各页自己也有计数） -->
         <div v-if="formMode && form" class="acl-stats">
-          <span><b>{{ form.acls.length }}</b> 规则</span>
+          <span><b>{{ form.acls.length }}</b> {{ t('规则') }}</span>
           <i></i>
-          <span><b>{{ form.groups.length }}</b> 组</span>
+          <span><b>{{ form.groups.length }}</b> {{ t('组') }}</span>
           <i></i>
-          <span><b>{{ form.tagOwners.length }}</b> 标签</span>
+          <span><b>{{ form.tagOwners.length }}</b> {{ t('标签') }}</span>
           <i></i>
-          <span><b>{{ peers.length }}</b> 设备</span>
+          <span><b>{{ peers.length }}</b> {{ t('设备') }}</span>
         </div>
         <div class="row">
           <span v-if="loading" class="load-hint" style="margin:0 8px 0 0">
-            <span class="spinner"></span>读取中…
+            <span class="spinner"></span>{{ t('读取中…') }}
           </span>
-          <button class="btn" :disabled="loading" @click="openTemplates">模板</button>
-          <button class="btn" :disabled="loading" @click="openHistory">历史</button>
+          <button class="btn" :disabled="loading" @click="openTemplates">{{ t('模板') }}</button>
+          <button class="btn" :disabled="loading" @click="openHistory">{{ t('历史') }}</button>
           <button class="btn" :disabled="loading" @click="load">
-            <span v-if="loading" class="spinner"></span>{{ loading ? '刷新中…' : '刷新' }}
+            <span v-if="loading" class="spinner"></span>{{ loading ? t('刷新中…') : t('刷新') }}
           </button>
-          <button v-if="mode === 'source'" class="btn" :disabled="checking" @click="formatSource">格式化</button>
+          <button v-if="mode === 'source'" class="btn" :disabled="checking" @click="formatSource">{{ t('格式化') }}</button>
           <button class="btn" :disabled="checking || loading" @click="validate">
-            <span v-if="checking" class="spinner"></span>{{ checking ? '校验中…' : '校验' }}
+            <span v-if="checking" class="spinner"></span>{{ checking ? t('校验中…') : t('校验') }}
           </button>
           <button class="btn primary" :disabled="busy || readOnly || stale || !dirty"
                   :title="stale ? staleHint : ''" @click="save">
-            {{ busy ? '保存中…' : '保存并应用' }}
+            {{ busy ? t('保存中…') : t('保存并应用') }}
           </button>
         </div>
       </div>
 
       <div v-if="cacheInfo" class="notice info acl-notice cache-line">
-        <span>读不到线上策略：{{ cacheInfo.reason || '服务端没有响应' }}。下面是 {{ cacheInfo.updatedAt || '上次' }} 的缓存，恢复前不能保存。</span>
-        <button class="link-btn" :disabled="loading" @click="load">重试</button>
+        <span>{{ t('读不到线上策略：{reason}。下面是 {at} 的缓存，恢复前不能保存。', { reason: cacheInfo.reason || t('服务端没有响应'), at: cacheInfo.updatedAt || t('上次') }) }}</span>
+        <button class="link-btn" :disabled="loading" @click="load">{{ t('重试') }}</button>
       </div>
       <div v-else-if="noPolicy" class="notice info acl-notice cache-line">
-        <span>服务端还没有 ACL 策略，下面是空白。写完点「保存并应用」就生效。</span>
-        <button class="link-btn" :disabled="loading" @click="load">重新读取</button>
+        <span>{{ t('服务端还没有 ACL 策略，下面是空白。写完点「保存并应用」就生效。') }}</span>
+        <button class="link-btn" :disabled="loading" @click="load">{{ t('重新读取') }}</button>
       </div>
       <div v-if="policyLocked" class="notice warn acl-notice">
-        这台 headscale 的策略存在文件里（<code>policy.mode: file</code>），接口只能读，这里保存不了。
-        要在这里改：把 config.yaml 的 <code>policy.mode</code> 改成 <code>database</code> 并重启，再用
-        <code>headscale policy set -f 原文件</code> 导一次。不改配置也行，直接改服务器上的策略文件，然后
-        <code>systemctl reload headscale</code>。
+        {{ t('这台 headscale 的策略存在文件里（{mode}），接口只能读，这里保存不了。要在这里改：把 config.yaml 的 policy.mode 改成 database 并重启，再用 {cmd} 导一次。', { mode: 'policy.mode: file', cmd: 'headscale policy set -f 原文件' }) }}
+        {{ t('不改配置也行，直接改服务器上的策略文件，然后 {cmd}。', { cmd: 'systemctl reload headscale' }) }}
       </div>
 
       <!-- 校验/保存的结果也要在固定区里说，滚到哪儿都看得见 -->
       <div v-if="issues.length" class="notice acl-notice slim" :class="errorCount ? 'warn' : 'info'">
         <div class="slim-head">
-          <span class="slim-tag">{{ errorCount ? `${errorCount} 条错误` : `${issues.length} 条提示` }}</span>
+          <span class="slim-tag">{{ errorCount ? t('{errorCount} 条错误', { errorCount }) : t('{n} 条提示', { n: issues.length }) }}</span>
           <span class="slim-text">{{ issuesLead?.text }}</span>
           <button v-if="issuesLead?.fix" type="button" class="link-btn slim-fix"
                   @click="runFix(issuesLead)">
@@ -704,13 +703,13 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           </button>
           <button v-if="issues.length > 1" type="button" class="link-btn slim-toggle"
                   @click="issuesOpen = !issuesOpen">
-            {{ issuesOpen ? '收起' : `还有 ${issues.length - 1} 条` }}
+            {{ issuesOpen ? t('收起') : `还有 ${issues.length - 1} 条` }}
           </button>
         </div>
         <div v-if="issuesOpen && issues.length > 1" class="slim-list">
           <div v-for="(it, i) in issues.slice(1)" :key="i" class="slim-row"
                :style="it.level === 'error' ? 'color:var(--danger)' : ''">
-            <span>{{ it.level === 'error' ? '错误' : '提示' }} · {{ it.text }}</span>
+            <span>{{ it.level === 'error' ? t('错误') : t('提示') }} · {{ it.text }}</span>
             <button v-if="it.fix" type="button" class="link-btn" @click="runFix(it)">{{ it.fix.label }}</button>
           </div>
         </div>
@@ -718,12 +717,12 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <!-- 风险体检：规则存得下去，但等于没设防。和上面的语法校验分开说 -->
       <div v-if="risks.length" class="notice acl-notice slim risk">
         <div class="slim-head">
-          <span class="slim-tag risk-tag">{{ highRisks ? `${highRisks} 条高危` : `${risks.length} 条风险` }}</span>
+          <span class="slim-tag risk-tag">{{ highRisks ? t('{highRisks} 条高危', { highRisks }) : t('{n} 条风险', { n: risks.length }) }}</span>
           <span class="slim-text">
-            {{ risks[0].title }}<template v-if="risks.length > 1">，还有 {{ risks.length - 1 }} 条</template>
+            {{ risks.length > 1 ? t('{title}，还有 {n} 条', { title: risks[0].title, n: risks.length - 1 }) : risks[0].title }}
           </span>
           <button type="button" class="link-btn slim-toggle" @click="riskOpen = !riskOpen">
-            {{ riskOpen ? '收起' : '逐条看' }}
+            {{ riskOpen ? t('收起') : t('逐条看') }}
           </button>
         </div>
         <div v-if="riskOpen" class="slim-list risk-list">
@@ -732,7 +731,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             <span class="risk-body">
               <span class="risk-line">
                 <b class="risk-title">{{ rk.title }}</b>
-                <i class="risk-go">第 {{ rk.rule + 1 }} 条</i>
+                <i class="risk-go">{{ t('第 {n} 条', { n: rk.rule + 1 }) }}</i>
               </span>
               <span class="risk-detail">{{ rk.detail }}</span>
             </span>
@@ -743,10 +742,10 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         {{ check.text }}
       </div>
       <div v-if="hadComments" class="notice warn acl-notice">
-        原策略带 HuJSON 注释，在这里保存会把注释去掉。介意就留在源码模式改。
+        {{ t('原策略带 HuJSON 注释，在这里保存会把注释去掉。介意就留在源码模式改。') }}
       </div>
       <div v-if="readOnly" class="notice warn acl-notice">
-        服务端不让改策略，这里只能看。
+        {{ t('服务端不让改策略，这里只能看。') }}
       </div>
     </div>
 
@@ -754,48 +753,48 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     <div v-if="mode === 'form' && form" class="acl-split">
       <div class="acl-rules-pane">
         <div class="pane-head">
-          <h3 class="sec">规则 <span class="acl-count">{{ form.acls.length }}</span></h3>
-          <span class="pane-head-note">规则里写组或标签，加人不用改规则</span>
+          <h3 class="sec">{{ t('规则') }} <span class="acl-count">{{ form.acls.length }}</span></h3>
+          <span class="pane-head-note">{{ t('规则里写组或标签，加人不用改规则') }}</span>
         </div>
 
         <section v-if="!form.acls.length" class="acl-card start">
           <div class="acl-head">
             <div>
               <h3 class="sec">
-                {{ form.hasAclsKey ? '当前谁都不通' : '当前全部互通' }}
+                {{ form.hasAclsKey ? t('当前谁都不通') : t('当前全部互通') }}
               </h3>
               <div class="acl-sub">
                 {{ form.hasAclsKey
-                  ? '规则是空的，等于谁都进不来。选个起点，再按需放宽。'
-                  : '没写规则时 headscale 放行全部设备。要收紧就选个起点。' }}
+                  ? t('规则是空的，等于谁都进不来。选个起点，再按需放宽。')
+                  : t('没写规则时 headscale 放行全部设备。要收紧就选个起点。') }}
               </div>
             </div>
           </div>
           <div class="start-grid">
             <button type="button" class="start-card" :disabled="readOnly" @click="applyTemplate('self')">
-              <b>只访问自己的设备</b>
-              <span>只能连自己名下的设备，彼此隔离。适合个人多设备。</span>
+              <b>{{ t('只访问自己的设备') }}</b>
+              <span>{{ t('只能连自己名下的设备，彼此隔离。适合个人多设备。') }}</span>
             </button>
             <button type="button" class="start-card" :disabled="readOnly" @click="applyTemplate('admin')">
-              <b>管理员全通，其他人各管各的</b>
-              <span>管理员能访问全部设备，成员只能访问自己的。</span>
+              <b>{{ t('管理员全通，其他人各管各的') }}</b>
+              <span>{{ t('管理员能访问全部设备，成员只能访问自己的。') }}</span>
             </button>
             <button type="button" class="start-card" :disabled="readOnly" @click="applyTemplate('open')">
-              <b>保持全部互通</b>
-              <span>不写规则，所有人互通。只适合完全信得过的内网。</span>
+              <b>{{ t('保持全部互通') }}</b>
+              <span>{{ t('不写规则，所有人互通。只适合完全信得过的内网。') }}</span>
             </button>
           </div>
         </section>
 
         <section v-for="(r, i) in form.acls" :key="i" :id="'acl-rule-' + i" class="acl-card rule">
           <div class="rule-head">
-            <span class="rule-no">规则 {{ i + 1 }}</span>
+            <span class="rule-no">{{ t('规则 {n}', { n: i + 1 }) }}</span>
             <span class="rule-sum">{{ ruleSummary(r) }}</span>
-            <button class="btn sm ghost rule-del" :disabled="readOnly" @click="removeRule(i)">删除</button>
+            <button class="btn sm ghost rule-del" :disabled="readOnly" @click="removeRule(i)">{{ t('删除') }}</button>
           </div>
 
           <div class="rule-row">
-            <span class="rule-label">谁可以访问</span>
+            <span class="rule-label">{{ t('谁可以访问') }}</span>
             <TokenField
               mode="src"
               :model-value="r.src"
@@ -810,7 +809,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           </div>
 
           <div class="rule-row">
-            <span class="rule-label">能访问哪些设备</span>
+            <span class="rule-label">{{ t('能访问哪些设备') }}</span>
             <div class="dst-list">
               <div v-for="(g, gi) in dstEdits[i]" :key="gi" class="dst-line">
                 <TokenField
@@ -825,7 +824,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
                   :disabled="readOnly"
                   @update:model-value="setDstHosts(i, gi, $event)"
                 />
-                <span class="dst-sep">的</span>
+                <span class="dst-sep">{{ t('的') }}</span>
                 <PortField
                   :model-value="g.ports"
                   :disabled="readOnly"
@@ -834,32 +833,32 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
                 <button
                   v-if="dstEdits[i].length > 1"
                   class="icon-del"
-                  title="删掉这组目标"
+                  :title="t('删掉这组目标')"
                   :disabled="readOnly"
                   @click="removeDstGroup(i, gi)"
                 >×</button>
               </div>
               <button v-if="!readOnly" type="button" class="link-btn" @click="addDstGroup(i)">
-                + 再加一组目标
+                {{ t('+ 再加一组目标') }}
               </button>
             </div>
           </div>
 
           <div v-if="'ip' in r.extra" class="acl-note">
-            这条规则用 <code>ip</code> 字段限定网段，界面不改它，保存时原样写回。要改请用源码。
+            {{ t('这条规则用 {field} 字段限定网段，界面不改它，保存时原样写回。要改请用源码。', { field: 'ip' }) }}
           </div>
         </section>
 
         <div v-if="!readOnly" class="add-rule-row">
-          <button type="button" class="btn add-rule" @click="addRule">+ 添加规则</button>
+          <button type="button" class="btn add-rule" @click="addRule">{{ t('+ 添加规则') }}</button>
         </div>
 
         <p v-if="form.acls.length" class="pane-foot">
-          标签只代表设备本身，不含它后面的网段。要让人进子网，得把网段写进目标，比如 <code>192.168.10.0/24</code>。
+          {{ t('标签只代表设备本身，不含它后面的网段。要让人进子网，得把网段写进目标，比如 {cidr}。', { cidr: '192.168.10.0/24' }) }}
         </p>
 
         <div v-if="Object.keys(form.extra).length || form.hasIPRules" class="acl-preserved">
-          界面不改、保存时原样写回的字段：
+          {{ t('界面不改、保存时原样写回的字段：') }}
           <span v-for="k in Object.keys(form.extra)" :key="k" class="tag mono" style="margin:0 5px 0 0">{{ k }}</span>
           <span v-if="form.hasIPRules" class="tag mono" style="margin:0">acls.ip</span>
         </div>
@@ -869,23 +868,20 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <section class="acl-matrix-pane" :class="{ min: matrixMin }">
         <div class="mtx-bar">
           <div class="mtx-bar-main">
-            <span class="mtx-bar-title">谁能访问谁</span>
+            <span class="mtx-bar-title">{{ t('谁能访问谁') }}</span>
 
             <span v-if="!matrixSum || !matrixSum.rows || !matrixSum.cols" class="mtx-bar-sub">
-              还没有设备数据
+              {{ t('还没有设备数据') }}
             </span>
             <span v-else-if="matrixSum.openAll" class="mtx-bar-sub alert">
-              策略里没有规则，当前默认全部互通
+              {{ t('策略里没有规则，当前默认全部互通') }}
             </span>
             <span v-else class="mtx-bar-sub" :class="{ alert: matrixSum.deadRows }">
-              {{ matrixSum.reachable }} 条可达
-              <template v-if="matrixSum.deadRows"> · {{ matrixSum.deadRows }} 行完全不通</template>
-              <template v-if="matrixSum.deadCols"> · {{ matrixSum.deadCols }} 列没人访问</template>
-              <template v-if="!matrixSum.deadRows && !matrixSum.deadCols"> · 没发现漏配</template>
+              {{ t('{n} 条可达', { n: matrixSum.reachable }) }}<template v-if="matrixSum.deadRows">{{ t(' · {n} 行完全不通', { n: matrixSum.deadRows }) }}</template><template v-if="matrixSum.deadCols">{{ t(' · {n} 列没人访问', { n: matrixSum.deadCols }) }}</template><template v-if="!matrixSum.deadRows && !matrixSum.deadCols"> {{ t('· 没发现漏配') }}</template>
             </span>
           </div>
           <button type="button" class="btn sm ghost" @click="matrixMin = !matrixMin">
-            {{ matrixMin ? '展开结果' : '收起' }}
+            {{ matrixMin ? t('展开结果') : t('收起') }}
           </button>
         </div>
         <div v-show="!matrixMin" class="mtx-body">
@@ -905,96 +901,96 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         <section class="acl-card">
           <div class="acl-head">
             <div>
-              <h3 class="sec">用户组 <span class="acl-count">{{ form.groups.length }}</span></h3>
-              <div class="acl-sub">组是一批人。规则里写组名，加人只改这里。成员填 headscale 用户名，保存时自动补 @。</div>
+              <h3 class="sec">{{ t('用户组') }} <span class="acl-count">{{ form.groups.length }}</span></h3>
+              <div class="acl-sub">{{ t('组是一批人。规则里写组名，加人只改这里。成员填 headscale 用户名，保存时自动补 @。') }}</div>
             </div>
           </div>
-          <div v-if="!form.groups.length" class="acl-empty">还没有用户组。规则里也可以直接写成员名。</div>
+          <div v-if="!form.groups.length" class="acl-empty">{{ t('还没有用户组。规则里也可以直接写成员名。') }}</div>
           <div v-for="(g, gi) in form.groups" :key="'g' + gi" class="acl-item">
             <div class="acl-item-top">
               <input
                 v-model="g.name"
                 class="input mono"
-                placeholder="devs（自动补 group:）"
+                :placeholder="t('devs（自动补 group:）')"
                 spellcheck="false"
                 :disabled="readOnly"
                 @blur="g.name = groupKey(g.name)"
               />
-              <button class="acl-del" title="删除这一组" :disabled="readOnly" @click="form.groups.splice(gi, 1)">×</button>
+              <button class="acl-del" :title="t('删除这一组')" :disabled="readOnly" @click="form.groups.splice(gi, 1)">×</button>
             </div>
             <ChipsInput
               v-model="g.values"
               :suggestions="memberTokens"
               :normalize="userToken"
               :display="tokenLabel"
-              placeholder="加成员，回车"
+              :placeholder="t('加成员，回车')"
               :disabled="readOnly"
             />
           </div>
           <button v-if="!readOnly" type="button" class="link-btn" @click="form.groups.push({ name: '', values: [] })">
-            + 新建用户组
+            {{ t('+ 新建用户组') }}
           </button>
         </section>
 
         <section class="acl-card">
           <div class="acl-head">
             <div>
-              <h3 class="sec">设备标签 <span class="acl-count">{{ form.tagOwners.length }}</span></h3>
-              <div class="acl-sub">标签是一批设备。服务器、NAS 这类固定角色打标签，规则按标签写，换机器不用改规则。</div>
+              <h3 class="sec">{{ t('设备标签') }} <span class="acl-count">{{ form.tagOwners.length }}</span></h3>
+              <div class="acl-sub">{{ t('标签是一批设备。服务器、NAS 这类固定角色打标签，规则按标签写，换机器不用改规则。') }}</div>
             </div>
           </div>
           <div v-if="!form.tagOwners.length" class="acl-empty">
-            还没有标签。新建时会自动补 <code>tag:</code> 前缀。
+            {{ t('还没有标签。新建时会自动补 {prefix} 前缀。', { prefix: 'tag:' }) }}
           </div>
-          <div v-for="(t, ti) in form.tagOwners" :key="'t' + ti" class="acl-item">
+          <div v-for="(tg, ti) in form.tagOwners" :key="'t' + ti" class="acl-item">
             <div class="acl-item-top">
               <input
-                v-model="t.name"
+                v-model="tg.name"
                 class="input mono"
-                placeholder="server（自动补 tag:）"
+                :placeholder="t('server（自动补 tag:）')"
                 spellcheck="false"
                 :disabled="readOnly"
-                @blur="t.name = tagKey(t.name)"
+                @blur="tg.name = tagKey(tg.name)"
               />
-              <button class="acl-del" title="删除这个标签" :disabled="readOnly" @click="form.tagOwners.splice(ti, 1)">×</button>
+              <button class="acl-del" :title="t('删除这个标签')" :disabled="readOnly" @click="form.tagOwners.splice(ti, 1)">×</button>
             </div>
             <ChipsInput
-              v-model="t.values"
+              v-model="tg.values"
               :suggestions="[...memberTokens, 'autogroup:admin']"
               :normalize="userToken"
               :display="tokenLabel"
-              placeholder="谁能打这个标签"
+              :placeholder="t('谁能打这个标签')"
               :disabled="readOnly"
             />
           </div>
           <button v-if="!readOnly" type="button" class="link-btn" @click="form.tagOwners.push({ name: '', values: [] })">
-            + 新建标签
+            {{ t('+ 新建标签') }}
           </button>
         </section>
 
         <section class="acl-card">
           <div class="acl-head">
             <div>
-              <h3 class="sec">地址别名 <span class="acl-count">{{ form.hosts.length }}</span></h3>
+              <h3 class="sec">{{ t('地址别名') }} <span class="acl-count">{{ form.hosts.length }}</span></h3>
               <div class="acl-sub">
-                给 IP 起个名字，规则里写 <code>nas:5000</code>，不用记地址。设备换 IP 只改这里。
+                {{ t('给 IP 起个名字，规则里写 {example}，不用记地址。设备换 IP 只改这里。', { example: 'nas:5000' }) }}
               </div>
             </div>
           </div>
           <div v-if="!form.hostsEditable" class="acl-empty">
-            原文的 <code>hosts</code> 不是「名字 → 地址」的写法，表单不接。去源码里改。
+            {{ t('原文的 {field} 不是「名字 → 地址」的写法，表单不接。去源码里改。', { field: 'hosts' }) }}
           </div>
           <template v-else>
             <div v-if="!form.hosts.length" class="acl-empty">
-              还没有别名。目标里也能直接写设备名或 IP。
+              {{ t('还没有别名。目标里也能直接写设备名或 IP。') }}
             </div>
             <div v-for="(h, hi) in form.hosts" :key="'h' + hi" class="host-row">
               <input v-model="h.name" class="input mono" placeholder="nas" spellcheck="false" :disabled="readOnly" />
               <input v-model="h.addr" class="input mono" placeholder="100.64.0.3" spellcheck="false" :disabled="readOnly" />
-              <button class="acl-del" title="删掉这个别名" :disabled="readOnly" @click="form.hosts.splice(hi, 1)">×</button>
+              <button class="acl-del" :title="t('删掉这个别名')" :disabled="readOnly" @click="form.hosts.splice(hi, 1)">×</button>
             </div>
             <button v-if="!readOnly" type="button" class="link-btn" @click="form.hosts.push({ name: '', addr: '' })">
-              + 新建别名
+              {{ t('+ 新建别名') }}
             </button>
           </template>
         </section>
@@ -1002,38 +998,38 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         <section class="acl-card">
           <div class="acl-head">
             <div>
-              <h3 class="sec">自动批准</h3>
+              <h3 class="sec">{{ t('自动批准') }}</h3>
               <div class="acl-sub">
-                这些身份通告的路由、出口节点直接生效，不用到设备页点批准。管理员默认就有这个权限。
+                {{ t('这些身份通告的路由、出口节点直接生效，不用到设备页点批准。管理员默认就有这个权限。') }}
               </div>
             </div>
           </div>
           <div v-if="!form.approversEditable" class="acl-empty">
-            原文的 <code>autoApprovers</code> 写法不认识，表单不接。去源码里改。
+            {{ t('原文的 {field} 写法不认识，表单不接。去源码里改。', { field: 'autoApprovers' }) }}
           </div>
           <template v-else>
             <div class="approve-row">
-              <span class="rule-label">子网路由</span>
+              <span class="rule-label">{{ t('子网路由') }}</span>
               <ChipsInput
                 v-model="form.approvers.routes"
                 :suggestions="approverSuggestions"
                 :display="tokenLabel"
-                placeholder="写 tag: 或成员名，回车"
+                :placeholder="t('写 tag: 或成员名，回车')"
                 :disabled="readOnly"
               />
             </div>
             <div class="approve-row">
-              <span class="rule-label">出口节点</span>
+              <span class="rule-label">{{ t('出口节点') }}</span>
               <ChipsInput
                 v-model="form.approvers.exitNode"
                 :suggestions="approverSuggestions"
                 :display="tokenLabel"
-                placeholder="写 tag: 或成员名，回车"
+                :placeholder="t('写 tag: 或成员名，回车')"
                 :disabled="readOnly"
               />
             </div>
             <p class="card-hint">
-              写人和组只对这个人名下的设备生效；写标签对打了这个标签的设备生效。
+              {{ t('写人和组只对这个人名下的设备生效；写标签对打了这个标签的设备生效。') }}
             </p>
           </template>
         </section>
@@ -1043,10 +1039,10 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
     <!-- 源码模式 -->
     <div v-else class="acl-source">
       <textarea class="codearea" v-model="text" spellcheck="false"
-                placeholder="在此编辑 HuJSON / JSON 策略…"></textarea>
+                :placeholder="t('在此编辑 HuJSON / JSON 策略…')"></textarea>
       <div v-if="parseError" class="notice warn">
-        表单打不开这份策略：{{ parseError }}<br>
-        可能是 YAML，或结构不是标准写法。改好再点「规则」。
+        {{ t('表单打不开这份策略：{e}', { e: parseError }) }}<br>
+        {{ t('可能是 YAML，或结构不是标准写法。改好再点「规则」。') }}
       </div>
     </div>
     <!-- 保存前预览：线上 → 待保存。风险也在这一个窗里说完，不再叠第二个确认框 -->
@@ -1055,8 +1051,8 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <div ref="previewRoot" data-esc class="save-dialog">
         <div class="save-head">
           <div>
-            <h3 class="sec" style="margin:0">保存前确认</h3>
-            <p class="hist-note">左边是线上现在的内容，右边是这次要写进去的。保存后立即对全部设备生效。</p>
+            <h3 class="sec" style="margin:0">{{ t('保存前确认') }}</h3>
+            <p class="hist-note">{{ t('左边是线上现在的内容，右边是这次要写进去的。保存后立即对全部设备生效。') }}</p>
           </div>
           <span class="diff-stat">
             <b class="d-add">+{{ previewStat.add }}</b>
@@ -1067,7 +1063,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         <div v-if="risks.length" class="save-risk">
           <span class="risk-dot" :class="risks[0].level"></span>
           <span>
-            其中 {{ risks.length }} 条规则等于没设防{{ highRisks ? `（${highRisks} 条高危）` : '' }}：{{ risks[0].title }}
+            {{ t('其中 {n} 条规则等于没设防{high}：{title}', { n: risks.length, high: highRisks ? t('（{highRisks} 条高危）', { highRisks }) : '', title: risks[0].title }) }}
           </span>
         </div>
 
@@ -1079,9 +1075,9 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         </div>
 
         <div class="save-foot">
-          <button class="btn" :disabled="busy" @click="previewOpen = false">取消</button>
+          <button class="btn" :disabled="busy" @click="previewOpen = false">{{ t('取消') }}</button>
           <button class="btn primary" :disabled="busy" @click="confirmSave">
-            {{ busy ? '保存中…' : '确认保存' }}
+            {{ busy ? t('保存中…') : t('确认保存') }}
           </button>
         </div>
       </div>
@@ -1092,34 +1088,34 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <div class="mask" @click="tplOpen = false"></div>
       <div ref="tplRoot" data-esc class="hist-drawer">
         <div class="spread">
-          <h3 class="sec" style="margin:0">策略模板</h3>
+          <h3 class="sec" style="margin:0">{{ t('策略模板') }}</h3>
           <button class="btn ghost sm" @click="tplOpen = false">✕</button>
         </div>
-        <p class="hist-note">存在本机，换服务端也能用。套用只是填进表单，不会直接写线上。</p>
+        <p class="hist-note">{{ t('存在本机，换服务端也能用。套用只是填进表单，不会直接写线上。') }}</p>
 
         <div v-if="tplErr" class="notice warn" style="margin-top:10px">{{ tplErr }}</div>
         <div v-if="!tplList.length && !tplErr" class="hist-empty">
-          还没有模板。把调好的策略存成模板，下次换服务端直接套。
+          {{ t('还没有模板。把调好的策略存成模板，下次换服务端直接套。') }}
         </div>
 
         <div class="hist-list">
-          <div v-for="t in tplList" :key="t.id" class="tpl-item">
+          <div v-for="tpl in tplList" :key="tpl.id" class="tpl-item">
             <div style="min-width:0">
-              <div class="cell-main">{{ t.name }}</div>
-              <div class="cell-sub">来自 {{ t.source || '未记录' }} · {{ fmtWhen(t.at) }}</div>
+              <div class="cell-main">{{ tpl.name }}</div>
+              <div class="cell-sub">{{ t('来自 {src} · {at}', { src: tpl.source || t('未记录'), at: fmtWhen(tpl.at) }) }}</div>
             </div>
             <div class="row" style="gap:6px">
-              <button class="btn sm primary" :disabled="readOnly" @click="useTemplate(t)">套用</button>
-              <button class="btn sm ghost" @click="removeTemplate(t)">删除</button>
+              <button class="btn sm primary" :disabled="readOnly" @click="useTemplate(tpl)">{{ t('套用') }}</button>
+              <button class="btn sm ghost" @click="removeTemplate(tpl)">{{ t('删除') }}</button>
             </div>
           </div>
         </div>
 
         <div class="tpl-save">
-          <input class="input" v-model="tplName" placeholder="给当前策略起个名字"
+          <input class="input" v-model="tplName" :placeholder="t('给当前策略起个名字')"
                  @keyup.enter="saveAsTemplate" />
           <button class="btn primary" :disabled="tplBusy || !tplName.trim()" @click="saveAsTemplate">
-            {{ tplBusy ? '保存中…' : '存为模板' }}
+            {{ tplBusy ? t('保存中…') : t('存为模板') }}
           </button>
         </div>
       </div>
@@ -1130,34 +1126,34 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <div class="mask" @click="histOpen = false"></div>
       <div ref="histRoot" data-esc class="hist-drawer">
         <div class="spread">
-          <h3 class="sec" style="margin:0">策略历史</h3>
+          <h3 class="sec" style="margin:0">{{ t('策略历史') }}</h3>
           <button class="btn ghost sm" @click="histOpen = false">✕</button>
         </div>
-        <p class="hist-note">每次保存前的版本留在这里，最近的 20 版。点一版看它跟线上差了什么。</p>
+        <p class="hist-note">{{ t('每次保存前的版本留在这里，最近的 20 版。点一版看它跟线上差了什么。') }}</p>
 
         <div v-if="histErr" class="notice warn" style="margin-top:10px">{{ histErr }}</div>
         <div v-else-if="!hist.length" class="hist-empty">
-          还没有历史。改一次策略并保存之后，旧的那版会出现在这里。
+          {{ t('还没有历史。改一次策略并保存之后，旧的那版会出现在这里。') }}
         </div>
 
         <div class="hist-list">
           <button v-for="v in hist" :key="v.id" type="button" class="hist-item"
                   :class="{ on: histPick?.id === v.id }" @click="pickVersion(v)">
             <span class="hist-time">{{ fmtWhen(v.at) }}</span>
-            <span class="faint">{{ v.lines }} 行 · {{ fmtSize(v.size) }}</span>
+            <span class="faint">{{ t('{n} 行 · {size}', { n: v.lines, size: fmtSize(v.size) }) }}</span>
           </button>
         </div>
 
         <div v-if="histPick" class="hist-detail">
           <div class="spread hist-detail-head">
-            <span class="faint">回滚后相对现在的变化</span>
+            <span class="faint">{{ t('回滚后相对现在的变化') }}</span>
             <span class="diff-stat">
               <b class="d-add">+{{ histStat.add }}</b>
               <b class="d-del">−{{ histStat.del }}</b>
             </span>
           </div>
           <div v-if="!histStat.add && !histStat.del" class="hist-empty">
-            这一版和线上完全一样。
+            {{ t('这一版和线上完全一样。') }}
           </div>
           <div v-else class="diff-box">
             <div v-for="(l, i) in histDiff" :key="i" class="diff-line" :class="l.kind">
@@ -1167,9 +1163,9 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           </div>
           <button class="btn primary" style="width:100%;margin-top:12px"
                   :disabled="histBusy || readOnly" @click="rollback">
-            {{ histBusy ? '回滚中…' : '回到这一版' }}
+            {{ histBusy ? t('回滚中…') : t('回到这一版') }}
           </button>
-          <p v-if="readOnly" class="card-hint" style="margin-top:8px">服务端不让改策略，回滚也不行。</p>
+          <p v-if="readOnly" class="card-hint" style="margin-top:8px">{{ t('服务端不让改策略，回滚也不行。') }}</p>
         </div>
       </div>
     </template>

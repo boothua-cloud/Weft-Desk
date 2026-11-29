@@ -10,7 +10,7 @@ import ShortcutsPane from './ShortcutsPane.vue'
 import GeneralPane from './GeneralPane.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
-import { t } from '../i18n'
+import { langRev, t } from '../i18n'
 
 // 设置窗口：左边分栏，右边内容。
 // 原来这些都摊在「更多」菜单里，一列十项，既挡侧栏又不好找。
@@ -63,7 +63,7 @@ function openURL(url: string) {
 
 function copyInfo() {
   const text = [
-    `云栈 v${version.value || '—'}`,
+    `${t('云栈')} v${version.value || '—'}`,
     `${platformName.value} · ${props.state?.dataDir || '—'}`,
     'Go · Wails v3 · Vue 3',
   ].join('\n')
@@ -163,7 +163,7 @@ onMounted(() => {
                   @click="emit('update:section', s.key)">{{ t(s.label) }}</button>
         </nav>
 
-        <section class="set-pane" :class="{ tight: fixed, fill }">
+        <section :key="langRev" class="set-pane" :class="{ tight: fixed, fill }">
           <GeneralPane v-if="sec === 'general'" @notify="(m: string) => emit('notify', m)" />
           <Settings v-else-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
                     @notify="(m: string) => emit('notify', m)" />
@@ -181,7 +181,7 @@ onMounted(() => {
               <img class="ab-logo" src="/appicon.png" alt="云栈" draggable="false" />
               <div class="ab-id">
                 <div class="ab-name">
-                  云栈
+                  {{ t('云栈') }}
                   <span class="ab-ver mono">v{{ version || '—' }}</span>
                   <span v-if="previewBuild" class="tag amber" style="margin:0">{{ t('预览版') }}</span>
                 </div>

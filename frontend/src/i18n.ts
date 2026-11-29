@@ -49,10 +49,18 @@ const pref = ref<LangPref>(readPref())
 export const langPref = computed(() => pref.value)
 export const locale = computed<Locale>(() => (pref.value === 'system' ? detect() : pref.value))
 
+// 换语言时头上加一，模板里 :key 绑它的地方会整块重建。
+//
+// 为什么需要：t() 在模板里是响应式的，但写进数组/常量里的文案是在 setup
+// 里算完就定住的（侧栏名单、筛选项、方向名这些），不改 key 的话切到英文
+// 后这些地方还留着中文。重建一次最省事，也不用逐处改 computed。
+export const langRev = ref(0)
+
 export function setLang(p: LangPref) {
   pref.value = p
   try { localStorage.setItem(KEY, p) } catch { /* 同上，记不住就本次生效 */ }
   applyLang()
+  langRev.value++
 }
 
 function applyLang() {
@@ -66,7 +74,7 @@ export function initLang() {
   applyLang()
   // 系统里换了首选语言：跟随模式下立刻跟着换，不用重开
   window.addEventListener('languagechange', () => {
-    if (pref.value === 'system') { sysTick.value++; applyLang() }
+    if (pref.value === 'system') { sysTick.value++; applyLang(); langRev.value++ }
   })
 }
 
@@ -148,6 +156,27 @@ export function ago(raw: string): string {
 // 列表里的「甲、乙、丙」：中文用顿号，英文要逗号加空格
 export function joinList(items: string[]): string {
   return items.join(locale.value === 'en' ? ', ' : '、')
+}
+
+// 拼句子片段时的分隔符：中文「+3，改 1」，英文「+3, 1 updated」
+export function listSep(): string {
+  return locale.value === 'en' ? ', ' : '，'
+}
+
+// 一句话里并列几段时的分隔：中文「；」，英文「; 」
+export function clauseSep(): string {
+  return locale.value === 'en' ? '; ' : '；'
+}
+
+// 只到月日：列表里扫一眼「哪天动过」用。中文 11-29，英文 11/29
+export function dateShort(raw: string): string {
+  const d = new Date(raw)
+  if (!raw || Number.isNaN(d.getTime())) return raw
+  const p = (n: number) => String(n).padStart(2, '0')
+  const md = locale.value === 'en'
+    ? `${p(d.getMonth() + 1)}/${p(d.getDate())}`
+    : `${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
 // 时长：后端只给秒数，人话在这里拼，免得英文界面里冒出「2 天 3 小时」。

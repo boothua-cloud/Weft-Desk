@@ -18,7 +18,7 @@ import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
-import { t } from './i18n'
+import { langRev, t } from './i18n'
 
 const page = ref('overview')
 // 侧栏折叠：看矩阵这类宽表格时把左边那一条收起来。记在本地，下次打开还是收着的
@@ -468,7 +468,7 @@ onMounted(async () => {
     offFileIn = Events.On('weft:file-in', (ev) => {
       const f = (ev?.data as any)?.data ?? ev?.data
       if (!f?.name) return
-      notify(t('{peer} 发来文件：{name}', { peer: f.peer || t('对方'), name: f.name }))
+      notify(t('{peer} 发来文件：{name}', { peer: f.peer || t('对方设备'), name: f.name }))
     })
   } catch { /* 忽略 */ }
   syncTimer = window.setInterval(pollSyncInbox, 3000)
@@ -523,7 +523,7 @@ onUnmounted(() => {
     <aside class="side" :class="{ collapsed: sideCollapsed, gone: sideGone }">
       <div class="brand">
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
-        <div><b>云栈</b><small :title="t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' })">{{ t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
+        <div><b>{{ t('云栈') }}</b><small :title="t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' })">{{ t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
       </div>
       <!-- 搜索摆在侧栏最上面当入口，键位跟着设置里的配置走。
            不做成真 input：点一下直接开面板，省得焦点在两边跳 -->
@@ -638,13 +638,13 @@ onUnmounted(() => {
                     :side-open="termSide"
                     @immerse="termBusy = $event" @side="setTermSide" />
         <template v-if="page !== 'terminal'">
-        <Overview v-if="page === 'overview'" :state="state" @refresh="refresh" @notify="notify"
+        <Overview v-if="page === 'overview'" :key="langRev" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />
-        <Apps v-else-if="page === 'apps'" :state="state" @notify="notify" />
-        <Forwards v-else-if="page === 'forwards'" :state="state" @notify="notify" />
-        <Transfer v-else-if="page === 'sync'" :state="state" @notify="notify" />
-        <Files v-else-if="page === 'files'" @notify="notify" />
-        <Overview v-else :state="state" @refresh="refresh" @notify="notify"
+        <Apps v-else-if="page === 'apps'" :key="langRev" :state="state" @notify="notify" />
+        <Forwards v-else-if="page === 'forwards'" :key="langRev" :state="state" @notify="notify" />
+        <Transfer v-else-if="page === 'sync'" :key="langRev" :state="state" @notify="notify" />
+        <Files v-else-if="page === 'files'" :key="langRev" @notify="notify" />
+        <Overview v-else :key="langRev" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />
         </template>
       </div>

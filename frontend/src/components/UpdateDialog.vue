@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type State, type UpdateProgress, type UpdateStatus } from '../api'
 import { useEsc } from '../esc'
+import { t } from '../i18n'
 
 const props = defineProps<{ state?: State | null }>()
 const emit = defineEmits(['close', 'notify'])
@@ -49,7 +50,7 @@ function fmtSize(n: number) {
 }
 
 function msg(e: any) {
-  return String(e?.message ?? e ?? '未知错误')
+  return String(e?.message ?? e ?? t('未知错误'))
 }
 
 async function check() {
@@ -60,7 +61,7 @@ async function check() {
     st.value = r
     if (r.state === 'error' && !r.hasUpdate) {
       phase.value = 'error'
-      errMsg.value = r.error || '检查失败'
+      errMsg.value = r.error || t('检查失败')
       return
     }
     phase.value = 'idle'
@@ -105,7 +106,7 @@ async function installer() {
   try {
     const path = await api.downloadInstaller()
     phase.value = 'manual'
-    emit('notify', '安装包已下载：' + path)
+    emit('notify', t('安装包已下载：') + path)
   } catch (e) {
     phase.value = 'error'
     errMsg.value = msg(e)
@@ -113,7 +114,7 @@ async function installer() {
 }
 
 function openPage() {
-  api.openReleasePage().catch((e: any) => emit('notify', '打开失败：' + msg(e)))
+  api.openReleasePage().catch((e: any) => emit('notify', t('打开失败：') + msg(e)))
 }
 
 // 手动装 dmg 时，正在运行的 .app 会被系统拒绝替换。给个明确的退出按钮，
@@ -144,11 +145,11 @@ onUnmounted(() => {
       <button class="modal-x" @click="emit('close')">✕</button>
 
       <div class="upd-head">
-        <img src="/appicon.png" alt="云栈" class="upd-logo" draggable="false" />
+        <img src="/appicon.png" :alt="t('云栈')" class="upd-logo" draggable="false" />
         <div>
-          <b class="upd-title">检查更新</b>
+          <b class="upd-title">{{ t('检查更新') }}</b>
           <div class="faint" style="font-size:11px;margin-top:3px">
-            当前版本 v{{ current }}<span v-if="st?.preview" class="upd-channel">预览计划</span>
+            {{ t('当前版本 v{ver}', { ver: current }) }}<span v-if="st?.preview" class="upd-channel">{{ t('预览计划') }}</span>
           </div>
         </div>
       </div>
@@ -156,15 +157,15 @@ onUnmounted(() => {
       <!-- 正在查 -->
       <div v-if="phase === 'checking'" class="upd-body upd-center">
         <span class="spinner"></span>
-        <span class="faint" style="margin-left:10px">正在检查新版本…</span>
+        <span class="faint" style="margin-left:10px">{{ t('正在检查新版本…') }}</span>
       </div>
 
       <!-- 已经是最新 -->
       <div v-else-if="phase === 'idle' && !hasUpdate" class="upd-body upd-center">
         <span class="upd-ok">✓</span>
         <div>
-          <b style="font-size:13px">已是最新版本</b>
-          <div class="faint" style="font-size:11px;margin-top:4px">v{{ current }} 就是当前发布的最新版</div>
+          <b style="font-size:13px">{{ t('已是最新版本') }}</b>
+          <div class="faint" style="font-size:11px;margin-top:4px">{{ t('v{ver} 就是当前发布的最新版', { ver: current }) }}</div>
         </div>
       </div>
 
@@ -173,15 +174,15 @@ onUnmounted(() => {
         <div class="upd-body upd-center">
           <span class="upd-ok">✓</span>
           <div>
-            <b style="font-size:13px">v{{ st?.latestVersion }} 已准备好</b>
+            <b style="font-size:13px">{{ t('v{ver} 已准备好', { ver: st?.latestVersion }) }}</b>
             <div class="faint" style="font-size:11px;margin-top:4px">
-              重启后生效。隧道会短暂断开，重连后自动恢复。
+              {{ t('重启后生效。隧道会短暂断开，重连后自动恢复。') }}
             </div>
           </div>
         </div>
         <div class="upd-foot">
-          <button class="btn ghost sm" @click="emit('close')">稍后</button>
-          <button class="btn primary sm" @click="restart">立即重启</button>
+          <button class="btn ghost sm" @click="emit('close')">{{ t('稍后') }}</button>
+          <button class="btn primary sm" @click="restart">{{ t('立即重启') }}</button>
         </div>
       </template>
 
@@ -189,32 +190,31 @@ onUnmounted(() => {
       <template v-else-if="phase === 'idle' && hasUpdate">
         <div class="upd-body">
           <div class="upd-ver">
-            <b>发现新版本 v{{ st?.latestVersion }}</b>
+            <b>{{ t('发现新版本 v{ver}', { ver: st?.latestVersion }) }}</b>
             <span v-if="st?.publishedAt" class="faint">{{ st.publishedAt }}</span>
           </div>
           <div v-if="notes" class="upd-notes">{{ notes }}</div>
-          <div v-else class="faint" style="font-size:11.5px">这个版本没有附更新说明。</div>
+          <div v-else class="faint" style="font-size:11.5px">{{ t('这个版本没有附更新说明。') }}</div>
 
           <div v-if="!canAuto" class="upd-hint">
             <template v-if="st?.manualReason === 'permission'">
-              安装位置没有写权限（{{ state?.platform === 'darwin' ? '通常在 /Applications' : '通常是系统目录' }}），
-              会下载安装包并打开。装之前先退出云栈，运行中替换会被系统拒绝。
+              {{ t('安装位置没有写权限（{dir}），', { dir: state?.platform === 'darwin' ? t('通常在 /Applications') : t('通常是系统目录') }) }}
+              {{ t('会下载安装包并打开。装之前先退出云栈，运行中替换会被系统拒绝。') }}
             </template>
             <template v-else>
-              这个版本没有提供自动更新包，会下载安装包手动安装。
+              {{ t('这个版本没有提供自动更新包，会下载安装包手动安装。') }}
             </template>
           </div>
           <div v-else class="upd-hint">
-            下载 <span class="mono">{{ st?.assetName }}</span>
-            <template v-if="st?.assetSize">（{{ fmtSize(st.assetSize) }}）</template>，
-            完成后重启生效。
+            {{ t('下载') }} <span class="mono">{{ st?.assetName }}</span>
+            <template v-if="st?.assetSize">{{ t('（{size}），完成后重启生效。', { size: fmtSize(st.assetSize) }) }}</template><template v-else>{{ t('，完成后重启生效。') }}</template>
           </div>
         </div>
         <div class="upd-foot">
-          <button class="btn ghost sm" @click="openPage">发布页</button>
-          <button class="btn ghost sm" @click="check">重新检查</button>
-          <button v-if="canAuto" class="btn primary sm" @click="download">下载并安装</button>
-          <button v-else class="btn primary sm" @click="installer">下载安装包</button>
+          <button class="btn ghost sm" @click="openPage">{{ t('发布页') }}</button>
+          <button class="btn ghost sm" @click="check">{{ t('重新检查') }}</button>
+          <button v-if="canAuto" class="btn primary sm" @click="download">{{ t('下载并安装') }}</button>
+          <button v-else class="btn primary sm" @click="installer">{{ t('下载安装包') }}</button>
         </div>
       </template>
 
@@ -236,31 +236,31 @@ onUnmounted(() => {
         <div class="upd-body upd-center">
           <span class="upd-ok">✓</span>
           <div>
-            <b style="font-size:13px">安装包已下载并打开</b>
+            <b style="font-size:13px">{{ t('安装包已下载并打开') }}</b>
             <div class="faint" style="font-size:11px;margin-top:4px">
-              先把云栈退出，再把「云栈」拖进「应用程序」。运行中替换会被系统拒绝。
+              {{ t('先把云栈退出，再把「云栈」拖进「应用程序」。运行中替换会被系统拒绝。') }}
             </div>
           </div>
         </div>
         <div class="upd-foot">
-          <button class="btn ghost sm" @click="openPage">发布页</button>
-          <button class="btn ghost sm" @click="quitSelf">退出云栈</button>
-          <button class="btn primary sm" @click="emit('close')">知道了</button>
+          <button class="btn ghost sm" @click="openPage">{{ t('发布页') }}</button>
+          <button class="btn ghost sm" @click="quitSelf">{{ t('退出云栈') }}</button>
+          <button class="btn primary sm" @click="emit('close')">{{ t('知道了') }}</button>
         </div>
       </template>
 
       <!-- 出错 -->
       <template v-else>
         <div class="upd-body">
-          <b style="font-size:13px;color:var(--danger)">检查更新失败</b>
+          <b style="font-size:13px;color:var(--danger)">{{ t('检查更新失败') }}</b>
           <p class="upd-err">{{ errMsg }}</p>
           <p class="faint" style="font-size:11px;margin-top:8px">
-            离线或网络受限时可以到发布页手动下载。
+            {{ t('离线或网络受限时可以到发布页手动下载。') }}
           </p>
         </div>
         <div class="upd-foot">
-          <button class="btn ghost sm" @click="openPage">发布页</button>
-          <button class="btn primary sm" @click="check">重试</button>
+          <button class="btn ghost sm" @click="openPage">{{ t('发布页') }}</button>
+          <button class="btn primary sm" @click="check">{{ t('重试') }}</button>
         </div>
       </template>
     </div>

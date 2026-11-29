@@ -7,6 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { reloadTick } from '../bus'
 import { Events } from '@wailsio/runtime'
+import { t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -15,7 +16,7 @@ const allowInsecure = ref(true)
 const hasHTTPS = computed(() => apps.value.some((a) => a.url.trim().toLowerCase().startsWith('https://')))
 const keyword = ref('')
 const groupFilter = ref('')
-const groupOptions = computed(() => [{ value: '', label: '全部分组' }]
+const groupOptions = computed(() => [{ value: '', label: t('全部分组') }]
   .concat(groups.value.map(g => ({ value: g, label: g }))))
 const groups = computed(() => {
   const set = new Set<string>()
@@ -24,7 +25,7 @@ const groups = computed(() => {
 })
 const drawer = ref(false)
 const { root: drawerRoot } = useEsc(() => { drawer.value = false })
-const form = ref<AppBookmark>({ id: '', name: '', url: '', group: '常用', icon: '#0F6E56', iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' })
+const form = ref<AppBookmark>({ id: '', name: '', url: '', group: t('常用'), icon: '#0F6E56', iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' })
 // 记下进抽屉时的地址：保存后只有「新建」或「地址变了」才重新抓图标，
 // 改个名字就重新抓一遍，等于每次编辑都多等几秒
 const editingUrl = ref('')
@@ -46,7 +47,7 @@ async function openScan() {
     scanView.value = await api.scanResults()
     scanning.value = scanView.value.running
   } catch (err: any) {
-    emit('notify', '读不到上次的扫描结果：' + (err?.message ?? err))
+    emit('notify', t('读不到上次的扫描结果：') + (err?.message ?? err))
   }
   if (scanOpen.value && !scanView.value?.results?.length && !scanning.value) runScan()
 }
@@ -60,7 +61,7 @@ async function runScan() {
     await api.scanServices()
   } catch (err: any) {
     scanning.value = false
-    emit('notify', '扫描失败：' + (err?.message ?? err))
+    emit('notify', t('扫描失败：') + (err?.message ?? err))
   }
 }
 
@@ -72,18 +73,18 @@ async function useOpen(h: ScanHost, o: ScanOpen) {
       const scheme = o.port === 443 ? 'https' : 'http'
       const url = `${scheme}://${h.ip}:${o.port}`
       await api.saveApp({
-        id: '', name: `${host} ${o.service}`, url, group: '扫出来的',
+        id: '', name: `${host} ${o.service}`, url, group: t('扫出来的'),
         icon: '#0F6E56', iconData: '', iconError: '', browser: false,
         updatedAt: '', lastOpen: '',
       } as AppBookmark)
       await load()
-      emit('notify', `已加进应用：${host} ${o.service}`)
+      emit('notify', t('已加进应用：{host} {service}', { host: host, service: o.service }))
     } else {
       const rule = await api.quickForward(h.ip, o.port, `${host} ${o.service}`)
-      emit('notify', `已加转发：本地 ${rule.localPort} → ${h.ip}:${o.port}`)
+      emit('notify', t('已加转发：本地 {localPort} → {ip}:{port}', { localPort: rule.localPort, ip: h.ip, port: o.port }))
     }
   } catch (err: any) {
-    emit('notify', '添加失败：' + (err?.message ?? err))
+    emit('notify', t('添加失败：') + (err?.message ?? err))
   }
 }
 
@@ -115,7 +116,7 @@ onUnmounted(() => {
 // 拖动只在前者、且没有筛选时开——筛过的列表里拖动，落点和用户
 // 看到的不是同一张表，重排结果会莫名其妙。
 const sortMode = ref<'custom' | 'recent'>('custom')
-const sortOptions = [{ value: 'custom', label: '自定义顺序' }, { value: 'recent', label: '最近使用' }]
+const sortOptions = [{ value: 'custom', label: t('自定义顺序') }, { value: 'recent', label: t('最近使用') }]
 const canDrag = computed(() => sortMode.value === 'custom' && !keyword.value.trim() && !groupFilter.value)
 
 const shown = computed(() => {
@@ -139,21 +140,21 @@ const filling = ref(false)
 // 那时候说「上个月用过」跟没说差不多
 function usedText(iso: string): string {
   if (!iso) return ''
-  const t = new Date(iso).getTime()
-  if (!t) return ''
-  const mins = Math.floor((Date.now() - t) / 60000)
-  if (mins < 1) return '刚刚用过'
-  if (mins < 60) return `${mins} 分钟前用过`
+  const ts = new Date(iso).getTime()
+  if (!ts) return ''
+  const mins = Math.floor((Date.now() - ts) / 60000)
+  if (mins < 1) return t('刚刚用过')
+  if (mins < 60) return t('{n} 分钟前用过', { n: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours} 小时前用过`
+  if (hours < 24) return t('{n} 小时前用过', { n: hours })
   const days = Math.floor(hours / 24)
-  if (days < 30) return `${days} 天前用过`
+  if (days < 30) return t('{n} 天前用过', { n: days })
   return ''
 }
 
 async function load() {
   try { apps.value = await api.apps() }
-  catch (err: any) { emit('notify', '读取应用失败：' + (err?.message ?? err)) }
+  catch (err: any) { emit('notify', t('读取应用失败：') + (err?.message ?? err)) }
 }
 onMounted(load)
 watch(reloadTick, load)
@@ -161,26 +162,26 @@ watch(reloadTick, load)
 function openForm(a?: AppBookmark) {
   form.value = a
     ? { ...a }
-    : { id: '', name: '', url: '', group: '常用', icon: colors[0], iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' }
+    : { id: '', name: '', url: '', group: t('常用'), icon: colors[0], iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' }
   editingUrl.value = a?.url ?? ''
   drawer.value = true
 }
 async function submit() {
   if (!form.value.name || !form.value.url) {
-    emit('notify', '请填写名称与地址')
+    emit('notify', t('请填写名称与地址'))
     return
   }
   try {
     const saved = await api.saveApp(form.value)
     drawer.value = false
     await load()
-    emit('notify', '应用已保存')
+    emit('notify', t('应用已保存'))
     // 新建或者换了地址才重新抓图标。抓取在后台跑，抓到了再刷一次列表；
     // 抓不到就留着色块，不影响用户继续点别的东西
     if (!form.value.id || saved.url !== editingUrl.value) {
       api.fetchAppIcon(saved.id).then(load).catch(() => {})
     }
-  } catch (err: any) { emit('notify', '保存失败：' + (err?.message ?? err)) }
+  } catch (err: any) { emit('notify', t('保存失败：') + (err?.message ?? err)) }
 }
 
 // ---------- 图标 ----------
@@ -198,11 +199,11 @@ async function fillIcons(scope: 'missing' | 'all') {
     const r = await api.fillIcons(scope)
     await load()
     iconFailures.value = r.failed ?? []
-    if (r.total === 0) emit('notify', '没有需要抓图标的应用')
-    else if (r.failed?.length) emit('notify', `抓到了 ${r.done} 个，${r.failed.length} 个没抓到`)
-    else emit('notify', `${r.done} 个图标都抓到了`)
+    if (r.total === 0) emit('notify', t('没有需要抓图标的应用'))
+    else if (r.failed?.length) emit('notify', t('抓到了 {done} 个，{n} 个没抓到', { done: r.done, n: r.failed.length }))
+    else emit('notify', t('{done} 个图标都抓到了', { done: r.done }))
   } catch (err: any) {
-    emit('notify', '抓取失败：' + (err?.message ?? err))
+    emit('notify', t('抓取失败：') + (err?.message ?? err))
   } finally { filling.value = false }
 }
 
@@ -216,11 +217,11 @@ async function refetchIcon(a: AppBookmark) {
     if (i >= 0) apps.value[i] = saved
     iconFailures.value = iconFailures.value.filter(x => x.id !== saved.id)
     if (form.value.id === saved.id) form.value = { ...form.value, iconData: saved.iconData, iconError: '' }
-    emit('notify', `已更新「${a.name}」的图标`)
+    emit('notify', t('已更新「{name}」的图标', { name: a.name }))
   } catch (err: any) {
     // 后端已经把失败原因写进 iconError，重拉一次列表把它显示出来
     await load()
-    emit('notify', `没抓到「${a.name}」的图标：` + (err?.message ?? err))
+    emit('notify', t('没抓到「{name}」的图标：', { name: a.name }) + (err?.message ?? err))
   } finally {
     const next = { ...iconBusy.value }
     delete next[a.id]
@@ -245,9 +246,9 @@ async function clearIcon(a: AppBookmark) {
     await api.clearAppIcon(a.id)
     if (form.value.id === a.id) form.value = { ...form.value, iconData: '', iconError: '' }
     await load()
-    emit('notify', `「${a.name}」改回色块图标`)
+    emit('notify', t('「{name}」改回色块图标', { name: a.name }))
   } catch (err: any) {
-    emit('notify', '清除失败：' + (err?.message ?? err))
+    emit('notify', t('清除失败：') + (err?.message ?? err))
   }
 }
 
@@ -286,7 +287,7 @@ async function onDrop(e: DragEvent, target: AppBookmark) {
   try {
     await api.reorderApps(list.map(x => x.id))
   } catch (err: any) {
-    emit('notify', '保存顺序失败：' + (err?.message ?? err))
+    emit('notify', t('保存顺序失败：') + (err?.message ?? err))
     await load()
   }
 }
@@ -296,27 +297,27 @@ function onDragEnd() {
 }
 function remove(a: AppBookmark) {
   askConfirm({
-    title: '删除这个应用？',
-    desc: `${a.name}\n${a.url}\n只删本地书签，不影响内网里的服务本身。`,
-    ok: '删除',
+    title: t('删除这个应用？'),
+    desc: t('{name}\n{url}\n只删本地书签，不影响内网里的服务本身。', { name: a.name, url: a.url }),
+    ok: t('删除'),
     action: async () => {
       try {
         await api.deleteApp(a.id)
         await load()
-        emit('notify', '已删除 ' + a.name)
-      } catch (err: any) { emit('notify', '删除失败：' + (err?.message ?? err)) }
+        emit('notify', t('已删除 ') + a.name)
+      } catch (err: any) { emit('notify', t('删除失败：') + (err?.message ?? err)) }
     },
   })
 }
 async function open(a: AppBookmark) {
   try {
     await api.openApp(a.id)
-    emit('notify', '已在新窗口打开 ' + a.name)
-  } catch (err: any) { emit('notify', '打开失败：' + (err?.message ?? err)) }
+    emit('notify', t('已在新窗口打开 ') + a.name)
+  } catch (err: any) { emit('notify', t('打开失败：') + (err?.message ?? err)) }
 }
 async function external(a: AppBookmark) {
   try { await api.openInBrowser(a.id) }
-  catch (err: any) { emit('notify', '打开失败：' + (err?.message ?? err)) }
+  catch (err: any) { emit('notify', t('打开失败：') + (err?.message ?? err)) }
 }
 
 </script>
@@ -324,32 +325,32 @@ async function external(a: AppBookmark) {
 <template>
   <div class="page-flex">
     <div class="spread" style="margin-bottom:18px;flex-shrink:0">
-      <div class="faint" style="font-size:11.5px">共 {{ apps.length }} 个内网应用 · 书签保存在本地 SQLite</div>
+      <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用 · 书签保存在本地 SQLite', { n: apps.length }) }}</div>
       <div class="row" style="gap:8px">
         <button v-if="missingIcons" class="btn" :disabled="filling" @click="fillIcons('missing')"
-                title="给还没有图标的书签抓一遍，抓不到就留着色块">
+                :title="t('给还没有图标的书签抓一遍，抓不到就留着色块')">
           <span v-if="filling && fillScope === 'missing'" class="spinner"></span>
-          {{ filling && fillScope === 'missing' ? '抓取中…' : `补齐图标 (${missingIcons})` }}
+          {{ filling && fillScope === 'missing' ? t('抓取中…') : t('补齐图标 ({n})', { n: missingIcons }) }}
         </button>
         <button class="btn" :disabled="filling" @click="fillIcons('all')"
-                title="包括已经有图标的，全部按站点重新抓一遍">
+                :title="t('包括已经有图标的，全部按站点重新抓一遍')">
           <span v-if="filling && fillScope === 'all'" class="spinner"></span>
-          {{ filling && fillScope === 'all' ? '抓取中…' : '重抓全部' }}
+          {{ filling && fillScope === 'all' ? t('抓取中…') : t('重抓全部') }}
         </button>
         <button class="btn" :disabled="scanning" @click="openScan">
           <span v-if="scanning" class="spinner"></span>
-          {{ scanning ? '扫描中…' : '扫描服务' }}
+          {{ scanning ? t('扫描中…') : t('扫描服务') }}
         </button>
-        <button class="btn primary" @click="openForm()">＋ 添加应用</button>
+        <button class="btn primary" @click="openForm()">{{ t('＋ 添加应用') }}</button>
       </div>
     </div>
 
     <div v-if="iconFailures.length" class="notice warn" style="margin-bottom:14px">
       <div class="spread">
-        <span>有 {{ iconFailures.length }} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍</span>
+        <span>{{ t('有 {n} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍', { n: iconFailures.length }) }}</span>
         <span class="row" style="gap:6px">
-          <button class="btn sm ghost" :disabled="filling" @click="fillIcons('missing')">重试</button>
-          <button class="btn sm ghost" @click="iconFailures = []">关闭</button>
+          <button class="btn sm ghost" :disabled="filling" @click="fillIcons('missing')">{{ t('重试') }}</button>
+          <button class="btn sm ghost" @click="iconFailures = []">{{ t('关闭') }}</button>
         </span>
       </div>
       <ul style="margin:8px 0 0;padding-left:18px;line-height:1.9">
@@ -357,26 +358,26 @@ async function external(a: AppBookmark) {
           <b>{{ f.name }}</b>：{{ f.reason }}
           <button class="btn sm ghost" style="margin-left:6px;padding:0 6px;height:20px"
                   :disabled="!!iconBusy[f.id]"
-                  @click="retryOne(f)">{{ iconBusy[f.id] ? '…' : '重试' }}</button>
+                  @click="retryOne(f)">{{ iconBusy[f.id] ? '…' : t('重试') }}</button>
         </li>
       </ul>
       <div v-if="iconFailures.length > 6" class="faint" style="margin-top:4px;font-size:11px">
-        还有 {{ iconFailures.length - 6 }} 个，原因大概同上
+        {{ t('还有 {n} 个，原因大概同上', { n: iconFailures.length - 6 }) }}
       </div>
     </div>
 
     <div v-if="hasHTTPS && !allowInsecure" class="notice warn" style="margin-bottom:14px">
-      有应用用了 HTTPS：自签证书在应用窗口里会白屏。去服务端编辑弹窗打开「信任内网应用的自签证书」。
+      {{ t('有应用用了 HTTPS：自签证书在应用窗口里会白屏。去服务端编辑弹窗打开「信任内网应用的自签证书」。') }}
     </div>
 
     <div class="filter-bar">
-      <input class="input" style="width:240px" v-model="keyword" placeholder="搜索名称 / 地址…" />
+      <input class="input" style="width:240px" v-model="keyword" :placeholder="t('搜索名称 / 地址…')" />
       <div style="width:132px"><Pick v-model="groupFilter" :options="groupOptions" /></div>
       <div style="width:140px"><Pick v-model="sortMode" :options="sortOptions" /></div>
       <button v-if="keyword || groupFilter" class="btn ghost sm"
-              @click="keyword=''; groupFilter=''">清空条件</button>
+              @click="keyword=''; groupFilter=''">{{ t('清空条件') }}</button>
       <span class="faint" style="margin-left:auto;font-size:11px">
-        {{ canDrag ? '拖动卡片可以调整顺序' : `${shown.length} / ${apps.length} 个应用` }}
+        {{ canDrag ? t('拖动卡片可以调整顺序') : t('{n} / {n2} 个应用', { n: shown.length, n2: apps.length }) }}
       </span>
     </div>
 
@@ -389,7 +390,7 @@ async function external(a: AppBookmark) {
            @drop="onDrop($event, a)" @dragend="onDragEnd">
         <div class="row">
           <button class="ico-wrap" :disabled="!!iconBusy[a.id]"
-                  :title="a.iconError ? `上次没抓到：${a.iconError}\n点一下重新抓取` : '点一下重新抓取图标'"
+                  :title="a.iconError ? t('上次没抓到：{iconError}\n点一下重新抓取', { iconError: a.iconError }) : t('点一下重新抓取图标')"
                   @click.stop="refetchIcon(a)">
             <span class="ico" :class="{ 'has-img': !!a.iconData }" :style="a.iconData ? {} : { background: a.icon || '#0F6E56' }">
               <img v-if="a.iconData" :src="a.iconData" alt="" />
@@ -405,21 +406,21 @@ async function external(a: AppBookmark) {
               {{ usedText(a.lastOpen) }}
             </div>
           </div>
-          <span v-if="a.browser" class="tag amber" style="margin-left:auto" title="用系统浏览器打开">浏览器</span>
+          <span v-if="a.browser" class="tag amber" style="margin-left:auto" :title="t('用系统浏览器打开')">{{ t('浏览器') }}</span>
           <span v-else class="tag" style="margin-left:auto">{{ a.group }}</span>
         </div>
         <div class="row" style="gap:6px">
-          <button class="btn sm" style="flex:1" @click="open(a)">{{ a.browser ? '浏览器打开' : '应用内打开' }}</button>
-          <button class="btn sm ghost" title="系统浏览器" @click="external(a)">↗</button>
-          <button class="btn sm ghost" title="编辑" @click="openForm(a)">✎</button>
-          <button class="btn sm ghost" title="删除" @click="remove(a)">✕</button>
+          <button class="btn sm" style="flex:1" @click="open(a)">{{ a.browser ? t('浏览器打开') : t('应用内打开') }}</button>
+          <button class="btn sm ghost" :title="t('系统浏览器')" @click="external(a)">↗</button>
+          <button class="btn sm ghost" :title="t('编辑')" @click="openForm(a)">✎</button>
+          <button class="btn sm ghost" :title="t('删除')" @click="remove(a)">✕</button>
         </div>
       </div>
       <div class="appcard" style="border-style:dashed;background:var(--surface-2);cursor:pointer;align-items:center;justify-content:center;min-height:130px"
            @click="openForm()">
         <div style="font-size:22px;color:var(--faint)">＋</div>
-        <b>添加应用</b>
-        <div class="faint" style="font-size:10.5px">名称 · 地址 · 分组 · 图标</div>
+        <b>{{ t('添加应用') }}</b>
+        <div class="faint" style="font-size:10.5px">{{ t('名称 · 地址 · 分组 · 图标') }}</div>
       </div>
     </div>
     </div>
@@ -428,25 +429,24 @@ async function external(a: AppBookmark) {
       <div class="mask" @click="scanOpen = false"></div>
       <div ref="scanRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:14px">
-          <b style="font-size:14px">扫到的服务</b>
+          <b style="font-size:14px">{{ t('扫到的服务') }}</b>
           <div class="row" style="gap:6px">
             <button class="btn sm" :disabled="scanning" @click="runScan">
               <span v-if="scanning" class="spinner"></span>
-              {{ scanning ? '扫描中…' : '重新扫描' }}
+              {{ scanning ? t('扫描中…') : t('重新扫描') }}
             </button>
             <button class="btn ghost sm" @click="scanOpen = false">✕</button>
           </div>
         </div>
         <p class="scan-tip">
-          扫的是 tailnet 里在线设备的常见端口，每台一次。点一下就能用：
-          网页类加进应用书签，其余加成端口转发。
+          {{ t('扫的是 tailnet 里在线设备的常见端口，每台一次。点一下就能用： 网页类加进应用书签，其余加成端口转发。') }}
         </p>
         <div v-if="scanning" class="scan-progress">
-          正在扫 {{ scanDone }} / {{ scanTotal || '…' }} 台
+          {{ t('正在扫 {done} / {total} 台', { done: scanDone, total: scanTotal || '…' }) }}
         </div>
         <div v-else-if="scanView?.error" class="scan-tip warn">{{ scanView.error }}</div>
         <div v-if="!scanning && scanView?.results?.length === 0" class="scan-tip">
-          还没扫过，点「重新扫描」开始。
+          {{ t('还没扫过，点「重新扫描」开始。') }}
         </div>
         <div v-for="h in scanView?.results || []" :key="h.ip" class="scan-host">
           <div class="scan-host-head">
@@ -456,12 +456,12 @@ async function external(a: AppBookmark) {
           <div v-if="h.open?.length" class="scan-ports">
             <button v-for="o in h.open" :key="o.port" class="scan-port"
                     :class="{ web: o.kind === 'web' }"
-                    :title="o.kind === 'web' ? '加进应用书签' : '加一条端口转发'"
+                    :title="o.kind === 'web' ? t('加进应用书签') : t('加一条端口转发')"
                     @click="useOpen(h, o)">
               <b>{{ o.port }}</b><span>{{ o.service }}</span>
             </button>
           </div>
-          <div v-else class="scan-none">{{ h.err || '没扫到常见端口' }}</div>
+          <div v-else class="scan-none">{{ h.err || t('没扫到常见端口') }}</div>
         </div>
       </div>
     </template>
@@ -470,41 +470,41 @@ async function external(a: AppBookmark) {
       <div class="mask" @click="drawer = false"></div>
       <div ref="drawerRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:20px">
-          <b style="font-size:14px">{{ form.id ? '编辑应用' : '添加应用' }}</b>
+          <b style="font-size:14px">{{ form.id ? t('编辑应用') : t('添加应用') }}</b>
           <button class="btn ghost sm" @click="drawer = false">✕</button>
         </div>
-        <div class="field"><label class="field-label">应用名称</label><input class="input" v-model="form.name" placeholder="群晖 NAS" /></div>
-        <div class="field"><label class="field-label">访问地址</label><input class="input mono" v-model="form.url" placeholder="http://100.64.0.3:5000" /></div>
+        <div class="field"><label class="field-label">{{ t('应用名称') }}</label><input class="input" v-model="form.name" :placeholder="t('群晖 NAS')" /></div>
+        <div class="field"><label class="field-label">{{ t('访问地址') }}</label><input class="input mono" v-model="form.url" placeholder="http://100.64.0.3:5000" /></div>
         <div class="spread card tight" style="margin-bottom:14px">
           <div>
-            <b style="font-size:12px">用系统浏览器打开</b>
-            <div class="faint" style="font-size:10.5px;margin-top:3px">需要浏览器扩展（如密码管理器）时开启</div>
+            <b style="font-size:12px">{{ t('用系统浏览器打开') }}</b>
+            <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('需要浏览器扩展（如密码管理器）时开启') }}</div>
           </div>
           <button class="switch" :class="{ on: form.browser }" @click="form.browser = !form.browser"></button>
         </div>
-        <div class="field"><label class="field-label">分组</label><input class="input" v-model="form.group" placeholder="常用" /></div>
+        <div class="field"><label class="field-label">{{ t('分组') }}</label><input class="input" v-model="form.group" :placeholder="t('常用')" /></div>
         <div class="field">
-          <label class="field-label">图标</label>
+          <label class="field-label">{{ t('图标') }}</label>
           <div class="row" style="align-items:center;gap:10px">
             <div class="ico form-ico" :class="{ 'has-img': !!form.iconData }"
                  :style="form.iconData ? {} : { background: form.icon }">
               <img v-if="form.iconData" :src="form.iconData" alt="" />
-              <template v-else>{{ (form.name || '应用').slice(0, 2) }}</template>
+              <template v-else>{{ (form.name || t('应用')).slice(0, 2) }}</template>
             </div>
             <div style="min-width:0">
               <div class="faint" style="font-size:10.5px;line-height:1.7">
-                {{ form.iconData ? '已从站点抓到图标'
-                  : (form.iconError ? `上次没抓到：${form.iconError}`
-                  : '保存后自动抓取；抓不到就用下面的颜色和名字首字') }}
+                {{ form.iconData ? t('已从站点抓到图标')
+                  : (form.iconError ? t('上次没抓到：{iconError}', { iconError: form.iconError })
+                  : t('保存后自动抓取；抓不到就用下面的颜色和名字首字')) }}
               </div>
               <div class="row" style="gap:6px;margin-top:6px">
                 <button class="btn sm ghost" :disabled="!form.id || !!iconBusy[form.id]"
-                        :title="form.id ? '按站点重新抓一遍' : '先保存，再抓图标'"
+                        :title="form.id ? t('按站点重新抓一遍') : t('先保存，再抓图标')"
                         @click="refetchIcon(form)">
-                  {{ iconBusy[form.id] ? '抓取中…' : '重新抓取' }}
+                  {{ iconBusy[form.id] ? t('抓取中…') : t('重新抓取') }}
                 </button>
                 <button v-if="form.iconData" class="btn sm ghost" :disabled="!form.id"
-                        title="去掉图标，退回颜色块 + 名字首字" @click="clearIcon(form)">清除图标</button>
+                        :title="t('去掉图标，退回颜色块 + 名字首字')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
               </div>
             </div>
           </div>
@@ -513,9 +513,9 @@ async function external(a: AppBookmark) {
                     :style="{ background: c }" @click="form.icon = c"></button>
           </div>
         </div>
-        <button class="btn primary" style="width:100%;height:38px" @click="submit">保存</button>
+        <button class="btn primary" style="width:100%;height:38px" @click="submit">{{ t('保存') }}</button>
         <div class="notice info" style="margin-top:16px">
-          地址支持 100.x IP、MagicDNS 和自定义域名。打开时在本地起反向代理（127.0.0.1 随机端口），系统浏览器按钮也走它，只在云栈运行时有效。
+          {{ t('地址支持 100.x IP、MagicDNS 和自定义域名。打开时在本地起反向代理（127.0.0.1 随机端口），系统浏览器按钮也走它，只在云栈运行时有效。') }}
         </div>
       </div>
     </template>

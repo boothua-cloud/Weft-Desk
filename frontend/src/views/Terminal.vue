@@ -13,6 +13,7 @@ import SshHostDialog from '../components/SshHostDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { t as tr } from '../i18n'
 
 const props = defineProps<{ state?: any; sideOpen?: boolean }>()
 const emit = defineEmits<{
@@ -68,7 +69,7 @@ function askConfirm(o: { title: string; desc?: string; ok?: string; tone?: 'dang
     asking.value = {
       title: o.title,
       desc: o.desc ?? '',
-      ok: o.ok ?? '确定',
+      ok: o.ok ?? tr('确定'),
       tone: o.tone ?? 'primary',
       action: () => { finishAsk(true) },
     }
@@ -316,9 +317,9 @@ async function menuCopy() {
   if (!text) return
   try {
     await api.clipboardWrite(text)
-    emit('notify', '已复制')
+    emit('notify', tr('已复制'))
   } catch (e: any) {
-    emit('notify', '复制失败：' + (e?.message ?? e))
+    emit('notify', tr('复制失败：') + (e?.message ?? e))
   }
 }
 
@@ -330,7 +331,7 @@ async function menuPaste() {
     const text = await api.clipboardRead()
     if (text) it.term.paste(text)
   } catch (e: any) {
-    emit('notify', '读剪贴板失败：' + (e?.message ?? e))
+    emit('notify', tr('读剪贴板失败：') + (e?.message ?? e))
   }
 }
 
@@ -505,15 +506,15 @@ function makeTerm(tab: Tab) {
       if (ask.dir === 'download') {
         const size = ask.size ? `（${fmtSize(ask.size)}）` : ''
         return askConfirm({
-          title: '接收文件',
-          desc: `远端准备发送 ${ask.name || '一个文件'}${size}，接收后保存到下载目录。`,
-          ok: '接收',
+          title: tr('接收文件'),
+          desc: tr('远端准备发送 {name}{size}，接收后保存到下载目录。', { name: ask.name || tr('一个文件'), size }),
+          ok: tr('接收'),
         })
       }
       return askConfirm({
-        title: '上传文件',
-        desc: '远端执行了 rz，正在等待接收。选一个本机文件发过去。',
-        ok: '选择文件',
+        title: tr('上传文件'),
+        desc: tr('远端执行了 rz，正在等待接收。选一个本机文件发过去。'),
+        ok: tr('选择文件'),
       })
     },
     notify: (m) => emit('notify', m),
@@ -638,7 +639,7 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
   }
   if (res.code === 'hostkey-changed') {
     tab.state = 'error'
-    tab.err = '主机密钥变了'
+    tab.err = tr('主机密钥变了')
     tab.keyChanged = true
     const h = hosts.value.find((x) => x.id === tab.hostId)
     // 隧道地址是服务端分配的：设备掉线后重新入网会拿到新地址，旧地址
@@ -646,21 +647,21 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
     // 本机拿得到设备清单，就直接说出来这个地址现在归谁，别让用户猜。
     const owner = peerAt(tab.addr)
     const who = owner && owner.name && owner.name !== tab.name
-      ? `\r\n\x1b[38;5;245m这个地址现在对应设备「${owner.name}」，不是「${tab.name}」。\x1b[0m`
+      ? tr('\r\n\x1b[38;5;245m这个地址现在对应设备「{name}」，不是「{name2}」。\x1b[0m', { name: owner.name, name2: tab.name })
       : ''
     it?.term.write(
-      `\r\n\x1b[31m⚠ ${tab.addr} 这次回的不是上次那台机器。\x1b[0m\r\n` +
-      `\x1b[38;5;245m上次：${h?.fingerprint || '（没有记录）'}\r\n这次：${res.fingerprint}\x1b[0m${who}\r\n\r\n` +
-      `\x1b[38;5;245m重装过系统，或者这个地址在隧道里被重新分配给了别的设备，都会这样。\r\n` +
-      `确认是你自己的机器，再点上面的「重新信任」。\x1b[0m\r\n`,
+      tr('\r\n\x1b[31m⚠ {addr} 这次回的不是上次那台机器。\x1b[0m\r\n', { addr: tab.addr }) +
+      tr('\x1b[38;5;245m上次：{old}\r\n这次：{now}\x1b[0m{who}\r\n\r\n', { old: h?.fingerprint || tr('（没有记录）'), now: res.fingerprint, who }) +
+      tr('\x1b[38;5;245m重装过系统，或者这个地址在隧道里被重新分配给了别的设备，都会这样。\r\n') +
+      tr('确认是你自己的机器，再点上面的「重新信任」。\x1b[0m\r\n'),
     )
     return
   }
 
   tab.keyChanged = false
   tab.state = 'error'
-  tab.err = res.message || '连接失败'
-  it?.term.write(`\r\n\x1b[31m${res.message || '连接失败'}\x1b[0m\r\n`)
+  tab.err = res.message || tr('连接失败')
+  it?.term.write(`\r\n\x1b[31m${res.message || tr('连接失败')}\x1b[0m\r\n`)
 }
 
 // 密码/口令提交后重连。错的密码不写进钥匙串——只有登成功才存。
@@ -688,8 +689,8 @@ function cancelAuth(hostId: string) {
   for (const t of tabs.value) {
     if (t.hostId === hostId && t.state === 'connecting') {
       t.state = 'error'
-      t.err = '已取消'
-      inst.get(t.id)?.term.write('\r\n\x1b[38;5;245m已取消登录。点标签上的重连按钮可以再试。\x1b[0m\r\n')
+      t.err = tr('已取消')
+      inst.get(t.id)?.term.write(tr('\r\n\x1b[38;5;245m已取消登录。点标签上的重连按钮可以再试。\x1b[0m\r\n'))
     }
   }
 }
@@ -721,9 +722,9 @@ function disconnectTab(id: string) {
   // 不会再把「连接已断开」写第二遍
   t.sessionId = ''
   t.state = 'closed'
-  t.err = '已断开'
+  t.err = tr('已断开')
   inst.get(id)?.zm.abort()
-  inst.get(id)?.term.write('\r\n\x1b[38;5;245m── 已断开，按任意键重连 ──\x1b[0m\r\n')
+  inst.get(id)?.term.write(tr('\r\n\x1b[38;5;245m── 已断开，按任意键重连 ──\x1b[0m\r\n'))
 }
 
 function retryHost(hostId: string) {
@@ -739,14 +740,14 @@ function trustHost(hostId: string) {
   const h = hosts.value.find((x) => x.id === hostId)
   if (!h) return
   asking.value = {
-    title: `重新信任「${h.name}」的密钥？`,
-    desc: '只在确认这台机器确实是你自己的时候点。\n确认后，它下次连上时用的新密钥会被记住。',
-    ok: '重新信任',
+    title: tr('重新信任「{name}」的密钥？', { name: h.name }),
+    desc: tr('只在确认这台机器确实是你自己的时候点。\n确认后，它下次连上时用的新密钥会被记住。'),
+    ok: tr('重新信任'),
     tone: 'danger',
     action: async () => {
       await api.sshTrustHost(hostId)
       await loadHosts()
-      emit('notify', '已重新信任，正在重连')
+      emit('notify', tr('已重新信任，正在重连'))
       retryHost(hostId)
     },
   }
@@ -837,14 +838,14 @@ function pickQuick() {
 
 function removeHost(h: SshHost) {
   asking.value = {
-    title: `删掉「${h.name}」？`,
-    desc: '保存的密码和私钥口令会一起清掉，服务器本身不受影响。',
-    ok: '删除',
+    title: tr('删掉「{name}」？', { name: h.name }),
+    desc: tr('保存的密码和私钥口令会一起清掉，服务器本身不受影响。'),
+    ok: tr('删除'),
     tone: 'danger',
     action: async () => {
       await api.sshDeleteHost(h.id)
       await loadHosts()
-      emit('notify', '已删除 ' + h.name)
+      emit('notify', tr('已删除 ') + h.name)
     },
   }
 }
@@ -892,7 +893,7 @@ onMounted(async () => {
     tab.state = 'closed'
     tab.err = reason || ''
     inst.get(tab.id)?.zm.abort()
-    inst.get(tab.id)?.term.write(`\r\n\x1b[38;5;245m── ${reason || '连接已断开'}，按任意键重连 ──\x1b[0m\r\n`)
+    inst.get(tab.id)?.term.write(tr('\r\n\x1b[38;5;245m── {why}，按任意键重连 ──\x1b[0m\r\n', { why: reason || tr('连接已断开') }))
   }))
 
 })
@@ -959,12 +960,12 @@ function fmtSize(n: number): string {
                @contextmenu="openTabMenu($event, t.id)">
             <span class="tt-dot" :class="t.state"></span>
             <span class="tt-name">{{ t.name }}</span>
-            <button v-if="t.state === 'closed' || t.state === 'error'" class="tt-act" title="重连"
+            <button v-if="t.state === 'closed' || t.state === 'error'" class="tt-act" :title="tr('重连')"
                     @click.stop="retryHost(t.hostId)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                    stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
             </button>
-            <button class="tt-x" title="关闭" @click.stop="closeTab(t.id)">
+            <button class="tt-x" :title="tr('关闭')" @click.stop="closeTab(t.id)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                    stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
             </button>
@@ -972,7 +973,7 @@ function fmtSize(n: number): string {
         </div>
 
         <!-- 新开一个标签：点开是服务器面板，不是直接建空白标签 -->
-        <button ref="addBtn" class="tab-add" :class="{ on: pickerOpen }" title="新建标签"
+        <button ref="addBtn" class="tab-add" :class="{ on: pickerOpen }" :title="tr('新建标签')"
                 @click="togglePicker">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
@@ -981,13 +982,13 @@ function fmtSize(n: number): string {
         <div class="tab-tools">
           <!-- 导航被终端挤走之后，从这里能把它叫回来；再点一下收回 -->
           <button class="icon-btn" :class="{ active: props.sideOpen }"
-                  :title="props.sideOpen ? '收起导航' : '显示导航'"
+                  :title="props.sideOpen ? tr('收起导航') : tr('显示导航')"
                   @click="emit('side', !props.sideOpen)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
                  stroke-linejoin="round"><path d="M2.5 3.5h11v9h-11z" /><path d="M6.3 3.5v9" /></svg>
           </button>
           <!-- 终端自己的配色，跟页面主题分开 -->
-          <button class="icon-btn" :title="termDark ? '终端换成亮色' : '终端换成暗色'" @click="toggleTermTheme">
+          <button class="icon-btn" :title="termDark ? tr('终端换成亮色') : tr('终端换成暗色')" @click="toggleTermTheme">
             <svg v-if="termDark" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
                  stroke-linecap="round">
               <circle cx="8" cy="8" r="3.1" />
@@ -998,7 +999,7 @@ function fmtSize(n: number): string {
               <path d="M13.5 9.6A5.9 5.9 0 1 1 6.4 2.5a4.7 4.7 0 0 0 7.1 7.1z" />
             </svg>
           </button>
-          <button class="icon-btn" :class="{ active: filesOpen }" title="文件面板"
+          <button class="icon-btn" :class="{ active: filesOpen }" :title="tr('文件面板')"
                   :disabled="!activeTab || activeTab.state !== 'open'" @click="filesOpen = !filesOpen">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
                  stroke-linejoin="round"><path d="M2 4.2c0-.6.4-1 1-1h3l1.3 1.5H13c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.2z" /></svg>
@@ -1011,18 +1012,18 @@ function fmtSize(n: number): string {
       <div v-if="activeTab?.keyChanged" class="term-keybar">
         <span class="tk-ico">!</span>
         <div class="tk-text">
-          <b>{{ activeTab.addr }} 回的不是上次那台机器</b>
-          <span>重装过系统、或者这个地址被分给了别的设备，都会这样。<template v-if="keyPeerName">这个地址现在对应「{{ keyPeerName }}」。</template>确认是你的机器再重新信任。</span>
+          <b>{{ tr('{addr} 回的不是上次那台机器', { addr: activeTab.addr }) }}</b>
+          <span>{{ tr('重装过系统、或者这个地址被分给了别的设备，都会这样。') }}<template v-if="keyPeerName">{{ tr('这个地址现在对应「{name}」。', { name: keyPeerName }) }}</template>{{ tr('确认是你的机器再重新信任。') }}</span>
         </div>
-        <button class="btn sm" @click="dismissKeyChanged">先不连</button>
-        <button class="btn sm primary" @click="activeTab && trustHost(activeTab.hostId)">重新信任</button>
+        <button class="btn sm" @click="dismissKeyChanged">{{ tr('先不连') }}</button>
+        <button class="btn sm primary" @click="activeTab && trustHost(activeTab.hostId)">{{ tr('重新信任') }}</button>
       </div>
 
       <div class="term-body">
         <div class="term-canvas" ref="canvas" @contextmenu="openMenu">
           <div v-if="!tabs.length" class="term-blank">
-            <p class="tb-title">还没有打开的终端</p>
-            <p class="tb-sub">点标签栏末尾的 + ，选一台机器连上去。</p>
+            <p class="tb-title">{{ tr('还没有打开的终端') }}</p>
+            <p class="tb-sub">{{ tr('点标签栏末尾的 + ，选一台机器连上去。') }}</p>
           </div>
         </div>
 
@@ -1042,24 +1043,24 @@ function fmtSize(n: number): string {
       <div class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
       <div class="ctx" :style="{ top: menu.y + 'px', left: menu.x + 'px' }">
         <button class="ctx-i" :class="{ off: !menuSel }" @click="menuCopy">
-          <span>复制</span><kbd>{{ isMac ? '⌘C' : 'Ctrl C' }}</kbd>
+          <span>{{ tr('复制') }}</span><kbd>{{ isMac ? '⌘C' : 'Ctrl C' }}</kbd>
         </button>
         <button class="ctx-i" @click="menuPaste">
-          <span>粘贴</span><kbd>{{ isMac ? '⌘V' : 'Ctrl V' }}</kbd>
+          <span>{{ tr('粘贴') }}</span><kbd>{{ isMac ? '⌘V' : 'Ctrl V' }}</kbd>
         </button>
-        <button class="ctx-i" @click="menuSelectAll"><span>全选</span></button>
+        <button class="ctx-i" @click="menuSelectAll"><span>{{ tr('全选') }}</span></button>
         <div class="ctx-sep"></div>
-        <button class="ctx-i" @click="menuClear"><span>清屏</span></button>
-        <button class="ctx-i" @click="closeMenu(); reconnectTab(activeId)"><span>重连</span></button>
+        <button class="ctx-i" @click="menuClear"><span>{{ tr('清屏') }}</span></button>
+        <button class="ctx-i" @click="closeMenu(); reconnectTab(activeId)"><span>{{ tr('重连') }}</span></button>
         <button class="ctx-i" :class="{ off: !canDisconnect }" @click="menuDisconnect">
-          <span>断开连接</span>
+          <span>{{ tr('断开连接') }}</span>
         </button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="applyFontSize(fontSize + 0.5); closeMenu()">
-          <span>放大字号</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
+          <span>{{ tr('放大字号') }}</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
         </button>
         <button class="ctx-i" @click="applyFontSize(fontSize - 0.5); closeMenu()">
-          <span>缩小字号</span><kbd>{{ isMac ? '⌘−' : 'Ctrl −' }}</kbd>
+          <span>{{ tr('缩小字号') }}</span><kbd>{{ isMac ? '⌘−' : 'Ctrl −' }}</kbd>
         </button>
       </div>
     </template>
@@ -1068,20 +1069,20 @@ function fmtSize(n: number): string {
     <template v-if="tabMenu">
       <div class="ctx-mask" @click="closeTabMenu" @contextmenu.prevent="closeTabMenu"></div>
       <div class="ctx" :style="{ top: tabMenu.y + 'px', left: tabMenu.x + 'px' }">
-        <button class="ctx-i" @click="runTab(reconnectTab)"><span>重连</span></button>
+        <button class="ctx-i" @click="runTab(reconnectTab)"><span>{{ tr('重连') }}</span></button>
         <button class="ctx-i" :class="{ off: !canTabDisconnect }"
                 @click="canTabDisconnect && runTab(disconnectTab)">
-          <span>断开连接</span>
+          <span>{{ tr('断开连接') }}</span>
         </button>
-        <button class="ctx-i" @click="runTab(cloneTab)"><span>克隆标签</span></button>
+        <button class="ctx-i" @click="runTab(cloneTab)"><span>{{ tr('克隆标签') }}</span></button>
         <div class="ctx-sep"></div>
-        <button class="ctx-i" @click="runTab(closeTab)"><span>关闭</span></button>
-        <button class="ctx-i" @click="runTab(closeOthers)"><span>关闭其他</span></button>
+        <button class="ctx-i" @click="runTab(closeTab)"><span>{{ tr('关闭') }}</span></button>
+        <button class="ctx-i" @click="runTab(closeOthers)"><span>{{ tr('关闭其他') }}</span></button>
         <button class="ctx-i" :class="{ off: !canCloseLeft }" @click="canCloseLeft && runTab((id) => closeSide(id, 'left'))">
-          <span>关闭左侧</span>
+          <span>{{ tr('关闭左侧') }}</span>
         </button>
         <button class="ctx-i" :class="{ off: !canCloseRight }" @click="canCloseRight && runTab((id) => closeSide(id, 'right'))">
-          <span>关闭右侧</span>
+          <span>{{ tr('关闭右侧') }}</span>
         </button>
       </div>
     </template>
@@ -1094,9 +1095,9 @@ function fmtSize(n: number): string {
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                stroke-linecap="round"><circle cx="7.2" cy="7.2" r="4.2" /><path d="M10.4 10.4L14 14" /></svg>
           <input ref="pickerInput" v-model="pickerQuery" class="hp-input"
-                 placeholder="搜索服务器，或输入 用户名@地址"
+                 :placeholder="tr('搜索服务器，或输入 用户名@地址')"
                  @keydown="onPickerKey" />
-          <button v-if="pickerQuery" class="hp-x" title="清空" @click="pickerQuery = ''">
+          <button v-if="pickerQuery" class="hp-x" :title="tr('清空')" @click="pickerQuery = ''">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                  stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
           </button>
@@ -1108,7 +1109,7 @@ function fmtSize(n: number): string {
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                    stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h9M8.5 4l4 4-4 4" /></svg>
             </span>
-            <b>连接 <span class="mono">{{ quickAddr.user ? quickAddr.user + '@' : '' }}{{ quickAddr.host }}<template
+            <b>{{ tr('连接') }} <span class="mono">{{ quickAddr.user ? quickAddr.user + '@' : '' }}{{ quickAddr.host }}<template
               v-if="quickAddr.port !== 22">:{{ quickAddr.port }}</template></span></b>
           </button>
 
@@ -1117,7 +1118,7 @@ function fmtSize(n: number): string {
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                    stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
             </span>
-            <b>新建服务器</b>
+            <b>{{ tr('新建服务器') }}</b>
           </button>
 
           <template v-for="g in grouped" :key="g[0] || '_'">
@@ -1130,7 +1131,7 @@ function fmtSize(n: number): string {
                 <b>{{ h.name }}</b>
                 <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
               </div>
-              <button class="hp-more" title="设置" @click.stop="editHost(h)">
+              <button class="hp-more" :title="tr('设置')" @click.stop="editHost(h)">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                   <circle cx="8" cy="3.4" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="8" cy="12.6" r="1.1" />
                 </svg>
@@ -1139,14 +1140,14 @@ function fmtSize(n: number): string {
           </template>
 
           <div v-if="!grouped.length && !quickAddr" class="hp-empty">
-            {{ hosts.length ? '没有匹配的服务器' : '还没有服务器，先新建一台' }}
+            {{ hosts.length ? tr('没有匹配的服务器') : tr('还没有服务器，先新建一台') }}
           </div>
         </div>
 
         <div class="hp-foot">
-          <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-          <span><kbd>↵</kbd> 连接</span>
-          <span><kbd>esc</kbd> 关闭</span>
+          <span><kbd>↑</kbd><kbd>↓</kbd> {{ tr('选择') }}</span>
+          <span><kbd>↵</kbd> {{ tr('连接') }}</span>
+          <span><kbd>esc</kbd> {{ tr('关闭') }}</span>
         </div>
       </div>
     </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PingSample } from '../api'
+import { t } from '../i18n'
 
 // 延迟曲线：每条采样就是一次 disco 探测。丢了的那一次断开线段，
 // 底部留一道红条——「曲线掉下去」和「根本没回来」是两件事，得分开看。
@@ -85,20 +86,20 @@ function fmt(v: number): string {
     <div class="lat-head">
       <div class="lat-stats">
         <span class="lat-stat">
-          <i>当前</i>
+          <i>{{ t('当前') }}</i>
           <b :class="{ bad: !latest || latest.ms < 0, warn: !!latest && latest.ms > yMax * 0.8 }">
-            {{ latest ? (latest.ms < 0 ? '超时' : fmt(latest.ms) + ' ms') : '—' }}
+            {{ latest ? (latest.ms < 0 ? t('超时') : fmt(latest.ms) + ' ms') : '—' }}
           </b>
         </span>
-        <span class="lat-stat"><i>平均</i><b>{{ fmt(avg) }}{{ avg >= 0 ? ' ms' : '' }}</b></span>
-        <span class="lat-stat"><i>最差</i><b>{{ fmt(worst) }}{{ worst >= 0 ? ' ms' : '' }}</b></span>
+        <span class="lat-stat"><i>{{ t('平均') }}</i><b>{{ fmt(avg) }}{{ avg >= 0 ? ' ms' : '' }}</b></span>
+        <span class="lat-stat"><i>{{ t('最差') }}</i><b>{{ fmt(worst) }}{{ worst >= 0 ? ' ms' : '' }}</b></span>
         <span class="lat-stat">
-          <i>丢包</i>
+          <i>{{ t('丢包') }}</i>
           <b :class="{ bad: lossPct > 0 }">{{ lossPct }}%</b>
           <small v-if="lost">（{{ lost }}/{{ n }}）</small>
         </span>
       </div>
-      <span class="lat-count">{{ n }} 次 · 每 2 秒</span>
+      <span class="lat-count">{{ t('{n} 次 · 每 2 秒', { n }) }}</span>
     </div>
 
     <div class="lat-plot">
@@ -113,7 +114,7 @@ function fmt(v: number): string {
               rx="1" class="lat-loss" />
         <circle v-if="geom.last" :cx="geom.last.x" :cy="geom.last.y" r="2.6" class="lat-now" />
       </svg>
-      <span v-if="!n" class="lat-empty">正在采样…</span>
+      <span v-if="!n" class="lat-empty">{{ t('正在采样…') }}</span>
     </div>
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import { accessPorts, groupKey, ownedTokens, parseDstEntry, portShort, tagKey, tokenLabel, userToken, type AccessPeer as Peer, type AclForm } from '../acl'
+import { joinList, t } from '../i18n'
 
 // 「谁能访问谁」矩阵：行是人（以及设备标签），列是设备。
 // 这里不读规则原文，而是按 headscale 的语义逐格推演，
@@ -66,21 +67,21 @@ const allRows = computed<Row[]>(() => {
       kind: 'member',
       name,
       label: tokenLabel(name),
-      note: groups.length ? groups.map(tokenLabel).join('、') : '未分组',
+      note: groups.length ? groups.map(tokenLabel).join('、') : t('未分组'),
       owned: ownedTokens('member', { name, groups }),
     })
   }
 
   // 标签也能作为来源（「服务器之间可以互相 SSH」这类规则），单独列成行
-  for (const t of props.form.tagOwners) {
-    const n = tagKey(t.name)
+  for (const tg of props.form.tagOwners) {
+    const n = tagKey(tg.name)
     if (!n) continue
     out.push({
       key: 't:' + n,
       kind: 'tag',
       name: n,
       label: n,
-      note: '标签',
+      note: t('标签'),
       owned: ownedTokens('device', { name: n, tags: [n] }),
     })
   }
@@ -111,7 +112,7 @@ const allCols = computed<Col[]>(() => {
       label: p.name || p.ip,
       alias: names[0] ?? '',
       addr: p.ip,
-      sub: p.tags.length ? p.tags.map(tokenLabel).join(' ') : '无标签',
+      sub: p.tags.length ? p.tags.map(tokenLabel).join(' ') : t('无标签'),
       subKind: p.tags.length ? 'tag' : 'none',
       user: p.user,
       online: p.online,
@@ -207,15 +208,15 @@ function cell(row: Row, col: Col): string[] {
 
 function cellText(ports: string[]): string {
   if (!ports.length) return ''
-  if (ports[0] === '*') return '全部'
+  if (ports[0] === '*') return t('全部')
   const head = ports.slice(0, 2).map(portShort)
   return head.join(' · ') + (ports.length > 2 ? ` +${ports.length - 2}` : '')
 }
 
 function cellTitle(row: Row, col: Col, ports: string[]): string {
-  const who = row.kind === 'tag' ? `标签 ${row.name}` : tokenLabel(row.name)
-  if (!ports.length) return `${who} 不能访问 ${col.label}`
-  return `${who} → ${col.label}：${ports.map(portShort).join('、')}`
+  const who = row.kind === 'tag' ? t('标签 {name}', { name: row.name }) : tokenLabel(row.name)
+  if (!ports.length) return t('{who} 不能访问 {what}', { who, what: col.label })
+  return `${who} → ${col.label}: ${joinList(ports.map(portShort))}`
 }
 
 const grid = computed(() => rows.value.map((r) => cols.value.map((c) => cell(r, c))))
@@ -246,27 +247,27 @@ watchEffect(() => {
 <template>
   <div class="mtx">
     <div v-if="!peers.length" class="mtx-empty">
-      还没有设备数据。连上服务端、有设备注册后会自动出现。
+      {{ t('还没有设备数据。连上服务端、有设备注册后会自动出现。') }}
     </div>
     <div v-else-if="!rows.length" class="mtx-empty">
-      还没有成员或标签。有第一个成员后，这里会显示各自能访问哪些设备。
+      {{ t('还没有成员或标签。有第一个成员后，这里会显示各自能访问哪些设备。') }}
     </div>
 
     <template v-else>
       <div v-if="dense" class="mtx-tools">
-        <span>{{ allRows.length }} 行 · {{ allCols.length }} 列</span>
+        <span>{{ t('{r} 行 · {c} 列', { r: allRows.length, c: allCols.length }) }}</span>
         <button class="link-btn" @click="onlyUsed = !onlyUsed">
-          {{ onlyUsed ? '显示全部' : '只看规则提到的' }}
+          {{ onlyUsed ? t('显示全部') : t('只看规则提到的') }}
         </button>
       </div>
       <div class="mtx-scroll">
         <table class="mtx-table">
           <thead>
             <tr>
-              <th class="mtx-corner">谁 ↓ / 访问 →</th>
+              <th class="mtx-corner">{{ t('谁 ↓ / 访问 →') }}</th>
               <th v-for="(c, ci) in cols" :key="c.key" class="mtx-col" :class="{ dead: colDead[ci] }">
                 <div class="mtx-col-name" :title="c.label">{{ c.label }}</div>
-                <div v-if="c.alias" class="mtx-col-alias" :title="`别名 ${c.alias} = ${c.addr}`">{{ c.alias }}</div>
+                <div v-if="c.alias" class="mtx-col-alias" :title="t('别名 {alias} = {addr}', { alias: c.alias, addr: c.addr })">{{ c.alias }}</div>
                 <div class="mtx-col-sub">
                   <span v-if="c.subKind === 'tag'" class="mtx-tag">{{ c.sub }}</span>
                   <span v-else-if="c.subKind === 'route'" class="mtx-route">{{ c.sub }}</span>
@@ -298,16 +299,16 @@ watchEffect(() => {
       </div>
 
       <div class="mtx-foot">
-        <span class="mtx-legend"><i class="lg on"></i>可以访问</span>
-        <span class="mtx-legend"><i class="lg all"></i>全部端口</span>
-        <span class="mtx-legend"><i class="lg off"></i>不通</span>
+        <span class="mtx-legend"><i class="lg on"></i>{{ t('可以访问') }}</span>
+        <span class="mtx-legend"><i class="lg all"></i>{{ t('全部端口') }}</span>
+        <span class="mtx-legend"><i class="lg off"></i>{{ t('不通') }}</span>
         <span v-if="folded" class="mtx-fold">
-          另有 {{ hiddenRows }} 行、{{ hiddenCols }} 列没被任何规则提到，已折叠
+          {{ t('另有 {r} 行、{c} 列没被任何规则提到，已折叠', { r: hiddenRows, c: hiddenCols }) }}
         </span>
-        <span class="mtx-stat">{{ reachable }} 条可达</span>
-        <span v-if="openAll" class="mtx-warn">策略里没有 acls，默认全部互通</span>
+        <span class="mtx-stat">{{ t('{n} 条可达', { n: reachable }) }}</span>
+        <span v-if="openAll" class="mtx-warn">{{ t('策略里没有 acls，默认全部互通') }}</span>
         <span v-else-if="rowDead.some(Boolean)" class="mtx-warn">
-          {{ rowDead.filter(Boolean).length }} 行完全不通（这个成员哪台设备都去不了）
+          {{ t('{n} 行完全不通（这个成员哪台设备都去不了）', { n: rowDead.filter(Boolean).length }) }}
         </span>
       </div>
     </template>

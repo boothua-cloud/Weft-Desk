@@ -4,6 +4,7 @@
 // 换符号，存成显示形式后面就没法比对了。键位改完立刻落 localStorage，
 // App 的全局监听每次按键现读，所以不需要事件通知。
 import { reactive } from 'vue'
+import { t } from './i18n'
 
 export type Action =
   | 'palette'
@@ -156,10 +157,10 @@ const KEY_NAME: Record<string, string> = {
 }
 
 export function formatChord(chord: string): string {
-  if (!chord) return '未设置'
+  if (!chord) return t('未设置')
   const parts = chord.split('+')
   const key = parts.pop() ?? ''
-  const label = KEY_NAME[key] ?? key.toUpperCase()
+  const label = KEY_NAME[key] ? t(KEY_NAME[key]) : key.toUpperCase()
   if (isMac) return parts.map((p) => MAC_SYM[p] ?? p).join('') + label
   return [...parts.map((p) => PC_SYM[p] ?? p), label].join('+')
 }

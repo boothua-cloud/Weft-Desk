@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { t } from '../i18n'
 
 const props = defineProps<{
   modelValue: string[]
@@ -136,14 +137,14 @@ onBeforeUnmount(() => document.removeEventListener('mousedown', onDocDown))
     <div class="chips" :class="{ focused, disabled }" @click="inputEl?.focus()">
       <span v-for="(v, i) in items" :key="v" class="chip-item" :title="v">
         {{ label(v) }}
-        <button v-if="!disabled" type="button" class="chip-x" :title="'移除 ' + v" @click.stop="remove(i)">×</button>
+        <button v-if="!disabled" type="button" class="chip-x" :title="t('移除 ') + v" @click.stop="remove(i)">×</button>
       </span>
       <input
         ref="inputEl"
         v-model="draft"
         class="chip-input"
         :disabled="disabled"
-        :placeholder="items.length ? '' : (placeholder ?? '输入后回车')"
+        :placeholder="items.length ? '' : (placeholder ?? t('输入后回车'))"
         autocomplete="off"
         spellcheck="false"
         @input="onInput"

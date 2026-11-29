@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { api, type State } from '../api'
 import { useEsc } from '../esc'
+import { t } from '../i18n'
 
 // 首次启动向导：一台新机器上要填的东西一共三样——服务地址、两把钥匙。
 // 都在设置页里能找到，但那是「已经知道要填什么」的人才找得到的地方。
@@ -26,18 +27,18 @@ const testText = ref('')
 const testOk = ref(false)
 const connecting = ref(false)
 
-const titles = ['服务端地址', '两把钥匙', '检查一下']
+const titles = [t('服务端地址'), t('两把钥匙'), t('检查一下')]
 const leads = [
-  '填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。',
-  '都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。',
-  '先确认这个地址真的连得上。连不上也不用重来，可以在左下角的设置里改。',
+  t('填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。'),
+  t('都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。'),
+  t('先确认这个地址真的连得上。连不上也不用重来，可以在左下角的设置里改。'),
 ]
 
 const plainHTTP = computed(() => /^http:\/\//i.test(baseURL.value.trim()))
 // 名字留空就用域名，不用逼人现场起名字
 const autoName = computed(() => {
   const raw = baseURL.value.trim().replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
-  return raw.replace(/:\d+$/, '') || '默认服务端'
+  return raw.replace(/:\d+$/, '') || t('默认服务端')
 })
 const displayName = computed(() => name.value.trim() || autoName.value)
 
@@ -52,7 +53,7 @@ async function next() {
   if (step.value === 0) {
     const v = baseURL.value.trim()
     if (!/^https?:\/\/[^\s/]+/i.test(v)) {
-      emit('notify', '服务地址要带 http:// 或 https://，例如 https://headscale.公司.com')
+      emit('notify', t('服务地址要带 http:// 或 https://，例如 https://headscale.公司.com'))
       return
     }
     step.value = 1
@@ -88,7 +89,7 @@ async function save() {
     window.dispatchEvent(new CustomEvent('weft:profiles-changed'))
     test()
   } catch (err: any) {
-    emit('notify', '保存失败：' + (err?.message ?? err))
+    emit('notify', t('保存失败：') + (err?.message ?? err))
   } finally {
     saving.value = false
   }
@@ -112,10 +113,10 @@ async function connect() {
   connecting.value = true
   try {
     await api.connect()
-    emit('notify', '正在建立隧道，首次入网可能要你去浏览器确认')
+    emit('notify', t('正在建立隧道，首次入网可能要你去浏览器确认'))
     emit('done')
   } catch (err: any) {
-    emit('notify', '连接失败：' + (err?.message ?? err))
+    emit('notify', t('连接失败：') + (err?.message ?? err))
   } finally {
     connecting.value = false
   }
@@ -127,8 +128,8 @@ async function connect() {
     <div class="modal wiz">
       <header class="wiz-head">
         <div class="wiz-top">
-          <span class="wiz-badge">第 {{ step + 1 }} / 3 步</span>
-          <button class="modal-x" title="跳过" @click="skip">✕</button>
+          <span class="wiz-badge">{{ t('第 {n} / {total} 步', { n: step + 1, total: 3 }) }}</span>
+          <button class="modal-x" :title="t('跳过')" @click="skip">✕</button>
         </div>
         <h2>{{ titles[step] }}</h2>
         <p class="wiz-lead">{{ leads[step] }}</p>
@@ -136,24 +137,24 @@ async function connect() {
 
       <section v-if="step === 0" class="wiz-body">
         <div class="wiz-field">
-          <label class="field-label">服务地址 <span class="wiz-en">Base URL</span></label>
+          <label class="field-label">{{ t('服务地址') }} <span class="wiz-en">Base URL</span></label>
           <input class="input mono" v-model="baseURL" autofocus
                  placeholder="https://headscale.example.com"
                  @keyup.enter="next" />
           <p v-if="plainHTTP" class="wiz-hint warn">
-            明文 http：管理 Key 会以请求头的形式在网络上直传，只在完全可信的内网里这么填。
+            {{ t('明文 http：管理 Key 会以请求头的形式在网络上直传，只在完全可信的内网里这么填。') }}
           </p>
         </div>
 
         <div class="wiz-field">
-          <label class="field-label">显示名称 <span class="wiz-en">可选</span></label>
+          <label class="field-label">{{ t('显示名称') }} <span class="wiz-en">{{ t('可选') }}</span></label>
           <input class="input" v-model="name" :placeholder="autoName" />
         </div>
 
         <div class="wiz-row">
           <div style="min-width:0">
-            <span class="wiz-switch-title">服务端用自签证书</span>
-            <p class="wiz-hint">先跳过校验。有 CA 的话保存后去「连接设置」里贴，只认那一份</p>
+            <span class="wiz-switch-title">{{ t('服务端用自签证书') }}</span>
+            <p class="wiz-hint">{{ t('先跳过校验。有 CA 的话保存后去「连接设置」里贴，只认那一份') }}</p>
           </div>
           <button class="switch" :class="{ on: selfSigned }" @click="selfSigned = !selfSigned"></button>
         </div>
@@ -161,20 +162,18 @@ async function connect() {
 
       <section v-else-if="step === 1" class="wiz-body">
         <div class="wiz-field">
-          <label class="field-label">管理 API Key <span class="wiz-en">可选</span></label>
+          <label class="field-label">{{ t('管理 API Key') }} <span class="wiz-en">{{ t('可选') }}</span></label>
           <input class="input mono" v-model="apiKey" placeholder="hskey-api-…" @keyup.enter="next" />
           <p class="wiz-hint">
-            服务端上执行 <code>headscale apikeys create</code> 生成，<code>hskey-</code> 开头。
-            填了才会出现设备管理、人员管理、授权 Key 和 ACL 策略
+            {{ t('服务端上执行 {cmd} 生成，{prefix} 开头。填了才会出现设备管理、人员管理、授权 Key 和 ACL 策略', { cmd: 'headscale apikeys create', prefix: 'hskey-' }) }}
           </p>
         </div>
 
         <div class="wiz-field">
-          <label class="field-label">节点注册密钥 <span class="wiz-en">Auth Key · 可选</span></label>
-          <input class="input mono" v-model="authKey" placeholder="留空就走浏览器授权" @keyup.enter="next" />
+          <label class="field-label">{{ t('节点注册密钥') }} <span class="wiz-en">{{ t('Auth Key · 可选') }}</span></label>
+          <input class="input mono" v-model="authKey" :placeholder="t('留空就走浏览器授权')" @keyup.enter="next" />
           <p class="wiz-hint">
-            留空也能用：总览页会给一个登录链接，在浏览器里点确认就完成入网。
-            服务端如果关掉了网页登录，再来这里填 <code>headscale preauthkeys create</code> 生成的 Key
+            {{ t('留空也能用：总览页会给一个登录链接，在浏览器里点确认就完成入网。 服务端如果关掉了网页登录，再来这里填') }} <code>headscale preauthkeys create</code> {{ t('生成的 Key') }}
           </p>
         </div>
       </section>
@@ -183,39 +182,39 @@ async function connect() {
         <div class="wiz-check" :class="testing ? '' : testOk ? 'ok' : 'bad'">
           <div class="wiz-check-head">
             <span v-if="testing" class="spinner"></span>
-            <b>{{ testing ? '正在测试服务端…' : testOk ? '服务端可达' : '连不上这个地址' }}</b>
-            <button class="btn sm" style="margin-left:auto" :disabled="testing" @click="test">重测</button>
+            <b>{{ testing ? t('正在测试服务端…') : testOk ? t('服务端可达') : t('连不上这个地址') }}</b>
+            <button class="btn sm" style="margin-left:auto" :disabled="testing" @click="test">{{ t('重测') }}</button>
           </div>
-          <p class="wiz-check-text">{{ testText || (testing ? '稍等，正在握手…' : '') }}</p>
+          <p class="wiz-check-text">{{ testText || (testing ? t('稍等，正在握手…') : '') }}</p>
           <p v-if="!testing && !testOk" class="wiz-hint">
-            地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去左下角的设置里慢慢改。
+            {{ t('地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去左下角的设置里慢慢改。') }}
           </p>
         </div>
 
         <div class="wiz-summary">
-          <div><span>服务端</span><b>{{ displayName }}</b></div>
-          <div><span>地址</span><b class="mono">{{ baseURL.trim() }}</b></div>
-          <div><span>管理 Key</span><b :class="{ faint: !apiKey.trim() }">{{ apiKey.trim() ? '已填' : '没填，管理功能不可见' }}</b></div>
-          <div><span>注册方式</span><b :class="{ faint: !authKey.trim() }">{{ authKey.trim() ? 'Auth Key' : '浏览器授权' }}</b></div>
+          <div><span>{{ t('服务端') }}</span><b>{{ displayName }}</b></div>
+          <div><span>{{ t('地址') }}</span><b class="mono">{{ baseURL.trim() }}</b></div>
+          <div><span>{{ t('管理 Key') }}</span><b :class="{ faint: !apiKey.trim() }">{{ apiKey.trim() ? t('已填') : t('没填，管理功能不可见') }}</b></div>
+          <div><span>{{ t('注册方式') }}</span><b :class="{ faint: !authKey.trim() }">{{ authKey.trim() ? 'Auth Key' : t('浏览器授权') }}</b></div>
         </div>
       </section>
 
       <footer class="wiz-foot">
-        <button v-if="step < 2" class="wiz-skip" @click="skip">跳过，稍后再配</button>
+        <button v-if="step < 2" class="wiz-skip" @click="skip">{{ t('跳过，稍后再配') }}</button>
         <div class="row" style="gap:9px;margin-left:auto">
-          <button v-if="step === 1" class="btn" @click="step = 0">上一步</button>
-          <button v-if="step === 0" class="btn primary" @click="next">下一步</button>
+          <button v-if="step === 1" class="btn" @click="step = 0">{{ t('上一步') }}</button>
+          <button v-if="step === 0" class="btn primary" @click="next">{{ t('下一步') }}</button>
           <button v-if="step === 1" class="btn primary" :disabled="saving" @click="next">
-            <span v-if="saving" class="spinner"></span>{{ saving ? '保存中…' : '保存并测试' }}
+            <span v-if="saving" class="spinner"></span>{{ saving ? t('保存中…') : t('保存并测试') }}
           </button>
           <template v-if="step === 2">
             <button v-if="!state?.connected && !state?.connecting" class="btn" :disabled="connecting" @click="connect">
-              <span v-if="connecting" class="spinner"></span>连接隧道
+              <span v-if="connecting" class="spinner"></span>{{ t('连接隧道') }}
             </button>
             <span v-else class="faint" style="font-size:10.5px;align-self:center">
-              {{ state?.connected ? '隧道已连上' : '正在连接，首次入网要去浏览器确认' }}
+              {{ state?.connected ? t('隧道已连上') : t('正在连接，首次入网要去浏览器确认') }}
             </span>
-            <button class="btn primary" @click="emit('done')">开始使用</button>
+            <button class="btn primary" @click="emit('done')">{{ t('开始使用') }}</button>
           </template>
         </div>
       </footer>

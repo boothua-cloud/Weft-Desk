@@ -4,6 +4,7 @@ import { api, type Device, type State } from '../api'
 import { reloadTick } from '../bus'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
+import { joinList, t } from '../i18n'
 
 defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -63,7 +64,7 @@ async function load() {
     // 列表重拉后行可能已经不在，选中项跟着清掉
     picked.value = new Set()
   } catch (err: any) {
-    emit('notify', '读取设备失败：' + (err?.message ?? err))
+    emit('notify', t('读取设备失败：') + (err?.message ?? err))
   } finally {
     loading.value = false
   }
@@ -72,26 +73,26 @@ onMounted(load)
 watch(reloadTick, load)
 
 async function setRoutes(d: Device, list: string[], msg: string) {
-  if (stale.value) { emit('notify', '服务端连不上，先恢复连接再改'); return }
+  if (stale.value) { emit('notify', t('服务端连不上，先恢复连接再改')); return }
   busy.value = d.id
   try {
     await api.approveRoutes(d.id, list.join(','))
     await load()
     emit('notify', msg)
   } catch (err: any) {
-    emit('notify', '操作失败：' + (err?.message ?? err))
+    emit('notify', t('操作失败：') + (err?.message ?? err))
   } finally {
     busy.value = ''
   }
 }
 
 function approve(r: Row) {
-  setRoutes(r.dev, [...splitList(r.dev.approvedRoutes), r.prefix], '已批准 ' + r.prefix)
+  setRoutes(r.dev, [...splitList(r.dev.approvedRoutes), r.prefix], t('已批准 ') + r.prefix)
 }
 
 function revoke(r: Row) {
   const rest = splitList(r.dev.approvedRoutes).filter((x) => x !== r.prefix)
-  setRoutes(r.dev, rest, '已撤销 ' + r.prefix)
+  setRoutes(r.dev, rest, t('已撤销 ') + r.prefix)
 }
 
 // ---------- 选中 ----------
@@ -127,20 +128,21 @@ function approvePicked() {
   }
   const n = pickedPending.value.length
   if (!n) return
+  const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.list) })).join('\n')
   askConfirm({
-    title: `批准选中的 ${n} 条路由？`,
-    desc: [...byDev.values()].map((v) => `${v.d.name}：${v.list.join('、')}`).join('\n') + '\n\n只改服务端记录，路由器本机还要真的转发。',
-    ok: '批准',
+    title: t('批准选中的 {n} 条路由？', { n }),
+    desc: t('{rows}\n\n只改服务端记录，路由器本机还要真的转发。', { rows: rowsText }),
+    ok: t('批准'),
     tone: 'primary',
     action: async () => {
       busy.value = '__batch__'
       try {
         for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
         await load()
-        emit('notify', `已批准 ${n} 条`)
+        emit('notify', t('已批准 {n} 条', { n }))
       } catch (err: any) {
         await load()
-        emit('notify', '操作失败：' + (err?.message ?? err))
+        emit('notify', t('操作失败：') + (err?.message ?? err))
       } finally {
         busy.value = ''
       }
@@ -151,7 +153,7 @@ function approvePicked() {
 // 撤销选中：同样按设备分组，把选中的网段从「已批准」里减掉再整份提交。
 // 逐条发会把同一台设备上没勾的也一起撤销掉。
 function revokePicked() {
-  if (stale.value) { emit('notify', '服务端连不上，先恢复连接再改'); return }
+  if (stale.value) { emit('notify', t('服务端连不上，先恢复连接再改')); return }
   const n = pickedApproved.value.length
   if (!n) return
   const byDev = new Map<string, { d: Device; drop: string[]; list: string[] }>()
@@ -161,20 +163,21 @@ function revokePicked() {
     byDev.set(r.dev.id, cur)
   }
   for (const v of byDev.values()) v.list = v.list.filter((x) => !v.drop.includes(x))
+  const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.drop) })).join('\n')
   askConfirm({
-    title: `撤销选中的 ${n} 条路由？`,
-    desc: `${[...byDev.values()].map((v) => `${v.d.name}：${v.drop.join('、')}`).join('\n')}\n\n撤销后这些网段从服务端路由表里移除，下次下发后客户端就访问不到了。`,
-    ok: '撤销',
+    title: t('撤销选中的 {n} 条路由？', { n }),
+    desc: t('{rows}\n\n撤销后这些网段从服务端路由表里移除，下次下发后客户端就访问不到了。', { rows: rowsText }),
+    ok: t('撤销'),
     tone: 'danger',
     action: async () => {
       busy.value = '__batch__'
       try {
         for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
         await load()
-        emit('notify', `已撤销 ${n} 条`)
+        emit('notify', t('已撤销 {n} 条', { n }))
       } catch (err: any) {
         await load()
-        emit('notify', '操作失败：' + (err?.message ?? err))
+        emit('notify', t('操作失败：') + (err?.message ?? err))
       } finally {
         busy.value = ''
       }
@@ -193,21 +196,22 @@ function approveAll() {
     byDev.set(r.dev.id, cur)
   }
   const n = pending.value
+  const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.list) })).join('\n')
   askConfirm({
-    title: `批准 ${n} 条子网路由？`,
-    desc: `${[...byDev.values()].map((v) => `${v.d.name}：${v.list.join('、')}`).join('\n')}\n\n批准后这些网段进入 tailnet 路由表，被 ACL 放行的人就能访问。只改服务端记录，路由器本机还要真的转发。`,
-    ok: '全部批准',
+    title: t('批准 {n} 条子网路由？', { n }),
+    desc: t('{rows}\n\n批准后这些网段进入 tailnet 路由表，被 ACL 放行的人就能访问。只改服务端记录，路由器本机还要真的转发。', { rows: rowsText }),
+    ok: t('全部批准'),
     tone: 'primary',
     action: async () => {
       try {
         for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
         await load()
-        emit('notify', `已批准 ${n} 条`)
+        emit('notify', t('已批准 {n} 条', { n }))
       } catch (err: any) {
         // 中途失败时前面几台已经批了，列表不能停在旧状态，
         // 不然看上去像「一条都没批」。
         await load()
-        emit('notify', '操作失败：' + (err?.message ?? err))
+        emit('notify', t('操作失败：') + (err?.message ?? err))
       }
     },
   })
@@ -218,30 +222,30 @@ function approveAll() {
   <div>
     <div class="spread" style="margin-bottom:14px">
       <div class="row" style="gap:10px">
-        <span v-if="pending" class="tag amber">{{ pending }} 条待批准</span>
-        <span class="faint" style="font-size:11.5px">{{ approvedCount }} 条已批准</span>
+        <span v-if="pending" class="tag amber">{{ t('{n} 条待批准', { n: pending }) }}</span>
+        <span class="faint" style="font-size:11.5px">{{ t('{n} 条已批准', { n: approvedCount }) }}</span>
       </div>
       <div class="row">
         <button class="btn" :disabled="loading" @click="load">
-          <span v-if="loading" class="spinner"></span>{{ loading ? '刷新中…' : '刷新' }}
+          <span v-if="loading" class="spinner"></span>{{ loading ? t('刷新中…') : t('刷新') }}
         </button>
         <button class="btn" :disabled="!pickedPending.length || !!busy || stale" @click="approvePicked">
-          批准选中{{ pickedPending.length ? `（${pickedPending.length}）` : '' }}
+          {{ pickedPending.length ? t('批准选中（{n}）', { n: pickedPending.length }) : t('批准选中') }}
         </button>
         <button class="btn" :disabled="!pickedApproved.length || !!busy || stale" @click="revokePicked">
-          撤销选中{{ pickedApproved.length ? `（${pickedApproved.length}）` : '' }}
+          {{ pickedApproved.length ? t('撤销选中（{n}）', { n: pickedApproved.length }) : t('撤销选中') }}
         </button>
-        <button class="btn primary" :disabled="!pending || stale" :title="stale ? '服务端连不上，先恢复连接' : ''"
-                @click="approveAll">全部批准</button>
+        <button class="btn primary" :disabled="!pending || stale" :title="stale ? t('服务端连不上，先恢复连接') : ''"
+                @click="approveAll">{{ t('全部批准') }}</button>
       </div>
     </div>
 
     <div v-if="cacheInfo" class="notice info cache-line">
-      <span>服务端连不上，下面是 {{ cacheInfo.updatedAt || '上次' }} 的缓存</span>
-      <button class="link-btn" :disabled="loading" @click="load">重试</button>
+      <span>{{ t('服务端连不上，下面是 {at} 的缓存', { at: cacheInfo.updatedAt || t('上次') }) }}</span>
+      <button class="link-btn" :disabled="loading" @click="load">{{ t('重试') }}</button>
     </div>
     <div v-if="loadErr && !cacheInfo" class="notice warn" style="margin-bottom:14px">
-      管理接口没读到设备：{{ loadErr }}
+      {{ t('管理接口没读到设备：{e}', { e: loadErr }) }}
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">
@@ -249,15 +253,15 @@ function approveAll() {
         <thead>
           <tr>
             <th style="width:34px"><button type="button" class="pick-box" :class="{ on: allPicked }"
-                  :disabled="!rows.length" :title="allPicked ? '取消全选' : '选中当前列表'"
+                  :disabled="!rows.length" :title="allPicked ? t('取消全选') : t('选中当前列表')"
                   @click="togglePickAll">
               <svg v-if="allPicked" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.8"
                    stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.3 4.9 8.8 9.6 3.4"/></svg>
             </button></th>
-            <th style="width:28%">网段</th>
-            <th>设备</th>
-            <th style="width:16%">成员</th>
-            <th style="width:13%">状态</th>
+            <th style="width:28%">{{ t('网段') }}</th>
+            <th>{{ t('设备') }}</th>
+            <th style="width:16%">{{ t('成员') }}</th>
+            <th style="width:13%">{{ t('状态') }}</th>
             <th style="width:140px"></th>
           </tr>
         </thead>
@@ -265,35 +269,33 @@ function approveAll() {
           <tr v-for="r in rows" :key="r.key" :class="{ 'picked-row': picked.has(r.key) }">
             <td>
               <button type="button" class="pick-box" :class="{ on: picked.has(r.key) }"
-                      :title="picked.has(r.key) ? '取消选中' : '选中'" @click="togglePick(r.key)">
+                      :title="picked.has(r.key) ? t('取消选中') : t('选中')" @click="togglePick(r.key)">
                 <svg v-if="picked.has(r.key)" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.8"
                      stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.3 4.9 8.8 9.6 3.4"/></svg>
               </button>
             </td>
             <td class="mono">
               {{ r.prefix }}
-              <span v-if="isExit(r.prefix)" class="tag blue" style="margin-left:6px">出口节点</span>
+              <span v-if="isExit(r.prefix)" class="tag blue" style="margin-left:6px">{{ t('出口节点') }}</span>
             </td>
             <td>
               <div class="cell-main">{{ r.dev.name }}</div>
-              <div class="cell-sub">{{ r.dev.online ? '在线' : '离线' }} · {{ r.dev.ip }}</div>
+              <div class="cell-sub">{{ r.dev.online ? t('在线') : t('离线') }} · {{ r.dev.ip }}</div>
             </td>
             <td class="faint">{{ r.dev.user || '—' }}</td>
             <td>
-              <span class="tag" :class="r.approved ? 'green' : 'amber'">{{ r.approved ? '已批准' : '待批准' }}</span>
+              <span class="tag" :class="r.approved ? 'green' : 'amber'">{{ r.approved ? t('已批准') : t('待批准') }}</span>
             </td>
             <td>
               <div class="row" style="justify-content:flex-end">
-                <button v-if="r.approved" class="btn ghost sm" :disabled="busy === r.dev.id || stale" @click="revoke(r)">撤销</button>
-                <button v-else class="btn primary sm" :disabled="busy === r.dev.id || stale" @click="approve(r)">批准</button>
+                <button v-if="r.approved" class="btn ghost sm" :disabled="busy === r.dev.id || stale" @click="revoke(r)">{{ t('撤销') }}</button>
+                <button v-else class="btn primary sm" :disabled="busy === r.dev.id || stale" @click="approve(r)">{{ t('批准') }}</button>
               </div>
             </td>
           </tr>
           <tr v-if="!rows.length">
             <td colspan="6" class="empty">
-              没有设备通告子网路由。在路由器上跑一次
-              <span class="mono">tailscale up --advertise-routes=192.168.1.0/24</span>
-              ，这里就会出现
+              {{ t('没有设备通告子网路由。在路由器上跑一次 {cmd}，这里就会出现。', { cmd: 'tailscale up --advertise-routes=192.168.1.0/24' }) }}
             </td>
           </tr>
         </tbody>
@@ -301,8 +303,7 @@ function approveAll() {
     </div>
 
     <div class="faint" style="font-size:10.5px;margin-top:10px;line-height:1.8">
-      出口节点是 <span class="mono">0.0.0.0/0</span> 那条，批准之后别的设备才能拿它当出口。
-      这里只改服务端记录，路由器有没有真的转发、本机有没有接受，去「连接诊断」看。
+      {{ t('出口节点是 {cidr} 那条，批准之后别的设备才能拿它当出口。这里只改服务端记录，路由器有没有真的转发、本机有没有接受，去「连接诊断」看。', { cidr: '0.0.0.0/0' }) }}
     </div>
 
     <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />

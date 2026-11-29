@@ -9,6 +9,7 @@
 // 这个库是 2019 年的，只做 CJS；导入方式在这里集中一层，
 // 别的地方不直接 import，将来换实现只改这个文件。
 import Zmodem from 'zmodem.js'
+import { t } from './i18n'
 
 // zmodem.js 的 ZRINIT 校验有个硬伤：它把 ZRINIT 的 ZF0（标志位）当成缓冲区
 // 大小的高字节，于是只要对端 rz 带了任意一个能力标志（lrzsz 每次都带
@@ -200,7 +201,7 @@ export class ZmodemLink {
     const live = this.sentry?.get_confirmed_session?.() ?? null
     if (this.busy && live) {
       detection.deny()
-      this.hooks.notify('上一个文件还没传完，等它结束再来一次')
+      this.hooks.notify(t('上一个文件还没传完，等它结束再来一次'))
       return
     }
     this.busy = false
@@ -237,7 +238,7 @@ export class ZmodemLink {
           // skip 会回一个 ZSKIP，远端接着问下一个文件；不关会话，
           // 免得远端还有别的文件时直接断掉
           try { xfer.skip() } catch { /* 会话可能已经结束 */ }
-          this.hooks.notify('已跳过 ' + name)
+          this.hooks.notify(t('已跳过 {name}', { name }))
           return
         }
         try {
@@ -250,9 +251,9 @@ export class ZmodemLink {
           received++
           const bytes = concatPayloads(payloads || [])
           const at = await this.hooks.save(name, bytes)
-          this.hooks.notify(`${name} 已保存到 ${at}（${fmtSize(bytes.length)}）`, 'ok')
+          this.hooks.notify(t('{name} 已保存到 {at}（{size}）', { name, at, size: fmtSize(bytes.length) }), 'ok')
         } catch (e: any) {
-          this.hooks.notify('接收失败：' + (e?.message ?? e), 'bad')
+          this.hooks.notify(t('接收失败：') + (e?.message ?? e), 'bad')
         }
       })()
     })
@@ -262,7 +263,7 @@ export class ZmodemLink {
       this.sending = null
       // 会话收尾之后把检测器换新：下一个 sz / rz 才会被重新扫到
       this.resetSentry()
-      if (!received && !declined) this.hooks.notify('远端没有发文件就结束了')
+      if (!received && !declined) this.hooks.notify(t('远端没有发文件就结束了'))
     })
     session.start()
   }
@@ -274,10 +275,10 @@ export class ZmodemLink {
 
     const ok = await this.hooks.askAccept({ dir: 'upload' })
     if (!ok) {
-      this.abortSend(session, '已拒绝发送')
+      this.abortSend(session, t('已拒绝发送'))
       return
     }
-    this.hooks.notify('等待选择要上传的文件')
+    this.hooks.notify(t('等待选择要上传的文件'))
 
     let pick: { name: string; bytes: Uint8Array } | null = null
     try {
@@ -285,7 +286,7 @@ export class ZmodemLink {
     } catch { pick = null }
 
     if (!pick) {
-      this.abortSend(session, '已取消上传')
+      this.abortSend(session, t('已取消上传'))
       return
     }
 
@@ -302,7 +303,7 @@ export class ZmodemLink {
         // rz 回 ZSKIP。lrzsz 默认不覆盖同名文件，这是最常见的原因，
         // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了
         this.hooks.notify(
-          `${pick.name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖`,
+          t('{name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖', { name: pick.name }),
           'bad',
         )
         await session.close()
@@ -316,9 +317,9 @@ export class ZmodemLink {
       }
       await xfer.end(new Uint8Array(0))
       await session.close()
-      this.hooks.notify(`已上传 ${pick.name}（${fmtSize(pick.bytes.length)}）`, 'ok')
+      this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.bytes.length) }), 'ok')
     } catch (e: any) {
-      this.hooks.notify('上传中断：' + (e?.message ?? e), 'bad')
+      this.hooks.notify(t('上传中断：') + (e?.message ?? e), 'bad')
     } finally {
       this.busy = false
       this.sending = null

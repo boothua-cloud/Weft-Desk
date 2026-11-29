@@ -11,6 +11,7 @@ import {
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { useEsc } from '../esc'
+import { t as tr, joinList, listSep, when, dateShort } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
@@ -18,9 +19,9 @@ const emit = defineEmits(['notify'])
 type ScopeID = 'apps' | 'forwards' | 'ssh'
 // 数据项在 appsync/scopes.go 里有一份对应的登记，两边名字要对上
 const SCOPES: { id: ScopeID; label: string }[] = [
-  { id: 'apps', label: '应用书签' },
-  { id: 'forwards', label: '端口转发' },
-  { id: 'ssh', label: '终端服务器' },
+  { id: 'apps', label: tr('应用书签') },
+  { id: 'forwards', label: tr('端口转发') },
+  { id: 'ssh', label: tr('终端服务器') },
 ]
 
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
@@ -118,8 +119,8 @@ const currentLabel = computed(() => SCOPES.find(s => s.id === current.value)?.la
 const pickedNum = computed(() => {
   const local = pickedLocal.value.filter(k => itemsOfScope(current.value).some(i => i.key === k)).length
   const peer = remoteOf(current.value).filter(i => isPickedRemote(i.key)).length
-  if (remote.value && peer) return `本机 ${local} 条 · 对方 ${peer} 条`
-  return `选中 ${local} 条`
+  if (remote.value && peer) return tr('本机 {local} 条 · 对方 {peer} 条', { local: local, peer: peer })
+  return tr('选中 {local} 条', { local })
 })
 
 // 改动时间只到月日：这一列是给人扫一眼「哪类刚动过」，不需要秒
@@ -127,10 +128,7 @@ function lastChange(id: ScopeID) {
   let max = ''
   for (const i of itemsOfScope(id)) if (i.at && i.at > max) max = i.at
   if (!max) return ''
-  const d = new Date(max)
-  if (Number.isNaN(d.getTime())) return ''
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  return dateShort(max)
 }
 
 const tokenShown = computed(() => {
@@ -140,9 +138,9 @@ const tokenShown = computed(() => {
 })
 
 const statusText = computed(() => {
-  if (!info.value?.enabled) return '本机不对外，别人取不到'
-  if (!info.value.listening) return '隧道还没连上'
-  return `本机可被读取 · ${info.value.selfIP || '100.x'}:${info.value.port}`
+  if (!info.value?.enabled) return tr('本机不对外，别人取不到')
+  if (!info.value.listening) return tr('隧道还没连上')
+  return tr('本机可被读取 · {addr}', { addr: (info.value.selfIP || '100.x') + ':' + info.value.port })
 })
 
 function say(text: string, isBad = false) {
@@ -162,7 +160,7 @@ async function load() {
     port.value = si.port || 4160
     pickedLocal.value = localItems.value.map(i => i.key)
   } catch (err: any) {
-    say('读不到本机数据：' + (err?.message ?? err), true)
+    say(tr('读不到本机数据：') + (err?.message ?? err), true)
   }
 }
 
@@ -170,7 +168,7 @@ async function loadLog() {
   try {
     logs.value = await api.syncLog()
   } catch (err: any) {
-    emit('notify', '读不到传输记录：' + (err?.message ?? err))
+    emit('notify', tr('读不到传输记录：') + (err?.message ?? err))
   }
 }
 
@@ -223,9 +221,9 @@ watch([target, mode, code], () => {
 })
 
 function checkTarget() {
-  if (!target.value.trim()) { say('先填对方地址', true); return false }
-  if (mode.value === 'code' && !code.value.trim()) { say('还差对方的同步码', true); return false }
-  if (!scopeOn.value.length) { say('左边三类都关着，没东西可搬', true); return false }
+  if (!target.value.trim()) { say(tr('先填对方地址'), true); return false }
+  if (mode.value === 'code' && !code.value.trim()) { say(tr('还差对方的同步码'), true); return false }
+  if (!scopeOn.value.length) { say(tr('左边三类都关着，没东西可搬'), true); return false }
   return true
 }
 
@@ -250,7 +248,7 @@ async function peek() {
 async function pull() {
   if (!checkTarget()) return
   const keys = remote.value ? pickedRemote.value.filter(k => (remote.value?.items ?? []).some(i => i.key === k)) : []
-  if (remote.value && !keys.length) { say('一条都没勾', true); return }
+  if (remote.value && !keys.length) { say(tr('一条都没勾'), true); return }
   busy.value = 'pull'
   say('')
   try {
@@ -263,10 +261,10 @@ async function pull() {
     await load()
     remote.value = null
     pickedRemote.value = []
-    say(result(r, '取回'))
+    say(result(r, tr('取回')))
     loadLog()
   } catch (err: any) {
-    say('取回失败：' + (err?.message ?? err), true)
+    say(tr('取回失败：') + (err?.message ?? err), true)
     loadLog()
   } finally { busy.value = '' }
 }
@@ -274,7 +272,7 @@ async function pull() {
 async function push() {
   if (!checkTarget()) return
   const keys = pickedLocal.value.filter(k => localItems.value.some(i => i.key === k))
-  if (!keys.length) { say('一条都没勾', true); return }
+  if (!keys.length) { say(tr('一条都没勾'), true); return }
   busy.value = 'push'
   say('')
   try {
@@ -282,9 +280,9 @@ async function push() {
     const r = mode.value === 'ask'
       ? await api.requestSync(t, 'push', scopeOn.value, keys)
       : await api.pushSync(t, code.value, scopeOn.value, keys)
-    say(result(r, '推送'))
+    say(result(r, tr('推送')))
   } catch (err: any) {
-    say('推送失败：' + (err?.message ?? err), true)
+    say(tr('推送失败：') + (err?.message ?? err), true)
   } finally {
     busy.value = ''
     loadLog()
@@ -299,10 +297,10 @@ function result(r: { added: number; updated: number; scopes?: { scope: string; a
     const label = SCOPES.find(x => x.id === s.scope)?.label ?? s.scope
     const bits: string[] = []
     if (s.added) bits.push(`+${s.added}`)
-    if (s.updated) bits.push(`改 ${s.updated}`)
+    if (s.updated) bits.push(tr('改 {updated}', { updated: s.updated }))
     parts.push(`${label} ${bits.join(' ')}`)
   }
-  return parts.length ? `${verb}完成：` + parts.join(' · ') : `${verb}完成：两边一致`
+  return parts.length ? tr('{verb}完成：', { verb }) + parts.join(' · ') : tr('{verb}完成：两边一致', { verb })
 }
 
 // ---------- 文件 ----------
@@ -324,7 +322,7 @@ function pickedKeys() {
 }
 
 function exportFile() {
-  if (!scopeOn.value.length) { say('左侧三类都关着，没东西可导出', true); return }
+  if (!scopeOn.value.length) { say(tr('左侧三类都关着，没东西可导出'), true); return }
   pwMode.value = 'export'
   pw1.value = ''
   pw2.value = ''
@@ -340,7 +338,7 @@ async function importFile() {
     const r = JSON.parse(raw)
     if (r.needPassword) {
       pwPath.value = r.path
-      pwName.value = r.name || '这个文件'
+      pwName.value = r.name || tr('这个文件')
       pwMode.value = 'import'
       pw1.value = ''
       pwErr.value = ''
@@ -348,7 +346,7 @@ async function importFile() {
     }
     openPreview(r, '')
   } catch (err: any) {
-    say('打不开这个文件：' + (err?.message ?? err), true)
+    say(tr('打不开这个文件：') + (err?.message ?? err), true)
   } finally { busy.value = '' }
 }
 
@@ -393,12 +391,12 @@ async function runImport() {
     const raw = await api.importConfig(imp.value.path, imp.value.pw)
     if (!raw) { closeImp(); return }
     const r = JSON.parse(raw)
-    if (r.needPassword) { impErr.value = '密码不对，或者文件被改过'; return }
+    if (r.needPassword) { impErr.value = tr('密码不对，或者文件被改过'); return }
     impDone.value = r.result ?? r
     await load()
     loadLog()
   } catch (err: any) {
-    impErr.value = '导入失败：' + (err?.message ?? err)
+    impErr.value = tr('导入失败：') + (err?.message ?? err)
     loadLog()
   } finally { impBusy.value = false }
 }
@@ -406,32 +404,32 @@ async function runImport() {
 function finishImport() {
   const res = impDone.value
   closeImp()
-  if (res) say(result(res, '导入'))
+  if (res) say(result(res, tr('导入')))
 }
 
 async function submitPw() {
   if (pwMode.value === 'export') {
-    if (pw1.value.length < 6) { pwErr.value = '密码至少 6 位'; return }
-    if (pw1.value !== pw2.value) { pwErr.value = '两次输入不一样'; return }
+    if (pw1.value.length < 6) { pwErr.value = tr('密码至少 6 位'); return }
+    if (pw1.value !== pw2.value) { pwErr.value = tr('两次输入不一样'); return }
     busy.value = 'file'
     try {
       const path = await api.exportConfig(scopeOn.value, pickedKeys(), pw1.value)
       pwMode.value = ''
       if (!path) return
-      say(`已导出到 ${path}，对方导入时要输这个密码`)
+      say(tr('已导出到 {path}，对方导入时要输这个密码', { path }))
     } catch (err: any) {
-      pwErr.value = '导出失败：' + (err?.message ?? err)
+      pwErr.value = tr('导出失败：') + (err?.message ?? err)
     } finally { busy.value = '' }
     return
   }
 
-  if (!pw1.value) { pwErr.value = '请输入密码'; return }
+  if (!pw1.value) { pwErr.value = tr('请输入密码'); return }
   busy.value = 'file'
   try {
     const raw = await api.previewConfig(pwPath.value, pw1.value)
     if (!raw) { pwMode.value = ''; return }
     const r = JSON.parse(raw)
-    if (r.needPassword) { pwErr.value = '密码不对，或者文件被改过'; return }
+    if (r.needPassword) { pwErr.value = tr('密码不对，或者文件被改过'); return }
     pwMode.value = ''
     openPreview(r, pw1.value)
   } catch (err: any) {
@@ -448,7 +446,7 @@ async function toggleEnabled() {
     info.value = await api.setSync(next, port.value || 4160)
     await load()
   } catch (err: any) {
-    emit('notify', '设置失败：' + (err?.message ?? err))
+    emit('notify', tr('设置失败：') + (err?.message ?? err))
   }
 }
 
@@ -457,14 +455,14 @@ async function savePort() {
   const p = Number(port.value)
   if (!p || p < 1024 || p > 65535) {
     port.value = info.value.port
-    emit('notify', '端口要在 1024–65535 之间')
+    emit('notify', tr('端口要在 1024–65535 之间'))
     return
   }
   try {
     info.value = await api.setSync(true, p)
-    emit('notify', '端口改成 ' + p)
+    emit('notify', tr('端口改成 ') + p)
   } catch (err: any) {
-    emit('notify', '换端口失败：' + (err?.message ?? err))
+    emit('notify', tr('换端口失败：') + (err?.message ?? err))
   }
 }
 
@@ -473,7 +471,7 @@ async function copyToken() {
   if (!t) return
   try {
     await api.clipboardWrite(t)
-    emit('notify', '同步码已复制')
+    emit('notify', tr('同步码已复制'))
   } catch {
     showToken.value = true
   }
@@ -481,15 +479,15 @@ async function copyToken() {
 
 function rotateToken() {
   askConfirm({
-    title: '换一个同步码？',
-    desc: '已经配好的设备要重新输新码。',
-    ok: '换',
+    title: tr('换一个同步码？'),
+    desc: tr('已经配好的设备要重新输新码。'),
+    ok: tr('换'),
     tone: 'primary',
     action: async () => {
       try {
         info.value = await api.rotateSyncToken()
-        emit('notify', '同步码已更换')
-      } catch (err: any) { emit('notify', '更换失败：' + (err?.message ?? err)) }
+        emit('notify', tr('同步码已更换'))
+      } catch (err: any) { emit('notify', tr('更换失败：') + (err?.message ?? err)) }
     },
   })
 }
@@ -497,45 +495,39 @@ function rotateToken() {
 // ---------- 记录 ----------
 
 const DIR_LABEL: Record<string, string> = {
-  pull: '取回', push: '推送', in: '写入', export: '导出', import: '导入',
+  pull: tr('取回'), push: tr('推送'), in: tr('写入'), export: tr('导出'), import: tr('导入'),
 }
 
-function fmtWhen(raw: string): string {
-  const d = new Date(raw)
-  if (Number.isNaN(d.getTime())) return raw
-  const p = (n: number) => String(n).padStart(2, '0')
-  const md = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-  return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`
-}
+const fmtWhen = when
 
 function logScopes(l: SyncLog) {
   const list = (l.scopes ?? []).map(id => SCOPES.find(s => s.id === id)?.label ?? id)
-  return list.length ? list.join('、') : '全部'
+  return list.length ? joinList(list) : tr('全部')
 }
 
 function logSummary(l: SyncLog) {
   if (!l.ok) return ''
   // 导出没有新增/更新的说法，只说写了多少条
-  if (l.dir === 'export') return l.added ? `${l.added} 条` : ''
+  if (l.dir === 'export') return l.added ? tr('{added} 条', { added: l.added }) : ''
   const bits: string[] = []
   if (l.added) bits.push(`+${l.added}`)
-  if (l.updated) bits.push(`改 ${l.updated}`)
-  if (!bits.length) return l.skipped ? `一致，跳过 ${l.skipped}` : '一致'
-  return bits.join('，') + (l.skipped ? `，跳过 ${l.skipped}` : '')
+  if (l.updated) bits.push(tr('改 {updated}', { updated: l.updated }))
+  if (!bits.length) return l.skipped ? tr('一致，跳过 {skipped}', { skipped: l.skipped }) : tr('一致')
+  return bits.join(listSep()) + (l.skipped ? tr('，跳过 {skipped}', { skipped: l.skipped }) : '')
 }
 
 function clearLog() {
   askConfirm({
-    title: '清空传输记录？',
-    desc: '只删这份列表，两台设备上的数据不动。',
-    ok: '清空',
+    title: tr('清空传输记录？'),
+    desc: tr('只删这份列表，两台设备上的数据不动。'),
+    ok: tr('清空'),
     tone: 'danger',
     action: async () => {
       try {
         await api.clearSyncLog()
         logs.value = []
-        emit('notify', '记录已清空')
-      } catch (err: any) { emit('notify', '清空失败：' + (err?.message ?? err)) }
+        emit('notify', tr('记录已清空'))
+      } catch (err: any) { emit('notify', tr('清空失败：') + (err?.message ?? err)) }
     },
   })
 }
@@ -544,9 +536,9 @@ function clearLog() {
 <template>
   <div class="tp">
     <div class="tabs">
-      <button class="tab" :class="{ active: tab === 'run' }" @click="tab = 'run'">传输</button>
+      <button class="tab" :class="{ active: tab === 'run' }" @click="tab = 'run'">{{ tr('传输') }}</button>
       <button class="tab" :class="{ active: tab === 'log' }" @click="tab = 'log'">
-        记录<span v-if="logs.length" class="tab-num">{{ logs.length }}</span>
+        {{ tr('记录') }}<span v-if="logs.length" class="tab-num">{{ logs.length }}</span>
       </button>
     </div>
 
@@ -555,8 +547,8 @@ function clearLog() {
       <div class="devbar">
         <div class="dev">
           <span class="dot" :class="target ? 'ok' : 'off'"></span>
-          <input v-model="target" class="devip mono" placeholder="对方地址，或从右边选一台" spellcheck="false" />
-          <button v-if="peers.length" class="devcaret" title="在线设备" @click="peerMenu = !peerMenu">▾</button>
+          <input v-model="target" class="devip mono" :placeholder="tr('对方地址，或从右边选一台')" spellcheck="false" />
+          <button v-if="peers.length" class="devcaret" :title="tr('在线设备')" @click="peerMenu = !peerMenu">▾</button>
           <div v-if="peerMenu" class="peermenu">
             <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">
               <span>{{ p.name || p.ip }}</span>
@@ -566,24 +558,24 @@ function clearLog() {
         </div>
 
         <div class="seg">
-          <button :class="{ on: mode === 'code' }" @click="mode = 'code'">同步码</button>
-          <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">对方确认</button>
+          <button :class="{ on: mode === 'code' }" @click="mode = 'code'">{{ tr('同步码') }}</button>
+          <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">{{ tr('对方确认') }}</button>
         </div>
 
-        <input v-if="mode === 'code'" class="input mono code" v-model="code" placeholder="同步码" spellcheck="false" />
-        <span v-else class="seghint">对方会收到一次确认</span>
+        <input v-if="mode === 'code'" class="input mono code" v-model="code" :placeholder="tr('同步码')" spellcheck="false" />
+        <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
 
         <button class="btn sm ghost" :disabled="!!busy" @click="peek">
           <span v-if="busy === 'peek'" class="spinner"></span>
-          {{ busy === 'peek' ? (mode === 'ask' ? '等确认' : '读取中') : '读取对方' }}
+          {{ busy === 'peek' ? (mode === 'ask' ? tr('等确认') : tr('读取中')) : tr('读取对方') }}
         </button>
         <button class="btn sm" :disabled="!!busy" @click="push">
           <span v-if="busy === 'push'" class="spinner"></span>
-          {{ busy === 'push' ? (mode === 'ask' ? '等确认' : '推送中') : '推送' }}
+          {{ busy === 'push' ? (mode === 'ask' ? tr('等确认') : tr('推送中')) : tr('推送') }}
         </button>
         <button class="btn sm primary" :disabled="!!busy" @click="pull">
           <span v-if="busy === 'pull'" class="spinner"></span>
-          {{ busy === 'pull' ? (mode === 'ask' ? '等确认' : '取回中') : '取回' }}
+          {{ busy === 'pull' ? (mode === 'ask' ? tr('等确认') : tr('取回中')) : tr('取回') }}
         </button>
       </div>
 
@@ -602,24 +594,24 @@ function clearLog() {
             </span>
             <span class="cattxt">
               <b>{{ s.label }}</b>
-              <small>{{ countOf(s.id) }} 条<template v-if="lastChange(s.id)"> · 改于 {{ lastChange(s.id) }}</template></small>
+              <small>{{ tr('{n} 条', { n: countOf(s.id) }) }}<template v-if="lastChange(s.id)">{{ tr(' · 改于 {at}', { at: lastChange(s.id) }) }}</template></small>
             </span>
             <span class="pair">
               <b>{{ countOf(s.id) }}</b>
-              <small>本机</small>
+              <small>{{ tr('本机') }}</small>
             </span>
             <span class="pair">
               <b :class="{ none: !remote }">{{ remote ? remoteOf(s.id).length : '—' }}</b>
-              <small>对方</small>
+              <small>{{ tr('对方') }}</small>
             </span>
             <button class="switch" :class="{ on: has(s.id) }" @click.stop="toggleScope(s.id)"></button>
           </div>
 
           <div class="catsfoot">
-            <button class="mini" :disabled="busy === 'file'" @click="exportFile">导出配置</button>
+            <button class="mini" :disabled="busy === 'file'" @click="exportFile">{{ tr('导出配置') }}</button>
             <span class="sep"></span>
-            <button class="mini" :disabled="busy === 'file'" @click="importFile">导入配置</button>
-            <span class="foot-note">不联网，文件加密</span>
+            <button class="mini" :disabled="busy === 'file'" @click="importFile">{{ tr('导入配置') }}</button>
+            <span class="foot-note">{{ tr('不联网，文件加密') }}</span>
           </div>
         </div>
 
@@ -628,19 +620,19 @@ function clearLog() {
           <div class="drhead">
             <div class="drrow">
               <b>{{ currentLabel }}</b>
-              <small>本机 {{ countOf(current) }}<template v-if="remote"> · 对方 {{ remoteOf(current).length }}</template></small>
-              <button v-if="has(current)" class="mini drall" @click="pickAll">{{ allPicked ? '全不选' : '全选' }}</button>
+              <small>{{ tr('本机 {n}', { n: countOf(current) }) }}<template v-if="remote">{{ tr(' · 对方 {n}', { n: remoteOf(current).length }) }}</template></small>
+              <button v-if="has(current)" class="mini drall" @click="pickAll">{{ allPicked ? tr('全不选') : tr('全选') }}</button>
             </div>
             <div class="drsearch">
               <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5 21 21" /></svg>
-              <input v-model="q" placeholder="搜索名称或地址" spellcheck="false" />
+              <input v-model="q" :placeholder="tr('搜索名称或地址')" spellcheck="false" />
             </div>
           </div>
 
           <div class="drbody" :class="{ off: !has(current) }">
-            <div v-if="!has(current)" class="drnote">这一类这次不搬，打开左边的开关才参与。</div>
+            <div v-if="!has(current)" class="drnote">{{ tr('这一类这次不搬，打开左边的开关才参与。') }}</div>
             <template v-if="drawerLocal.length">
-              <div class="drsec">本机</div>
+              <div class="drsec">{{ tr('本机') }}</div>
               <div v-for="i in drawerLocal" :key="i.key" class="dritem"
                    :class="{ sel: isPickedLocal(i.key) }" @click="togglePickLocal(i.key)">
                 <span class="ck" :class="{ on: isPickedLocal(i.key) }">✓</span>
@@ -650,11 +642,11 @@ function clearLog() {
                 </span>
               </div>
             </template>
-            <div v-else-if="!q" class="drnote">本机还没有这一类数据。</div>
-            <div v-else class="drnote">没找到匹配的条目。</div>
+            <div v-else-if="!q" class="drnote">{{ tr('本机还没有这一类数据。') }}</div>
+            <div v-else class="drnote">{{ tr('没找到匹配的条目。') }}</div>
 
             <template v-if="remote && drawerRemote.length">
-              <div class="drsec">对方</div>
+              <div class="drsec">{{ tr('对方') }}</div>
               <div v-for="i in drawerRemote" :key="i.key" class="dritem"
                    :class="{ sel: isPickedRemote(i.key) }" @click="togglePickRemote(i.key)">
                 <span class="ck" :class="{ on: isPickedRemote(i.key) }">✓</span>
@@ -676,36 +668,36 @@ function clearLog() {
         <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
         <template v-if="info?.enabled">
           <span class="selfsep"></span>
-          <span class="faint">同步码</span>
-          <button class="tk" :title="showToken ? '点一下藏起来' : '点一下显示'"
+          <span class="faint">{{ tr('同步码') }}</span>
+          <button class="tk" :title="showToken ? tr('点一下藏起来') : tr('点一下显示')"
                   @click="showToken = !showToken">{{ tokenShown }}</button>
-          <button class="mini" :disabled="!info?.token" @click="copyToken">复制</button>
-          <button class="mini" @click="rotateToken">换一个</button>
+          <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
+          <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
         </template>
         <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
       </div>
 
       <div v-if="showSelf && info?.enabled" class="selfmore">
-        <span class="faint">端口</span>
+        <span class="faint">{{ tr('端口') }}</span>
         <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
-        <span class="faint">{{ info.error || (info.listening ? '对方按这个端口连过来' : '隧道连上后才开放') }}</span>
+        <span class="faint">{{ info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
       </div>
     </template>
 
     <!-- 记录 -->
     <template v-else>
       <div class="logbar">
-        <span class="faint">{{ logs.length ? `${logs.length} 次` : '' }}</span>
-        <button class="btn sm ghost" :disabled="!logs.length" style="margin-left:auto" @click="clearLog">清空</button>
+        <span class="faint">{{ logs.length ? tr('{n} 次', { n: logs.length }) : '' }}</span>
+        <button class="btn sm ghost" :disabled="!logs.length" style="margin-left:auto" @click="clearLog">{{ tr('清空') }}</button>
       </div>
 
       <div class="card tf-list">
         <div class="line head log">
-          <span>时间</span>
-          <span>方向</span>
-          <span>对方</span>
-          <span>内容</span>
-          <span class="num">结果</span>
+          <span>{{ tr('时间') }}</span>
+          <span>{{ tr('方向') }}</span>
+          <span>{{ tr('对方') }}</span>
+          <span>{{ tr('内容') }}</span>
+          <span class="num">{{ tr('结果') }}</span>
         </div>
         <div v-for="l in logs" :key="l.id" class="logwrap">
           <div class="line log">
@@ -714,7 +706,7 @@ function clearLog() {
             <span class="peer">{{ l.peer || '—' }}</span>
             <span class="what">{{ logScopes(l) }}<em v-if="l.ok">{{ logSummary(l) }}</em></span>
             <span class="num">
-              <span class="tag" :class="l.ok ? 'green' : 'red'">{{ l.ok ? '成功' : '失败' }}</span>
+              <span class="tag" :class="l.ok ? 'green' : 'red'">{{ l.ok ? tr('成功') : tr('失败') }}</span>
             </span>
           </div>
           <div v-if="!l.ok && l.error" class="line log err">
@@ -722,7 +714,7 @@ function clearLog() {
             <span class="errtext">{{ l.error }}</span><span></span>
           </div>
         </div>
-        <div v-if="!logs.length" class="drempty">还没有传输记录</div>
+        <div v-if="!logs.length" class="drempty">{{ tr('还没有传输记录') }}</div>
       </div>
     </template>
 
@@ -730,24 +722,24 @@ function clearLog() {
 
     <div v-if="pwMode" ref="pwRoot" data-esc class="modal-mask" style="z-index:75" @click.self="pwMode = ''">
       <div class="modal pw-modal">
-        <b class="pw-title">{{ pwMode === 'export' ? '给配置文件设个密码' : '这个文件加了密码' }}</b>
+        <b class="pw-title">{{ pwMode === 'export' ? tr('给配置文件设个密码') : tr('这个文件加了密码') }}</b>
         <p class="pw-desc">
           {{ pwMode === 'export'
-            ? '文件里有终端私钥和保存的密码，导入时要输这个密码。密码丢了就打不开了。'
-            : '输导出时设的密码，就是你告诉对方的那个。' }}
+            ? tr('文件里有终端私钥和保存的密码，导入时要输这个密码。密码丢了就打不开了。')
+            : tr('输导出时设的密码，就是你告诉对方的那个。') }}
         </p>
         <input v-model="pw1" class="input" type="password" autocomplete="new-password"
-               :placeholder="pwMode === 'export' ? '密码，至少 6 位' : pwName"
+               :placeholder="pwMode === 'export' ? tr('密码，至少 6 位') : pwName"
                @keydown.enter.prevent="submitPw" />
         <input v-if="pwMode === 'export'" v-model="pw2" class="input" type="password"
-               autocomplete="new-password" placeholder="再输一遍" style="margin-top:8px"
+               autocomplete="new-password" :placeholder="tr('再输一遍')" style="margin-top:8px"
                @keydown.enter.prevent="submitPw" />
         <div v-if="pwErr" class="pw-err">{{ pwErr }}</div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px">
-          <button class="btn" @click="pwMode = ''">取消</button>
+          <button class="btn" @click="pwMode = ''">{{ tr('取消') }}</button>
           <button class="btn primary" :disabled="busy === 'file'" @click="submitPw">
             <span v-if="busy === 'file'" class="spinner" style="margin-right:6px"></span>
-            {{ pwMode === 'export' ? '导出' : '导入' }}
+            {{ pwMode === 'export' ? tr('导出') : tr('导入') }}
           </button>
         </div>
       </div>
@@ -755,15 +747,15 @@ function clearLog() {
     <div v-if="imp" ref="impRoot" data-esc class="modal-mask" style="z-index:76" @click.self="closeImp">
       <div class="modal imp-modal">
         <template v-if="!impDone">
-          <b class="imp-title">导入预览</b>
+          <b class="imp-title">{{ tr('导入预览') }}</b>
           <p class="imp-sub">
-            <span>{{ imp.preview.host || '不知道从哪台导出' }}</span>
-            <span v-if="imp.preview.exported"> · {{ fmtWhen(imp.preview.exported) }} 导出</span>
-            <span> · 共 {{ impItems.length }} 条</span>
+            <span>{{ imp.preview.host || tr('不知道从哪台导出') }}</span>
+            <span v-if="imp.preview.exported">{{ tr(' · {at} 导出', { at: fmtWhen(imp.preview.exported) }) }}</span>
+            <span>{{ tr(' · 共 {n} 条', { n: impItems.length }) }}</span>
           </p>
           <div class="imp-body">
             <div v-for="g in impGroups" :key="g.id" class="imp-group">
-              <div class="imp-gh"><b>{{ g.label }}</b><small>{{ g.items.length }} 条</small></div>
+              <div class="imp-gh"><b>{{ g.label }}</b><small>{{ tr('{n} 条', { n: g.items.length }) }}</small></div>
               <div v-for="it in g.items" :key="it.key" class="imp-row">
                 <span class="imp-name">{{ it.name }}</span>
                 <small class="imp-sub2">{{ it.sub }}</small>
@@ -771,33 +763,33 @@ function clearLog() {
             </div>
           </div>
           <p class="imp-note">
-            并进本机，同一条两边都有时留改得晚的那份，本机多出来的不动。
-            <template v-if="imp.preview.counts?.ssh">终端服务器的私钥和保存的密码会一起进来。</template>
+            {{ tr('并进本机，同一条两边都有时留改得晚的那份，本机多出来的不动。') }}
+            <template v-if="imp.preview.counts?.ssh">{{ tr('终端服务器的私钥和保存的密码会一起进来。') }}</template>
           </p>
           <div v-if="impErr" class="imp-err">{{ impErr }}</div>
           <div class="row" style="justify-content:flex-end;gap:8px;margin-top:16px">
-            <button class="btn" @click="closeImp">取消</button>
+            <button class="btn" @click="closeImp">{{ tr('取消') }}</button>
             <button class="btn primary" :disabled="impBusy" @click="runImport">
-              <span v-if="impBusy" class="spinner" style="margin-right:6px"></span>导入
+              <span v-if="impBusy" class="spinner" style="margin-right:6px"></span>{{ tr('导入') }}
             </button>
           </div>
         </template>
 
         <template v-else>
-          <b class="imp-title">导入完成</b>
+          <b class="imp-title">{{ tr('导入完成') }}</b>
           <p class="imp-sub">{{ imp.preview.name }}</p>
           <div class="imp-body">
             <div v-for="s in (impDone.scopes || [])" :key="s.scope" class="imp-res">
               <b>{{ scopeLabel(s.scope) }}</b>
               <span v-if="s.added" class="imp-plus">+{{ s.added }}</span>
-              <span v-if="s.updated" class="imp-upd">改 {{ s.updated }}</span>
-              <span v-if="!s.added && !s.updated && !s.skipped" class="imp-same">一致</span>
-              <small v-if="s.skipped">{{ s.skipped }} 条本机已是最新</small>
+              <span v-if="s.updated" class="imp-upd">{{ tr('改 {n}', { n: s.updated }) }}</span>
+              <span v-if="!s.added && !s.updated && !s.skipped" class="imp-same">{{ tr('一致') }}</span>
+              <small v-if="s.skipped">{{ tr('{n} 条本机已是最新', { n: s.skipped }) }}</small>
             </div>
-            <div v-if="!(impDone.scopes || []).length" class="imp-none">没有可并进来的条目</div>
+            <div v-if="!(impDone.scopes || []).length" class="imp-none">{{ tr('没有可并进来的条目') }}</div>
           </div>
           <div class="row" style="justify-content:flex-end;margin-top:16px">
-            <button class="btn primary" @click="finishImport">完成</button>
+            <button class="btn primary" @click="finishImport">{{ tr('完成') }}</button>
           </div>
         </template>
       </div>

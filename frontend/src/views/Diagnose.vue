@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type State, type PeerInfo, type DiagReport, type SelfReport, type PeerPort, type PingSample } from '../api'
 import { reloadTick } from '../bus'
 import LatencyChart from '../components/LatencyChart.vue'
+import { t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify', 'navigate'])
@@ -53,11 +54,11 @@ const summary = computed(() => {
   const done = Object.values(reports.value)
   if (!done.length) return ''
   const ok = done.filter((r) => !r.dialErr).length
-  return ok === done.length ? `${ok} 台全通` : `${ok} 通 / ${done.length - ok} 不通`
+  return ok === done.length ? t('{ok} 台全通', { ok }) : t('{ok} 通 / {bad} 不通', { ok, bad: done.length - ok })
 })
 
 function pathOf(p: PeerInfo): string {
-  return p.curAddr ? '直连' : 'DERP'
+  return p.curAddr ? t('直连') : 'DERP'
 }
 
 function portsFor(ip: string): PeerPort[] {
@@ -68,9 +69,9 @@ function portsFor(ip: string): PeerPort[] {
 async function bundle() {
   try {
     const path = await api.exportDiag()
-    emit('notify', path ? '诊断包已保存到 ' + path : '已取消')
+    emit('notify', path ? t('诊断包已保存到 ') + path : t('已取消'))
   } catch (err: any) {
-    emit('notify', '生成诊断包失败：' + (err?.message ?? err))
+    emit('notify', t('生成诊断包失败：') + (err?.message ?? err))
   }
 }
 
@@ -79,7 +80,7 @@ async function runSelf() {
   try {
     self.value = await api.selfCheck()
   } catch (err: any) {
-    emit('notify', '自检失败：' + String(err?.message ?? err))
+    emit('notify', t('自检失败：') + String(err?.message ?? err))
   } finally {
     selfBusy.value = false
   }
@@ -127,10 +128,10 @@ async function run(p: PeerInfo, at?: number) {
     const r = await api.diagnose(p.ip, target)
     // hints 可能是 null（Go 的 nil 切片），模板里要当数组用，这里补上
     reports.value = { ...reports.value, [key]: { ...r, hints: r.hints ?? [] } }
-    emit('notify', `${p.name || key}:${target} ` + (r.dialErr ? '不通' : '通路正常'))
+    emit('notify', `${p.name || key}:${target} ` + (r.dialErr ? t('不通') : t('通路正常')))
   } catch (err: any) {
     failures.value = { ...failures.value, [key]: String(err?.message ?? err) }
-    emit('notify', '检查失败')
+    emit('notify', t('检查失败'))
   } finally {
     running.value = { ...running.value, [key]: false }
   }
@@ -217,7 +218,7 @@ function jitterText(p: PeerInfo): string {
 function hintList(r: DiagReport): string[] {
   if (props.state?.hasApiKey) return r.hints
   return r.hints.map((h) =>
-    h.includes('去 ACL 页') ? '让管理员在服务端策略里加一条，保存后立刻生效' : h,
+    h.includes(t('去 ACL 页')) ? t('让管理员在服务端策略里加一条，保存后立刻生效') : h,
   )
 }
 
@@ -239,39 +240,39 @@ function stepTone(r: { known: boolean; advertised: boolean; approved: boolean; a
 // 排查问题时最省事的方式是把这一屏发给别人，所以拼一段纯文本
 // ACL 的三种说法。refused 不查规则表也能定论：包到过对端，就是放行了。
 function aclLabel(r: DiagReport): string {
-  if (r.dialCode === 'refused') return '已放行（对端回了拒绝）'
-  if (!r.aclChecked) return '没读到规则'
-  if (r.aclState === 'allow') return '放行了'
-  if (r.aclState === 'deny') return '规则里没有这条'
-  return '判不了：' + (r.aclNote || '规则里有客户端算不出来的写法')
+  if (r.dialCode === 'refused') return t('已放行（对端回了拒绝）')
+  if (!r.aclChecked) return t('没读到规则')
+  if (r.aclState === 'allow') return t('放行了')
+  if (r.aclState === 'deny') return t('规则里没有这条')
+  return t('判不了：') + (r.aclNote || t('规则里有客户端算不出来的写法'))
 }
 
 function diagText(): string {
   const L: string[] = []
   const s = self.value
-  L.push(`云栈 诊断  ${new Date().toLocaleString('zh-CN')}`)
+  L.push(t('云栈 诊断  {at}', { at: new Date().toLocaleString() }))
   if (s) {
-    L.push(`引擎 ${s.engine || '—'} · ${s.backend} · 登录${s.loggedIn ? '正常' : '未完成'}`)
-    L.push(`TUN ${s.tun || '未建立'} · 本机 ${s.selfIP || '—'}${s.hostname ? ' (' + s.hostname + ')' : ''}`)
-    L.push(`出口 ${s.direct ? '直连' : 'DERP ' + (s.relay || '?')} · 子网接管 ${s.acceptRoutes ? '开' : '关'}`)
+    L.push(t('引擎 {engine} · {backend} · 登录{state}', { engine: s.engine || '—', backend: s.backend, state: s.loggedIn ? t('正常') : t('未完成') }))
+    L.push(t('TUN {tun} · 本机 {ip}{host}', { tun: s.tun || t('未建立'), ip: s.selfIP || '—', host: s.hostname ? ' (' + s.hostname + ')' : '' }))
+    L.push(t('出口 {via} · 子网接管 {routes}', { via: s.direct ? t('直连') : 'DERP ' + (s.relay || '?'), routes: s.acceptRoutes ? t('开') : t('关') }))
     const c = s.control
-    L.push(`服务端 ${c.url || '—'} ${c.ok ? Math.round(c.ms) + 'ms Headscale ' + (c.version || '?') : '不可达：' + c.err}`)
-    for (const r of s.routes ?? []) L.push(`路由 ${r.prefix} → ${r.peer || r.peerIP}：${r.verdict}`)
-    for (const h of s.health ?? []) L.push('健康告警：' + h)
+    L.push(t('服务端 {url} {status}', { url: c.url || '—', status: c.ok ? Math.round(c.ms) + 'ms Headscale ' + (c.version || '?') : t('不可达：') + c.err }))
+    for (const r of s.routes ?? []) L.push(t('路由 {prefix} → {peer}：{verdict}', { prefix: r.prefix, peer: r.peer || r.peerIP, verdict: r.verdict }))
+    for (const h of s.health ?? []) L.push(t('健康告警：') + h)
   } else {
-    L.push('（还没做本机自检）')
+    L.push(t('（还没做本机自检）'))
   }
   L.push('')
   for (const p of peers.value) {
     const r = reports.value[p.ip]
-    L.push(`[${p.name || p.ip}] ${p.ip} ${p.online ? '在线' : '离线'}`)
+    L.push(t('[{name}] {ip} {state}', { name: p.name || p.ip, ip: p.ip, state: p.online ? t('在线') : t('离线') }))
     if (!r) {
-      L.push('  未检查')
+      L.push(t('  未检查'))
       continue
     }
     L.push(`  ${r.verdict}`)
-    L.push(`  端口 ${r.port} · ${r.path}${r.relay ? ' ' + r.relay : ''} · 握手 ${r.handshake}`)
-    L.push(`  探测 ${r.pingMs >= 0 ? Math.round(r.pingMs) + 'ms' : '失败'}（丢 ${r.pingLost}/3） · 拨测 ${r.dialErr ? '失败 ' + r.dialErr : Math.round(r.dialMs) + 'ms'}`)
+    L.push(t('  端口 {port} · {path} · 握手 {hs}', { port: r.port, path: r.path + (r.relay ? ' ' + r.relay : ''), hs: r.handshake }))
+    L.push(t('  探测 {ping}（丢 {lost}/3） · 拨测 {dial}', { ping: r.pingMs >= 0 ? Math.round(r.pingMs) + 'ms' : t('失败'), lost: r.pingLost, dial: r.dialErr ? t('失败 ') + r.dialErr : Math.round(r.dialMs) + 'ms' }))
     if (r.dialErr) L.push('  ACL ' + aclLabel(r))
     for (const h of hintList(r)) L.push('  - ' + h)
   }
@@ -282,9 +283,9 @@ async function copyAll() {
   const text = diagText()
   try {
     await api.clipboardWrite(text)
-    emit('notify', '诊断信息已复制，可以直接发给别人')
+    emit('notify', t('诊断信息已复制，可以直接发给别人'))
   } catch (e: any) {
-    emit('notify', '复制失败：' + (e?.message ?? e))
+    emit('notify', t('复制失败：') + (e?.message ?? e))
   }
 }
 
@@ -324,38 +325,38 @@ watch(reloadTick, () => {
       <div class="spread diag-bar">
         <div class="diag-self">
           <div class="diag-self-item">
-            <span>本机</span>
+            <span>{{ t('本机') }}</span>
             <b class="mono">{{ state?.selfIP || '—' }}</b>
           </div>
           <i></i>
           <div class="diag-self-item">
-            <span>对端</span>
-            <b>{{ onlineCount }} / {{ peers.length }} 在线</b>
+            <span>{{ t('对端') }}</span>
+            <b>{{ t('{n} / {total} 在线', { n: onlineCount, total: peers.length }) }}</b>
           </div>
           <i></i>
           <div class="diag-self-item">
-            <span>端口检查</span>
-            <b :class="{ faint: !summary }">{{ summary || '还没检查' }}</b>
+            <span>{{ t('端口检查') }}</span>
+            <b :class="{ faint: !summary }">{{ summary || t('还没检查') }}</b>
           </div>
         </div>
         <div class="row" style="gap:8px">
           <label class="diag-port">
-            <span>临时端口</span>
+            <span>{{ t('临时端口') }}</span>
             <input v-model.number="port" class="input mono" type="number" min="1" max="65535" style="width:74px" />
           </label>
           <button class="btn" :disabled="!state?.connected || busy" @click="peers.forEach((p) => run(p))">
-            <span v-if="busy" class="spinner"></span>{{ busy ? '检查中…' : '全部检查' }}
+            <span v-if="busy" class="spinner"></span>{{ busy ? t('检查中…') : t('全部检查') }}
           </button>
-          <button class="btn sm" @click="copyAll">复制诊断</button>
-          <button class="btn sm" @click="bundle">生成诊断包</button>
+          <button class="btn sm" @click="copyAll">{{ t('复制诊断') }}</button>
+          <button class="btn sm" @click="bundle">{{ t('生成诊断包') }}</button>
         </div>
       </div>
 
       <div v-if="!state?.connected" class="notice warn diag-notice">
-        还没连上。下面这台机器的自检会说清楚卡在哪一步——是没登录、网卡没建起来，还是服务端根本连不上。
+        {{ t('还没连上。下面这台机器的自检会说清楚卡在哪一步——是没登录、网卡没建起来，还是服务端根本连不上。') }}
       </div>
       <div v-else-if="state?.lastError" class="notice warn diag-notice">
-        引擎报告：{{ state.lastError }}
+        {{ t('引擎报告：{e}', { e: state.lastError }) }}
       </div>
       <div v-if="state?.netErr" class="notice warn diag-notice">{{ state.netErr }}</div>
     </div>
@@ -365,45 +366,45 @@ watch(reloadTick, () => {
       <div class="card tight self-card">
         <div class="self-head">
           <div class="row" style="gap:9px;min-width:0">
-            <span class="self-title">本机</span>
+            <span class="self-title">{{ t('本机') }}</span>
             <span v-if="self" class="state-pill" :class="self.tone">{{ self.verdict }}</span>
-            <span v-else-if="selfBusy" class="faint">自检中…</span>
+            <span v-else-if="selfBusy" class="faint">{{ t('自检中…') }}</span>
           </div>
           <div class="row" style="gap:10px">
-            <span v-if="self" class="faint auto-note" title="每 10 秒在后台自动刷新">{{ self.at.slice(11, 19) }}</span>
+            <span v-if="self" class="faint auto-note" :title="t('每 10 秒在后台自动刷新')">{{ self.at.slice(11, 19) }}</span>
             <button class="btn sm" :disabled="selfBusy" @click="runSelf">
-              <span v-if="selfBusy" class="spinner"></span>重新自检
+              <span v-if="selfBusy" class="spinner"></span>{{ t('重新自检') }}
             </button>
           </div>
         </div>
 
         <div v-if="self" class="facts">
           <div class="fact">
-            <span>引擎</span>
+            <span>{{ t('引擎') }}</span>
             <b>{{ self.engine || '—' }} · {{ self.backend }}</b>
           </div>
           <div class="fact">
-            <span>网卡</span>
-            <b class="mono" :class="{ bad: !self.tun }">{{ self.tun || '没建起来' }}</b>
+            <span>{{ t('网卡') }}</span>
+            <b class="mono" :class="{ bad: !self.tun }">{{ self.tun || t('没建起来') }}</b>
           </div>
           <div class="fact">
-            <span>本机地址</span>
+            <span>{{ t('本机地址') }}</span>
             <b class="mono">{{ self.selfIP || '—' }}</b>
           </div>
           <div class="fact">
-            <span>服务端</span>
+            <span>{{ t('服务端') }}</span>
             <b v-if="self.control.ok">
               {{ Math.round(self.control.ms) }} ms<template v-if="self.control.version"> · {{ self.control.version }}</template>
             </b>
-            <b v-else class="bad">{{ self.control.err || '不可达' }}</b>
+            <b v-else class="bad">{{ self.control.err || t('不可达') }}</b>
           </div>
           <div class="fact">
-            <span>出口</span>
-            <b>{{ self.direct ? '直连' : 'DERP' }}<template v-if="!self.direct && self.relay"> · {{ self.relay }}</template></b>
+            <span>{{ t('出口') }}</span>
+            <b>{{ self.direct ? t('直连') : 'DERP' }}<template v-if="!self.direct && self.relay"> · {{ self.relay }}</template></b>
           </div>
           <div class="fact">
-            <span>接受子网路由</span>
-            <b :class="{ bad: !self.acceptRoutes }">{{ self.acceptRoutes ? '开' : '关' }}</b>
+            <span>{{ t('接受子网路由') }}</span>
+            <b :class="{ bad: !self.acceptRoutes }">{{ self.acceptRoutes ? t('开') : t('关') }}</b>
           </div>
         </div>
 
@@ -416,29 +417,29 @@ watch(reloadTick, () => {
       <div v-if="self?.routes?.length" class="card tight self-card">
         <div class="self-head">
           <div class="row" style="gap:9px">
-            <span class="self-title">子网路由</span>
-            <span class="faint">{{ self.routes.length }} 条</span>
+            <span class="self-title">{{ t('子网路由') }}</span>
+            <span class="faint">{{ t('{n} 条路由', { n: self.routes.length }) }}</span>
           </div>
-          <span class="faint">任何一步断了，内网都访问不了</span>
+          <span class="faint">{{ t('任何一步断了，内网都访问不了') }}</span>
         </div>
         <div v-for="r in self.routes" :key="r.prefix + r.peerIP" class="route-row">
           <span class="mono route-prefix">{{ r.prefix }}</span>
           <span class="faint route-peer">{{ r.peer || r.peerIP }}</span>
           <span class="route-steps">
-            <span class="route-step" :class="stepTone(r, 1)">通告</span>
-            <span class="route-step" :class="stepTone(r, 2)">批准</span>
-            <span class="route-step" :class="stepTone(r, 3)">接受</span>
-            <span class="route-step" :class="stepTone(r, 4)">可达</span>
+            <span class="route-step" :class="stepTone(r, 1)">{{ t('通告') }}</span>
+            <span class="route-step" :class="stepTone(r, 2)">{{ t('批准') }}</span>
+            <span class="route-step" :class="stepTone(r, 3)">{{ t('接受') }}</span>
+            <span class="route-step" :class="stepTone(r, 4)">{{ t('可达') }}</span>
           </span>
           <b class="route-verdict" :class="r.tone">{{ r.verdict }}</b>
         </div>
         <div v-if="self.routes.some((r) => !r.known)" class="faint" style="margin-top:8px;font-size:10.5px">
-          服务端的设备列表里没找到这几条路由对应的设备，只能按本机看到的情况判断——多半不在同一个账号下，或管理 Key 权限不够。
+          {{ t('服务端的设备列表里没找到这几条路由对应的设备，只能按本机看到的情况判断——多半不在同一个账号下，或管理 Key 权限不够。') }}
         </div>
       </div>
 
       <div v-if="!peers.length && state?.connected" class="card diag-empty">
-        这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。
+        {{ t('这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。') }}
       </div>
 
       <div v-for="p in orderedPeers" :key="p.ip" class="card tight peer-card">
@@ -446,12 +447,12 @@ watch(reloadTick, () => {
           <div class="peer-id">
             <div class="peer-name">
               {{ p.name || p.ip }}
-              <span class="tag" :class="p.online ? 'green' : ''">{{ p.online ? '在线' : '离线' }}</span>
+              <span class="tag" :class="p.online ? 'green' : ''">{{ p.online ? t('在线') : t('离线') }}</span>
             </div>
             <div class="peer-meta">
               <span class="mono">{{ p.ip }}</span>
               <template v-if="p.os"> · {{ p.os }}</template>
-              <template v-if="p.lastSeen"> · 上次 {{ p.lastSeen }}</template>
+              <template v-if="p.lastSeen">{{ t(' · 上次 {at}', { at: p.lastSeen }) }}</template>
             </div>
           </div>
           <div v-if="p.online" class="peer-path">
@@ -463,23 +464,23 @@ watch(reloadTick, () => {
                  曲线回答「一直稳不稳」 -->
             <button class="btn sm" :class="{ primary: watchIP === p.ip }"
                     :disabled="!state?.connected || !p.online"
-                    :title="p.online ? '每 2 秒探一次，看延迟和丢包随时间怎么变' : '设备离线，探不出东西'"
+                    :title="p.online ? t('每 2 秒探一次，看延迟和丢包随时间怎么变') : t('设备离线，探不出东西')"
                     @click="toggleWatch(p)">
-              {{ watchIP === p.ip ? '停止采样' : '延迟曲线' }}
+              {{ watchIP === p.ip ? t('停止采样') : t('延迟曲线') }}
             </button>
             <button class="btn sm" :disabled="running[p.ip] || !state?.connected" @click="run(p)">
-              <span v-if="running[p.ip]" class="spinner"></span>{{ running[p.ip] ? '检查中…' : '检查' }}
+              <span v-if="running[p.ip]" class="spinner"></span>{{ running[p.ip] ? t('检查中…') : t('检查') }}
             </button>
           </div>
         </div>
 
         <div v-if="portsFor(p.ip).length" class="port-row">
-          <span class="faint">这台机器上的服务</span>
+          <span class="faint">{{ t('这台机器上的服务') }}</span>
           <button v-for="s in portsFor(p.ip)" :key="s.kind + s.port"
                   class="chip chip-btn" :class="{ active: isActive(p, s) }"
                   :disabled="running[p.ip] || !state?.connected"
                   @click="checkPort(p, s)">
-            {{ s.label || (s.kind === 'app' ? '应用' : '转发') }} · {{ s.port }}
+            {{ s.label || (s.kind === 'app' ? t('应用') : t('转发')) }} · {{ s.port }}
           </button>
         </div>
 
@@ -495,34 +496,34 @@ watch(reloadTick, () => {
 
           <div class="facts">
             <div class="fact">
-              <span>端口</span>
+              <span>{{ t('端口') }}</span>
               <b class="mono">{{ reports[p.ip].port }}</b>
             </div>
             <div class="fact">
-              <span>路径</span>
+              <span>{{ t('路径') }}</span>
               <!-- 直连时对端挂在哪个 DERP 区域没有意义，只会让人以为在走中继 -->
               <b>{{ reports[p.ip].path }}<template v-if="reports[p.ip].path === 'DERP' && reports[p.ip].relay"> · {{ reports[p.ip].relay }}</template></b>
             </div>
             <div class="fact">
-              <span>握手</span>
-              <b>{{ reports[p.ip].handshake }}</b>
+              <span>{{ t('握手') }}</span>
+              <b>{{ t(reports[p.ip].handshake) }}</b>
             </div>
             <div class="fact">
-              <span>探测延迟</span>
+              <span>{{ t('探测延迟') }}</span>
               <b>{{ reports[p.ip].pingMs >= 0 ? Math.round(reports[p.ip].pingMs) + ' ms' : '—' }}</b>
             </div>
             <div class="fact">
-              <span>抖动</span>
+              <span>{{ t('抖动') }}</span>
               <b :class="{ bad: jitter(p) > 50 }">{{ jitterText(p) }}</b>
             </div>
             <div class="fact">
-              <span>丢包</span>
+              <span>{{ t('丢包') }}</span>
               <b :class="{ bad: reports[p.ip].pingLost }">{{ reports[p.ip].pingLost }} / 3</b>
             </div>
             <div class="fact">
-              <span>拨测</span>
+              <span>{{ t('拨测') }}</span>
               <b :class="{ bad: reports[p.ip].dialErr }">
-                {{ reports[p.ip].dialErr ? '失败' : Math.round(reports[p.ip].dialMs) + ' ms' }}
+                {{ reports[p.ip].dialErr ? t('失败') : Math.round(reports[p.ip].dialMs) + ' ms' }}
               </b>
             </div>
             <!-- ACL 只在没连上的时候才有解释价值。已连上就说明放行了，
@@ -530,15 +531,15 @@ watch(reloadTick, () => {
                  refused 更硬：对端回了拒绝，包已经到过对端，ACL 必然放行。 -->
             <div v-if="reports[p.ip].dialErr" class="fact">
               <span>ACL</span>
-              <b v-if="reports[p.ip].dialCode === 'refused'" class="ok">已放行</b>
-              <b v-else-if="!reports[p.ip].aclChecked" class="faint">没读到</b>
-              <b v-else-if="reports[p.ip].aclState === 'allow'">放行了这个端口</b>
+              <b v-if="reports[p.ip].dialCode === 'refused'" class="ok">{{ t('已放行') }}</b>
+              <b v-else-if="!reports[p.ip].aclChecked" class="faint">{{ t('没读到') }}</b>
+              <b v-else-if="reports[p.ip].aclState === 'allow'">{{ t('放行了这个端口') }}</b>
               <b v-else-if="reports[p.ip].aclState === 'deny'" class="bad"
-                 :title="reports[p.ip].aclNote">规则里没有这条</b>
-              <b v-else class="warn" :title="reports[p.ip].aclNote">判不了</b>
+                 :title="reports[p.ip].aclNote">{{ t('规则里没有这条') }}</b>
+              <b v-else class="warn" :title="reports[p.ip].aclNote">{{ t('判不了') }}</b>
             </div>
             <div v-if="reports[p.ip].version" class="fact wide">
-              <span>对端版本</span>
+              <span>{{ t('对端版本') }}</span>
               <b class="mono">{{ reports[p.ip].version }}</b>
             </div>
           </div>
@@ -548,12 +549,12 @@ watch(reloadTick, () => {
           </ul>
 
           <div class="report-foot">
-            <span class="faint">检查于 {{ reports[p.ip].at.slice(11, 19) }}</span>
+            <span class="faint">{{ t('检查于 {at}', { at: reports[p.ip].at.slice(11, 19) }) }}</span>
             <!-- 只在「规则里确实没有」且不是对端主动拒绝时才给这个入口。
                  refused 说明 ACL 没拦，给按钮等于让人去修一条好规则。 -->
             <button v-if="state?.hasApiKey && reports[p.ip].dialCode !== 'refused'
                           && reports[p.ip].aclState === 'deny'"
-                    class="link-btn" @click="emit('navigate', 'acl')">去看策略</button>
+                    class="link-btn" @click="emit('navigate', 'acl')">{{ t('去看策略') }}</button>
           </div>
         </div>
       </div>

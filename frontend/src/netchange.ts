@@ -1,4 +1,5 @@
 import type { PeerInfo, State } from './api'
+import { joinList, t } from './i18n'
 
 // 网络变化提示：前后两次 state 一对比就知道有没有变，不用后端另开通道。
 //
@@ -17,8 +18,8 @@ function pathOf(p: PeerInfo): string {
 }
 
 function names(list: string[]): string {
-  const head = list.slice(0, 2).join('、')
-  return list.length > 2 ? `${head} 等 ${list.length} 台` : head
+  const head = joinList(list.slice(0, 2))
+  return list.length > 2 ? t('{head} 等 {n} 台', { head, n: list.length }) : head
 }
 
 // diffNetwork 返回要说的话。空数组表示没什么好说的。
@@ -36,13 +37,13 @@ export function diffNetwork(prev: State, next: State): NetChange[] {
     const added = after.filter((ip) => !before.includes(ip))
     const removed = before.filter((ip) => !after.includes(ip))
     if (added.length === 1 && removed.length === 1) {
-      out.push({ kind: 'net', text: `本机网络变了：${removed[0]} → ${added[0]}` })
+      out.push({ kind: 'net', text: t('本机网络变了：{from} → {to}', { from: removed[0], to: added[0] }) })
     } else if (added.length === 1) {
-      out.push({ kind: 'net', text: `本机网络变了，多了地址 ${added[0]}` })
+      out.push({ kind: 'net', text: t('本机网络变了，多了地址 {ip}', { ip: added[0] }) })
     } else if (removed.length) {
-      out.push({ kind: 'net', text: `本机网络变了，${removed.join('、')} 已断开` })
+      out.push({ kind: 'net', text: t('本机网络变了，{list} 已断开', { list: joinList(removed) }) })
     } else {
-      out.push({ kind: 'net', text: '本机网络变了' })
+      out.push({ kind: 'net', text: t('本机网络变了') })
     }
   }
 
@@ -68,11 +69,13 @@ export function diffNetwork(prev: State, next: State): NetChange[] {
   if (toRelay.length) {
     out.push({
       kind: 'path',
-      text: `${names(toRelay)} 切到了中继${relay ? '（' + relay + '）' : ''}，速度会变慢`,
+      text: relay
+        ? t('{who} 切到了中继（{relay}），速度会变慢', { who: names(toRelay), relay })
+        : t('{who} 切到了中继，速度会变慢', { who: names(toRelay) }),
     })
   }
   if (toDirect.length) {
-    out.push({ kind: 'path', text: `${names(toDirect)} 恢复直连` })
+    out.push({ kind: 'path', text: t('{who} 恢复直连', { who: names(toDirect) }) })
   }
   return out
 }

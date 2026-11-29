@@ -4,6 +4,7 @@ import type { State } from '../api'
 import Manage from '../views/Manage.vue'
 import Routes from '../views/Routes.vue'
 import Acl from '../views/Acl.vue'
+import { t } from '../i18n'
 
 // 服务端的配置都在这儿：设备、路由、成员、钥匙、ACL。
 // 这些平时很少动，以前占着主窗口侧栏一整组，现在收进设置里。
@@ -14,12 +15,12 @@ const emit = defineEmits<{
 }>()
 
 const TABS: { key: string; label: string }[] = [
-  { key: 'devices', label: '设备管理' },
-  { key: 'routes', label: '子网路由' },
-  { key: 'users', label: '人员管理' },
-  { key: 'keys', label: '授权 Key' },
+  { key: 'devices', label: t('设备管理') },
+  { key: 'routes', label: t('子网路由') },
+  { key: 'users', label: t('人员管理') },
+  { key: 'keys', label: t('授权 Key') },
   { key: 'api', label: 'API Key' },
-  { key: 'acl', label: 'ACL 策略' },
+  { key: 'acl', label: t('ACL 策略') },
 ]
 const cur = computed(() => (TABS.some(t => t.key === props.tab) ? props.tab : 'devices'))
 const inManage = computed(() => ['devices', 'users', 'keys', 'api'].includes(cur.value))

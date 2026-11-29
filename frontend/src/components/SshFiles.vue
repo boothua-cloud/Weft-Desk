@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type SshFile, type SshTransfer } from '../api'
 import ConfirmDialog from './ConfirmDialog.vue'
+import { t as tr } from '../i18n'
 
 // 终端右侧的文件面板：浏览远端目录、上传、下载、删。
 //
@@ -84,18 +85,18 @@ async function upload(into: string = path.value) {
   try {
     paths = await api.sshPickFiles()
   } catch (e: any) {
-    emit('notify', '选文件失败：' + (e?.message ?? e))
+    emit('notify', tr('选文件失败：') + (e?.message ?? e))
     return
   }
   if (!paths.length) return
-  busy.value = '上传中…'
+  busy.value = tr('上传中…')
   try {
     const fails = await api.sshUpload(props.sessionId, into, paths)
-    if (fails.length) emit('notify', `${paths.length - fails.length} 个传完，${fails.length} 个失败`)
-    else emit('notify', `已上传 ${paths.length} 个文件`)
+    if (fails.length) emit('notify', tr('{ok} 个传完，{bad} 个失败', { ok: paths.length - fails.length, bad: fails.length }))
+    else emit('notify', tr('已上传 {n} 个文件', { n: paths.length }))
     if (into === path.value) await load(path.value)
   } catch (e: any) {
-    emit('notify', '上传失败：' + (e?.message ?? e))
+    emit('notify', tr('上传失败：') + (e?.message ?? e))
   } finally {
     busy.value = ''
   }
@@ -105,9 +106,9 @@ async function download(f: SshFile) {
   if (!props.sessionId) return
   try {
     const local = await api.sshDownload(props.sessionId, f.path, '')
-    emit('notify', '已下载到 ' + local)
+    emit('notify', tr('已下载到 ') + local)
   } catch (e: any) {
-    emit('notify', '下载失败：' + (e?.message ?? e))
+    emit('notify', tr('下载失败：') + (e?.message ?? e))
   }
 }
 
@@ -121,15 +122,15 @@ async function createDir() {
     newDir.value = ''
     await load(path.value)
   } catch (e: any) {
-    emit('notify', '新建失败：' + (e?.message ?? e))
+    emit('notify', tr('新建失败：') + (e?.message ?? e))
   }
 }
 
 function remove(f: SshFile) {
   asking.value = {
-    title: `删掉 ${f.name}？`,
-    desc: f.dir ? '目录里还有东西的话删不掉，要先清空。' : '删了找不回来。',
-    ok: '删除',
+    title: tr('删掉 {name}？', { name: f.name }),
+    desc: f.dir ? tr('目录里还有东西的话删不掉，要先清空。') : tr('删了找不回来。'),
+    ok: tr('删除'),
     tone: 'danger',
     action: async () => {
       await api.sshRemove(props.sessionId, f.path, f.dir)
@@ -156,7 +157,7 @@ function parentOf(p: string): string {
 
 function setClip(mode: 'copy' | 'move', f: SshFile) {
   clip.value = { mode, item: f }
-  emit('notify', `${mode === 'copy' ? '已复制' : '已剪切'} ${f.name}，到目标目录右键粘贴`)
+  emit('notify', tr('{act} {name}，到目标目录右键粘贴', { act: mode === 'copy' ? tr('已复制') : tr('已剪切'), name: f.name }))
 }
 
 async function paste(into: string) {
@@ -164,25 +165,25 @@ async function paste(into: string) {
   if (!c || !props.sessionId || busy.value) return
   const target = joinRemote(into, c.item.name)
   if (target === c.item.path) {
-    emit('notify', c.mode === 'copy' ? '已经在这个目录里了' : '已经在这个目录里了，不用移动')
+    emit('notify', c.mode === 'copy' ? tr('已经在这个目录里了') : tr('已经在这个目录里了，不用移动'))
     return
   }
   // 目录不能搬进自己里面：cp 会一直往下套，直到把盘写满
   if (c.item.dir && target.startsWith(c.item.path + '/')) {
-    emit('notify', '不能把文件夹放进它自己里面')
+    emit('notify', tr('不能把文件夹放进它自己里面'))
     return
   }
-  busy.value = c.mode === 'copy' ? '复制中…' : '移动中…'
+  busy.value = c.mode === 'copy' ? tr('复制中…') : tr('移动中…')
   try {
     if (c.mode === 'copy') await api.sshCopy(props.sessionId, c.item.path, target)
     else {
       await api.sshMove(props.sessionId, c.item.path, target)
       clip.value = null
     }
-    emit('notify', `${c.item.name} 已${c.mode === 'copy' ? '复制' : '移动'}到 ${into}`)
+    emit('notify', tr('{name} 已{act}到 {into}', { name: c.item.name, act: c.mode === 'copy' ? tr('复制') : tr('移动'), into }))
     await load(path.value)
   } catch (e: any) {
-    emit('notify', (c.mode === 'copy' ? '复制失败：' : '移动失败：') + (e?.message ?? e))
+    emit('notify', (c.mode === 'copy' ? tr('复制失败：') : tr('移动失败：')) + (e?.message ?? e))
   } finally {
     busy.value = ''
   }
@@ -235,13 +236,13 @@ async function onDrop(e: DragEvent, into: string) {
   dragging.value = null
   dropDir.value = null
   if (!ok || !d || !props.sessionId) return
-  busy.value = '移动中…'
+  busy.value = tr('移动中…')
   try {
     await api.sshMove(props.sessionId, d.path, joinRemote(into, d.name))
-    emit('notify', `${d.name} 已移动到 ${into}`)
+    emit('notify', tr('{name} 已移动到 {into}', { name: d.name, into }))
     await load(path.value)
   } catch (err: any) {
-    emit('notify', '移动失败：' + (err?.message ?? err))
+    emit('notify', tr('移动失败：') + (err?.message ?? err))
   } finally {
     busy.value = ''
   }
@@ -322,16 +323,16 @@ async function commitRename() {
     await api.sshRename(props.sessionId, r.path, dir + name)
     await load(path.value)
   } catch (e: any) {
-    emit('notify', '重命名失败：' + (e?.message ?? e))
+    emit('notify', tr('重命名失败：') + (e?.message ?? e))
   }
 }
 
 async function copyPath(p: string) {
   try {
     await api.clipboardWrite(p)
-    emit('notify', '已复制路径')
+    emit('notify', tr('已复制路径'))
   } catch (e: any) {
-    emit('notify', '复制失败：' + (e?.message ?? e))
+    emit('notify', tr('复制失败：') + (e?.message ?? e))
   }
 }
 
@@ -379,18 +380,18 @@ watch(() => props.sessionId, (id) => {
 <template>
   <aside class="fp">
     <div class="fp-head">
-      <button class="fp-crumb" :disabled="path === '/'" title="上一级" @click="up">
+      <button class="fp-crumb" :disabled="path === '/'" :title="tr('上一级')" @click="up">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
              stroke-linecap="round"><path d="M9.5 3.5 5 8l4.5 4.5" /></svg>
       </button>
       <input v-model="pathBox" class="fp-path-input mono"
              :title="path" spellcheck="false" autocomplete="off"
-             placeholder="路径，回车跳过去"
+             :placeholder="tr('路径，回车跳过去')"
              @focus="($event.target as HTMLInputElement).select()"
              @blur="syncPathBox()"
              @keydown.enter.prevent="goto(pathBox)"
              @keydown.esc.prevent="syncPathBox(); ($event.target as HTMLInputElement).blur()" />
-      <button class="fp-act" title="刷新" @click="load(path)">
+      <button class="fp-act" :title="tr('刷新')" @click="load(path)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
       </button>
@@ -398,23 +399,23 @@ watch(() => props.sessionId, (id) => {
 
     <div class="fp-bar">
       <button class="btn sm" :disabled="!!busy" @click="upload()">
-        <span v-if="busy" class="spinner" style="margin-right:5px"></span>上传
+        <span v-if="busy" class="spinner" style="margin-right:5px"></span>{{ tr('上传') }}
       </button>
-      <button class="btn sm" @click="showNewDir = !showNewDir">新建目录</button>
+      <button class="btn sm" @click="showNewDir = !showNewDir">{{ tr('新建目录') }}</button>
     </div>
 
     <div v-if="showNewDir" class="fp-newdir">
-      <input v-model="newDir" class="input sm mono" placeholder="目录名" autofocus
+      <input v-model="newDir" class="input sm mono" :placeholder="tr('目录名')" autofocus
              @keydown.enter.prevent="createDir" @keydown.esc.prevent="showNewDir = false" />
-      <button class="btn sm primary" @click="createDir">建</button>
+      <button class="btn sm primary" @click="createDir">{{ tr('建') }}</button>
     </div>
 
     <!-- 剪贴板：复制/剪切之后一直挂着，进到目标目录再粘贴 -->
     <div v-if="clip" class="fp-clip">
       <span class="fp-clip-text" :title="clip.item.path">
-        {{ clip.mode === 'copy' ? '复制' : '剪切' }} · {{ clip.item.name }}
+        {{ clip.mode === 'copy' ? tr('复制') : tr('剪切') }} · {{ clip.item.name }}
       </span>
-      <button class="fp-clip-x" title="取消（esc）" @click="clip = null">
+      <button class="fp-clip-x" :title="tr('取消（esc）')" @click="clip = null">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
              stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
       </button>
@@ -449,13 +450,13 @@ watch(() => props.sessionId, (id) => {
                  @blur="commitRename" />
           <span v-else class="fp-name">{{ f.name }}</span>
           <span class="fp-size">{{ f.dir ? '' : fmtSize(f.size) }}</span>
-          <button class="fp-del" title="删除" @click.stop="remove(f)">
+          <button class="fp-del" :title="tr('删除')" @click.stop="remove(f)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                  stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
           </button>
         </div>
         <div v-if="!files.length && !loading" class="fp-empty">
-          空目录
+          {{ tr('空目录') }}
         </div>
         <div v-if="loading" class="fp-empty"><span class="spinner"></span></div>
       </template>
@@ -465,7 +466,7 @@ watch(() => props.sessionId, (id) => {
       <div v-for="t in activeTransfers" :key="t.dir + t.name" class="fp-tr" :class="{ bad: !!t.error }">
         <div class="fp-tr-top">
           <span class="fp-tr-name">{{ t.dir === 'up' ? '↑' : '↓' }} {{ t.name }}</span>
-          <span class="fp-tr-pct">{{ t.error ? '失败' : pct(t) + '%' }}</span>
+          <span class="fp-tr-pct">{{ t.error ? tr('失败') : pct(t) + '%' }}</span>
         </div>
         <div class="fp-tr-bar"><i :style="{ width: (t.error ? 100 : pct(t)) + '%' }"></i></div>
         <div v-if="t.error" class="fp-tr-err">{{ t.error }}</div>
@@ -482,49 +483,49 @@ watch(() => props.sessionId, (id) => {
       <div class="fp-menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }">
         <template v-if="menu.file">
           <button class="fp-mi" @click="actOn(open)">
-            <span>{{ menu.file.dir ? '打开' : '下载' }}</span>
+            <span>{{ menu.file.dir ? tr('打开') : tr('下载') }}</span>
           </button>
           <!-- 点目录就传进这个目录；点文件就跟它放同一级 -->
           <button class="fp-mi" :disabled="!!busy"
                   @click="actOn((f) => upload(f.dir ? f.path : parentOf(f.path)))">
-            <span>上传到这里</span>
+            <span>{{ tr('上传到这里') }}</span>
           </button>
           <button v-if="menu.file.dir && clip" class="fp-mi" :disabled="!!busy"
                   @click="actOn((f) => paste(f.path))">
-            <span>粘贴到此处</span>
+            <span>{{ tr('粘贴到此处') }}</span>
           </button>
           <div class="fp-msep"></div>
           <button class="fp-mi" @click="actOn((f) => setClip('copy', f))">
-            <span>复制</span>
+            <span>{{ tr('复制') }}</span>
           </button>
           <button class="fp-mi" @click="actOn((f) => setClip('move', f))">
-            <span>剪切</span>
+            <span>{{ tr('剪切') }}</span>
           </button>
           <div class="fp-msep"></div>
           <button class="fp-mi" @click="actOn(startRename)">
-            <span>重命名</span>
+            <span>{{ tr('重命名') }}</span>
           </button>
           <button class="fp-mi" @click="actOn((f) => copyPath(f.path))">
-            <span>复制路径</span>
+            <span>{{ tr('复制路径') }}</span>
           </button>
           <div class="fp-msep"></div>
           <button class="fp-mi bad" @click="actOn(remove)">
-            <span>删除</span>
+            <span>{{ tr('删除') }}</span>
           </button>
         </template>
         <template v-else>
           <button class="fp-mi" :disabled="!clip || !!busy" @click="runMenu(() => paste(path))">
-            <span>{{ clip ? `粘贴 ${clip.item.name}` : '粘贴' }}</span>
+            <span>{{ clip ? `粘贴 ${clip.item.name}` : tr('粘贴') }}</span>
           </button>
           <button class="fp-mi" :disabled="!!busy" @click="runMenu(() => upload())">
-            <span>上传文件…</span>
+            <span>{{ tr('上传文件…') }}</span>
           </button>
           <button class="fp-mi" @click="runMenu(() => { showNewDir = true })">
-            <span>新建目录</span>
+            <span>{{ tr('新建目录') }}</span>
           </button>
           <div class="fp-msep"></div>
           <button class="fp-mi" @click="runMenu(() => load(path))">
-            <span>刷新</span>
+            <span>{{ tr('刷新') }}</span>
           </button>
         </template>
       </div>
