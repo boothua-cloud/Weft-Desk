@@ -12,9 +12,9 @@
         <key>CFBundleIdentifier</key>
             <string>com.boothua.yunzhan</string>
         <key>CFBundleVersion</key>
-            <string>1.1.0</string>
+            <string>1.1.1</string>
         <key>CFBundleShortVersionString</key>
-            <string>1.1.0</string>
+            <string>1.1.1</string>
         <key>CFBundleIconFile</key>
             <string>icon</string>
         <!-- 声明支持的语言：app 包里没有 .lproj 的话，系统把整个 app 当英文，
