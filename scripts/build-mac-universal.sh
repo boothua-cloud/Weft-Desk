@@ -32,6 +32,9 @@ file "$TMP_AMD" | grep -q x86_64 || { echo "amd64 那份架构不对：$(file "$
 echo "→ 合成 universal"
 lipo -create "$TMP_ARM" "$TMP_AMD" -output bin/weft
 rm -f "$TMP_ARM" "$TMP_AMD"
+# lipo 新建出来的文件是 600，装进 .app 里双击会被系统拒掉
+# （launchd job spawn failed / permission denied）
+chmod 755 bin/weft
 
 ARCHS="$(lipo -archs bin/weft)"
 echo "bin/weft: $ARCHS"
