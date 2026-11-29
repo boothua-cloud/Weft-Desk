@@ -169,7 +169,15 @@ function run(it?: Item) {
   item.run()
 }
 
+// 输入法正在候选框里的那一下回车属于「上屏」，不是「执行」。
+// 不能在 compositionend 里立刻放开：浏览器紧接着还会派一个 isComposing=false
+// 的 keydown，得等这一轮事件走完再允许执行。
+const composing = ref(false)
+function onCompStart() { composing.value = true }
+function onCompEnd() { setTimeout(() => { composing.value = false }, 0) }
+
 function onKey(e: KeyboardEvent) {
+  if (composing.value || e.isComposing || e.keyCode === 229) return
   if (e.key === 'ArrowDown') { e.preventDefault(); move(1) }
   else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1) }
   else if (e.key === 'Enter') { e.preventDefault(); run() }
@@ -194,7 +202,8 @@ onMounted(async () => {
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
              stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/></svg>
         <input ref="inputEl" v-model="q" class="cp-input" spellcheck="false"
-               placeholder="搜页面、设备、应用，或直接说做什么" />
+               placeholder="搜页面、设备、应用，或直接说做什么"
+               @compositionstart="onCompStart" @compositionend="onCompEnd" />
         <button class="cp-x" title="关闭" @click="emit('close')">esc</button>
       </div>
 
