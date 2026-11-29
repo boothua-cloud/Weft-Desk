@@ -42,6 +42,17 @@ weft received                             看收到过哪些文件
 sudo systemctl edit weft
 ```
 
+## 升级
+
+装新版本的包就行，覆盖安装，配置和服务状态都不动：
+
+```sh
+sudo apt install ./weft-node_新版本_amd64.deb     # Debian / Ubuntu
+sudo dnf upgrade ./weft-node-新版本.x86_64.rpm    # RHEL / Fedora
+```
+
+装完看一眼 `systemctl status weft`：升级会顺手重启服务，换上新二进制。
+
 ## 卸载
 
 ```sh

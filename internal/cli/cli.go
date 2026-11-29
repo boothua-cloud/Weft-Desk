@@ -36,7 +36,10 @@ func MaybeRun(args []string) (bool, int) {
 	cmd := args[1]
 	switch cmd {
 	case "serve", "status", "login", "up", "down", "forward", "send",
-		"received", "service", "version", "help", "-h", "--help":
+		"received", "service", "version", "help", "-h", "--help",
+		// --version 是顺手写的习惯用法，不给它开个口子的话，
+		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
+		"-v", "--version":
 	default:
 		return false, 0
 	}
@@ -51,7 +54,7 @@ var out = os.Stdout
 
 func run(cmd string, args []string) error {
 	switch cmd {
-	case "version":
+	case "version", "-v", "--version":
 		fmt.Fprintf(out, "weft %s（%s/%s）\n", appinfo.Version, runtimeOS(), runtimeArch())
 		return nil
 	case "help", "-h", "--help":
@@ -333,9 +336,15 @@ func cmdStatus(args []string) error {
 }
 
 func printStatus(st node.Status) {
+	// Running 只说明 serve 进程把引擎拉起来了，不代表隧道通了：
+	// 服务端连不上时引擎照样「在跑」，但拿不到 100.x 地址，
+	// 写成「已连接」会让人以为能用了。所以地址为空时单独一档。
 	state := "未连接"
-	if st.Running {
+	switch {
+	case st.Running && st.SelfIP != "":
 		state = "已连接"
+	case st.Running:
+		state = "正在连接"
 	}
 	addr := st.SelfIP
 	if addr == "" {
@@ -436,7 +445,12 @@ func cmdUpDown(args []string, up bool) error {
 	var st node.Status
 	_ = json.Unmarshal(raw, &st)
 	if up {
-		fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+		// 地址还没拿到就别说「已连接」，那时连自己都 ping 不通
+		if st.SelfIP == "" {
+			fmt.Fprintln(out, "正在连接：还没从服务端拿到地址，稍后用 weft status 看结果")
+		} else {
+			fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+		}
 	} else {
 		fmt.Fprintln(out, "已断开")
 	}

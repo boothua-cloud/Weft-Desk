@@ -1,7 +1,12 @@
 package cli
 
 import (
+	"io"
+	"os"
+	"strings"
 	"testing"
+
+	"github.com/boothua/weft/internal/node"
 )
 
 func TestParseTakesConfigAndJSON(t *testing.T) {
@@ -61,5 +66,35 @@ func TestHumanDur(t *testing.T) {
 	}
 	if got := humanDur(3600*26 + 60); got != "1 天 2 小时" {
 		t.Fatalf("26 小时：%q", got)
+	}
+}
+
+// serve 进程在跑不等于隧道通了：服务端连不上时拿不到 100.x 地址，
+// 这时说「已连接」会让人以为能用，实际连自己都 ping 不通。
+func TestPrintStatusDistinguishesConnecting(t *testing.T) {
+	old := out
+	defer func() { out = old }()
+
+	cases := []struct {
+		st   node.Status
+		want string
+	}{
+		{node.Status{Running: true, SelfIP: "100.64.0.7", Hostname: "a"}, "已连接"},
+		{node.Status{Running: true, Hostname: "a"}, "正在连接"},
+		{node.Status{Hostname: "a"}, "未连接"},
+	}
+	for _, c := range cases {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = w
+		printStatus(c.st)
+		w.Close()
+		raw, _ := io.ReadAll(r)
+		r.Close()
+		if !strings.Contains(string(raw), c.want) {
+			t.Errorf("%+v 应显示 %q，实际：%s", c.st, c.want, raw)
+		}
 	}
 }
