@@ -624,7 +624,6 @@ onUnmounted(() => {
               <circle cx="17" cy="17" r="3" />
               <circle cx="7" cy="7" r="3" />
             </svg>
-            <span class="set-btn-text">{{ t('设置') }}</span>
             <i v-if="updateHint" class="set-dot" :title="t('有新版本')"></i>
           </button>
         </div>

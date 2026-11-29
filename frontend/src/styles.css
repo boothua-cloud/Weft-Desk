@@ -381,30 +381,19 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
 .side-tools .icon-btn.active { background: var(--brand-soft); border-color: transparent; }
 .side-tools svg { width: 15px; height: 15px; }
 
-/* 设置是这一排里唯一常驻的：展开时齿轮带字，收起时只剩齿轮。
+/* 设置跟另外两枚一样只是个图标钮：这里排着主题、刷新、设置，
+   只有它带字会显得参差。名字放 :title 里，指上去能看到快捷键。
    以前这里点开是一层只有一项的菜单，多一次点击没有必要 */
 .side-tools .set-btn {
   position: relative;
-  flex: 1.5;
-  display: flex; align-items: center; justify-content: center; gap: 5px;
-  padding: 0 8px;
+  display: flex; align-items: center; justify-content: center;
 }
-.side-tools .set-btn .set-btn-text {
-  font-size: 11.5px; color: var(--muted); letter-spacing: .01em;
-  transition: color .15s;
-}
-.side-tools .set-btn:hover .set-btn-text { color: var(--text); }
-.side-tools .set-btn.active .set-btn-text { color: var(--brand); font-weight: 600; }
 .side-tools .set-btn svg { flex: none; }
 .side-tools .set-dot {
   position: absolute; top: 5px; right: 6px;
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--danger);
 }
-/* 收起后只剩图标：文字让位，宽度回到和另外两枚一致 */
-.side.collapsed .side-tools .set-btn { flex: 1; padding: 0; }
-.side.collapsed .side-tools .set-btn .set-btn-text { display: none; }
-
 /* ---------------- 页头 ---------------- */
 
 /* 不要那条分隔线和铺底渐变了：标题就浮在画布上，
