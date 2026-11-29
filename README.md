@@ -211,9 +211,11 @@ ACL 一栏只在端口不通时出现，分放行、规则里没有、判不了�
 
 | 平台 | 文件 |
 |---|---|
-| macOS（Apple 芯片 / Intel） | `weft-1.0.0-macos-universal.dmg`：一个包装两种芯片，不用挑 |
-| Windows x64 / ARM64 | `weft-1.0.0-windows-amd64-setup.exe`、`-arm64-setup.exe`（装到用户目录，安装不需要管理员权限）<br>`weft-1.0.0-windows-amd64.zip`、`-arm64.zip`（便携版，解压即用，内含 `wintun.dll`） |
-| Linux x64 / ARM64 | `weft_1.0.0-1_amd64.deb`、`_arm64.deb`（Ubuntu 24.04+）<br>`weft-1.0.0-linux-*.rpm`（Fedora、openSUSE 这类）<br>`weft-1.0.0-linux-*.AppImage`（把 GTK 和 WebKit 打进去了，没装依赖也能双击运行）<br>`weft-1.0.0-linux-*.tar.gz`（解压即用） |
+| macOS（Apple 芯片 / Intel） | `weft-<版本>-macos-universal.dmg`：一个包装两种芯片，不用挑 |
+| Windows x64 / ARM64 | `weft-<版本>-windows-amd64-setup.exe`、`-arm64-setup.exe`（装到用户目录，安装不需要管理员权限）<br>`weft-<版本>-windows-amd64.zip`、`-arm64.zip`（便携版，解压即用，内含 `wintun.dll`） |
+| Linux x64 / ARM64 | `weft_<版本>-1_amd64.deb`、`_arm64.deb`（Ubuntu 24.04+）<br>`weft-<版本>-linux-*.rpm`（Fedora、openSUSE 这类）<br>`weft-<版本>-linux-*.AppImage`（把 GTK 和 WebKit 打进去了，没装依赖也能双击运行）<br>`weft-<版本>-linux-*.tar.gz`（解压即用） |
+
+表格里的 `<版本>` 是这次发的版本号，以发布页上的文件名为准。
 
 Windows 和 Linux 的包名里带 `amd64`（Intel / AMD）或 `arm64`（ARM 机器），按自己机器选；macOS 只有一份。
 
@@ -283,7 +285,7 @@ go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
 # macOS：两种芯片各编一份，合成 universal，再打 dmg + 自动更新用的 zip
 ./scripts/build-mac-universal.sh
-VERSION=1.0.0 ./scripts/make-dmg.sh
+VERSION=<版本> ./scripts/make-dmg.sh
 
 # Windows（wintun.dll 要和 exe 放一起，架构跟着机器走）
 bash scripts/fetch-wintun.sh amd64
