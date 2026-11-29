@@ -540,6 +540,9 @@ jobs:
           find . -mindepth 2 -type f -exec mv -f {} . \;
           find . -mindepth 1 -type d -empty -delete
           rmdir bin release dist 2>/dev/null || true
+          # bin/weft、bin/weft-headless 是打 tar.gz 用的中间二进制，
+          # 摊平后会变成发布附件，用户下到也没用，删掉
+          rm -f weft weft-headless
           ls -la
 
       - name: 生成校验文件
