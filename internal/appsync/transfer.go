@@ -83,9 +83,6 @@ func (s *Server) Import(data []byte) (model.SyncResult, error) {
 		return model.SyncResult{}, fmt.Errorf("文件里没有可导入的内容")
 	}
 
-	// 旧版本导出的文件会带着导出那台机器上的路径，到这边全是错的
-	dropForeignPaths(f.Hosts)
-
 	res := model.SyncResult{Peer: f.Host}
 	if res.Peer == "" {
 		res.Peer = "配置文件"

@@ -522,6 +522,8 @@ func (s *Server) mergeInto(scope string, p payload) (model.SyncScopeResult, erro
 		if err != nil {
 			return res, err
 		}
+		// 对面要是还按路径发（旧版本），本机没有这个文件就别存下来
+		dropForeignPaths(p.Hosts)
 		merged, added, updated, skipped := MergeSshHosts(local, p.Hosts)
 		for _, h := range merged {
 			if err := s.st.SaveSshHostRaw(h); err != nil {

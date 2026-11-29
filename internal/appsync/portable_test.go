@@ -70,6 +70,39 @@ func TestExportReportsMissingKeyFile(t *testing.T) {
 	}
 }
 
+// 旧版本（或者还没升级的那台）按路径发配置。本机没这个文件，
+// 就不该把那个地址留下——界面看着「私钥配好了」，连的时候才发现不存在。
+func TestImportDropsForeignPath(t *testing.T) {
+	plain := []byte(`{
+  "app": "云栈",
+  "host": "mac",
+  "hosts": [{
+    "id": "ssh-c43e3ff246b4e825",
+    "name": "跳板机",
+    "host": "100.64.0.3",
+    "port": 22,
+    "user": "ubuntu",
+    "auth": "key",
+    "keyPath": "/Users/someone/Documents/服务器相关/gyy_ssh_gateway.pem",
+    "keyData": "",
+    "updatedAt": "2026-11-29T14:13:24+08:00"
+  }]
+}`)
+	dst := testStore(t)
+	in := New(dst, func() string { return "" },
+		func() (string, string) { return "100.64.0.2", "thinkbook" }, nil)
+	if _, err := in.Import(plain); err != nil {
+		t.Fatalf("导入失败：%v", err)
+	}
+	hosts, _ := dst.ListSshHosts()
+	if len(hosts) != 1 {
+		t.Fatalf("应当导入 1 台，实际 %d", len(hosts))
+	}
+	if hosts[0].KeyPath != "" {
+		t.Fatalf("对面机器上的路径不该留下：%q", hosts[0].KeyPath)
+	}
+}
+
 // 加密后的文件看不出内容，密码对了才还原；密码错和文件被改过都打不开。
 func TestSealOpen(t *testing.T) {
 	plain := []byte(`{"app":"云栈","hosts":[{"keyData":"secret"}]}`)

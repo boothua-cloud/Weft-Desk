@@ -3,6 +3,8 @@ package appsync
 import (
 	"database/sql"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -385,6 +387,66 @@ func TestScopeNormalize(t *testing.T) {
 	}
 	if _, err := validScopes([]string{"terminal"}); err == nil {
 		t.Fatal("认不出来的数据项应当报错")
+	}
+}
+
+// 私钥只存了路径的那几台，走网络也得换成内容：
+// 路径是发送方磁盘上的，对面收到就是一条连不上的空壳。
+// 读不到文件的直接不带过去，别让对方以为搬好了。
+func TestSyncSendsKeyContentNotPath(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "gyy_ssh_gateway.pem")
+	const body = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
+	if err := os.WriteFile(keyPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	localStore := testStore(t)
+	localStore.SaveSshHost(model.SshHost{
+		ID: "l1", Name: "跳板机", Host: "100.64.0.3", Port: 22, User: "ubuntu",
+		Auth: "key", KeyPath: keyPath, Group: "公司",
+	})
+	// 文件已经被删掉的那台，这次不该出现在对端
+	localStore.SaveSshHost(model.SshHost{
+		ID: "l2", Name: "已删文件", Host: "100.64.0.4", Port: 22, User: "root",
+		Auth: "key", KeyPath: filepath.Join(dir, "gone.pem"),
+	})
+	local := New(localStore, func() string { return testToken },
+		func() (string, string) { return "100.64.0.1", "mac" }, nil)
+
+	// 一、对端来读
+	peerStore := testStore(t)
+	peer := New(peerStore, func() string { return "" },
+		func() (string, string) { return "100.64.0.6", "thinkbook" }, nil)
+	srv := httptest.NewServer(local.Mux())
+	defer srv.Close()
+	res, err := peer.Pull(srv.URL, testToken, []string{"ssh"}, nil)
+	if err != nil {
+		t.Fatalf("拉取失败：%v", err)
+	}
+	if res.Scopes[0].Added != 1 {
+		t.Fatalf("只该带过去能读的那台，实际新增 %d", res.Scopes[0].Added)
+	}
+	hosts, _ := peerStore.ListSshHosts()
+	if len(hosts) != 1 {
+		t.Fatalf("对端应当只有 1 台，实际 %d", len(hosts))
+	}
+	if hosts[0].KeyData != body || hosts[0].KeyPath != "" {
+		t.Fatalf("对端拿到的应当是私钥内容、没有路径：keyData=%d keyPath=%q", len(hosts[0].KeyData), hosts[0].KeyPath)
+	}
+
+	// 二、本机推过去
+	dst := testStore(t)
+	target := New(dst, func() string { return testToken },
+		func() (string, string) { return "100.64.0.7", "nas" }, nil)
+	srv2 := httptest.NewServer(target.Mux())
+	defer srv2.Close()
+	if _, err := local.Push(srv2.URL, testToken, []string{"ssh"}, nil); err != nil {
+		t.Fatalf("推送失败：%v", err)
+	}
+	pushed, _ := dst.ListSshHosts()
+	if len(pushed) != 1 || pushed[0].KeyData != body || pushed[0].KeyPath != "" {
+		t.Fatalf("推过去的也应只有内容：%+v", pushed)
 	}
 }
 

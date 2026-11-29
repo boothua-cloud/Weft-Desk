@@ -56,14 +56,7 @@ func portableHosts(hosts []model.SshHost) ([]model.SshHost, error) {
 }
 
 func readKeyFile(path string) ([]byte, error) {
-	if strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		path = filepath.Join(home, path[2:])
-	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(expandHomePath(path))
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
@@ -78,6 +71,18 @@ func readKeyFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("文件是空的")
 	}
 	return raw, nil
+}
+
+func expandHomePath(path string) string {
+	path = strings.TrimSpace(path)
+	if !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return path
+	}
+	return filepath.Join(home, path[2:])
 }
 
 // portablePayload 在真正发出去之前把私钥换成内容。
@@ -104,13 +109,20 @@ func portableHostsLoose(hosts []model.SshHost) []model.SshHost {
 	return out
 }
 
-// dropForeignPaths 是 portableHosts 的反向：旧版本导出的文件可能带着
-// 另一台机器上的路径。私钥内容既然跟着来了，路径就抹掉，
-// 否则导入后用户会对着一个不存在的文件地址猜。
+// dropForeignPaths 是 portableHosts 的反向：对面（旧版本）可能还按路径发。
+// 那份路径说的是对面磁盘，本机没有就抹掉——留着只会让人以为私钥配好了，
+// 连的时候才发现文件不存在。私钥内容跟着来了的话，路径本来也该抹掉。
 func dropForeignPaths(hosts []model.SshHost) {
 	for i := range hosts {
-		if strings.TrimSpace(hosts[i].KeyData) != "" {
-			hosts[i].KeyPath = ""
+		h := &hosts[i]
+		if strings.TrimSpace(h.KeyData) != "" {
+			h.KeyPath = ""
+			continue
+		}
+		if p := strings.TrimSpace(h.KeyPath); p != "" {
+			if _, err := os.Stat(expandHomePath(p)); err != nil {
+				h.KeyPath = ""
+			}
 		}
 	}
 }
