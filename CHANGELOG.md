@@ -47,6 +47,13 @@
 - macOS 构建机换成 macos-15：原来写的 macos-14 已从 GitHub 的支持列表里撤掉，标签对不上会让任务一直等机器，直到超时也等不到，整条发版就停在那儿
 - macOS universal 包编不出来：wails3 的架构参数得写 GOARCH，写 ARCH 会被它追加的本机架构顶掉，两份产物都是 arm64，lipo 直接报「architectures 相同」。编法收进 scripts/build-mac-universal.sh，本地和 CI 跑同一段，每份产物先验架构再合成
 
+### 文档
+
+- README 按现在的界面重写：设置改成六栏窗口、侧栏不再有「更多」、补上「终端工具」一节；安装表按 macOS 通用包、Windows 与 Linux 双架构、四种 Linux 包重列
+- README 的构建步骤换成 `scripts/build-mac-universal.sh`，并把 GOARCH 那个坑写进去
+- 帮助手册补第 10 节「终端工具」，后面各节顺延
+- README 和帮助里共 8 张截图全部重截：旧图还是「更多」菜单那一版，侧栏、顶部按钮、设置窗口都对不上
+
 ## [1.0.0-rc2] - 2026-11-29
 
 ### 修复

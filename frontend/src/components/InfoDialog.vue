@@ -26,9 +26,10 @@ const helpToc = [
   'ACL 策略',
   '应用管理',
   '端口转发',
+  '终端工具',
   '连接诊断',
   '操作记录',
-  '连接设置',
+  '设置',
   '左下角那组按钮',
   '托盘和退出',
   '连不上怎么排查',
@@ -393,7 +394,32 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             </section>
 
             <section class="help-sec" id="help-s10">
-              <h4><span class="step">10</span>连接诊断</h4>
+              <h4><span class="step">10</span>终端工具</h4>
+              <p>
+                在侧栏「工作台」里。不用另开终端、不用记 ssh 参数，选一台在线设备就连上去。
+              </p>
+              <p style="margin-top:8px">
+                标签条在最上面，<span class="hl">+</span> 新建。标签上点右键：重连、断开连接、克隆标签、关闭、关闭其他、关闭左侧 / 右侧。
+                新建时那个框既能搜服务器，也能直接打 <span class="mono">用户名@地址</span> 连一台没登记过的机器。
+              </p>
+              <p style="margin-top:8px">
+                顶部两个开关管右侧栏：<span class="hl">服务器列表</span>（点哪台连哪台）和<span class="hl">文件面板</span>。
+                文件面板走 SFTP，能浏览远程目录、上传下载、新建目录、重命名、删除，改配置不用再开别的工具。
+              </p>
+              <p style="margin-top:8px">
+                第一次连要密码或私钥口令，可以勾「记住」存进系统钥匙串。主机指纹第一次连上自动记下；
+                往后对端指纹变了，顶上会出一条红带，写清原来和现在各是什么，确认「重新信任」才继续。
+                换机器、重装系统、中间有人转发都会触发，别顺手点过去。
+              </p>
+              <p style="margin-top:8px">
+                终端配色跟应用主题各管各的，亮色界面里可以留一个暗色终端。字号用
+                <span class="mono">{{ isMac ? '⌘+' : 'Ctrl++' }}</span> 和 <span class="mono">{{ isMac ? '⌘-' : 'Ctrl+-' }}</span> 调，
+                <span class="mono">{{ isMac ? '⌘0' : 'Ctrl+0' }}</span> 复位。
+              </p>
+            </section>
+
+            <section class="help-sec" id="help-s11">
+              <h4><span class="step">11</span>连接诊断</h4>
               <p>
                 最上面那块是<span class="hl">本机自检</span>，不看对端，只看自己：引擎在不在跑、网卡建没建起来、
                 节点登录了没有、服务端能不能连上、出口是直连还是 DERP、子网路由有没有接管。
@@ -441,8 +467,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
             </section>
 
-            <section class="help-sec" id="help-s11">
-              <h4><span class="step">11</span>操作记录</h4>
+            <section class="help-sec" id="help-s12">
+              <h4><span class="step">12</span>操作记录</h4>
               <p>
                 改设备、改成员、动 Key、存策略、批量操作，都会在这里记一条：时间、动作、对象、结果。
                 排查「刚才那下到底成没成」不用再翻日志。
@@ -456,8 +482,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
             </section>
 
-            <section class="help-sec" id="help-s12">
-              <h4><span class="step">12</span>设置</h4>
+            <section class="help-sec" id="help-s13">
+              <h4><span class="step">13</span>设置</h4>
               <p>
                 点左下角的<span class="hl">齿轮按钮</span>打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。
                 分<span class="hl">通用</span>、<span class="hl">连接</span>、<span class="hl">快捷键</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>六栏，
@@ -492,8 +518,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
             </section>
 
-            <section class="help-sec" id="help-s13">
-              <h4><span class="step">13</span>左下角那组按钮与快捷键</h4>
+            <section class="help-sec" id="help-s14">
+              <h4><span class="step">14</span>左下角那组按钮与快捷键</h4>
               <p>
                 <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，剩下的都收在左下角
                 <span class="hl">齿轮按钮</span>打开的设置窗口里：通用、连接、快捷键、连接诊断、操作记录、关于，
@@ -528,16 +554,16 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
             </section>
 
-            <section class="help-sec" id="help-s14">
-              <h4><span class="step">14</span>托盘和退出</h4>
+            <section class="help-sec" id="help-s15">
+              <h4><span class="step">15</span>托盘和退出</h4>
               <p>
                 关窗口只是收起，程序还在托盘里跑，隧道不断。托盘菜单从上到下是：当前状态、连接 / 断开连接、显示主窗口、
                 帮助手册、设置、关于云栈、退出云栈。要真正退出用「退出云栈」{{ isMac ? '或 ⌘Q' : '' }}。
               </p>
             </section>
 
-            <section class="help-sec" id="help-s15">
-              <h4><span class="step">15</span>连不上怎么排查</h4>
+            <section class="help-sec" id="help-s16">
+              <h4><span class="step">16</span>连不上怎么排查</h4>
               <p>连不上先走一遍「连接诊断」：能分清是对端离线、链路不通、ACL 挡了，还是对端没开服务。下面是它管不到的部分。</p>
               <ul>
                 <li>起不来先看总览页大卡片：「上次启动失败：…」那句就是原因。</li>
@@ -551,8 +577,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </ul>
             </section>
 
-            <section class="help-sec" id="help-s16">
-              <h4><span class="step">16</span>已知边界</h4>
+            <section class="help-sec" id="help-s17">
+              <h4><span class="step">17</span>已知边界</h4>
               <ul>
                 <li>只对接 Headscale 的 <span class="mono">/api/v1</span>，不兼容 Tailscale 官方接口。</li>
                 <li>不做 MagicDNS（统一用 IP）、不做 Exit Node、不做 Taildrop。</li>
