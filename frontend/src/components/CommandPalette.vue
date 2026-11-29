@@ -31,14 +31,16 @@ interface Item {
   run: () => void
 }
 
-const PAGES: { key: string; label: string }[] = [
+// manage: 这几个页面全靠管理 API Key，没有 Key 时侧栏整组不显示，
+// 面板里也得跟着藏起来，不然搜出来点进去只是满屏 401
+const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'overview', label: '隧道总览' },
-  { key: 'devices', label: '设备管理' },
-  { key: 'routes', label: '子网路由' },
-  { key: 'users', label: '人员管理' },
-  { key: 'keys', label: '授权 Key' },
-  { key: 'api', label: 'API Key' },
-  { key: 'acl', label: 'ACL 策略' },
+  { key: 'devices', label: '设备管理', manage: true },
+  { key: 'routes', label: '子网路由', manage: true },
+  { key: 'users', label: '人员管理', manage: true },
+  { key: 'keys', label: '授权 Key', manage: true },
+  { key: 'api', label: 'API Key', manage: true },
+  { key: 'acl', label: 'ACL 策略', manage: true },
   { key: 'apps', label: '应用管理' },
   { key: 'terminal', label: '终端工具' },
   { key: 'forwards', label: '端口转发' },
@@ -46,10 +48,13 @@ const PAGES: { key: string; label: string }[] = [
   { key: 'audit', label: '操作记录' },
   { key: 'settings', label: '设置' },
 ]
+// state 还没到的时候按「有 Key」算，避免面板刚打开那一下页面少了一截
+const hasAPIKey = computed(() => (props.state ? !!props.state.hasApiKey : true))
 
 const items = computed<Item[]>(() => {
   const out: Item[] = []
   for (const p of PAGES) {
+    if (p.manage && !hasAPIKey.value) continue
     out.push({
       key: 'page:' + p.key,
       group: '页面',
@@ -171,9 +176,12 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(async () => {
   inputEl.value?.focus()
-  // 数据是附带的，取不到就只剩页面和动作，不影响用
-  try { devices.value = (await api.devices()).items } catch { /* 没连上就没有设备 */ }
-  try { apps.value = await api.apps() } catch { /* 没配管理 Key 就没有书签 */ }
+  // 数据是附带的，取不到就只剩页面和动作，不影响用。
+  // 设备列表要管理 Key（没有必然 401，干脆不问），应用书签在本地，跟 Key 无关
+  if (hasAPIKey.value) {
+    try { devices.value = (await api.devices()).items } catch { /* 没连上就没有设备 */ }
+  }
+  try { apps.value = await api.apps() } catch { /* 读不到就没有书签 */ }
 })
 </script>
 
@@ -199,7 +207,13 @@ onMounted(async () => {
           </button>
         </template>
         <div v-if="!matched.length" class="cp-none">
-          没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。
+          <template v-if="hasAPIKey">
+            没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。
+          </template>
+          <template v-else>
+            没有对上的东西。试试「连接」「诊断」「终端」，或者直接打设备名。<br />
+            服务端管理那几页要先填管理 API Key，去「设置 → 连接」里加。
+          </template>
         </div>
       </div>
 
