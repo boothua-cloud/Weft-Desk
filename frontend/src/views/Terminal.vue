@@ -683,10 +683,13 @@ async function submitAuth(value: string) {
 }
 
 function cancelAuth(hostId: string) {
+  // 先关弹窗：弹窗的显示只看 authAsk，不清它点取消就等于没点。
+  authAsk.value = null
   for (const t of tabs.value) {
     if (t.hostId === hostId && t.state === 'connecting') {
       t.state = 'error'
       t.err = '已取消'
+      inst.get(t.id)?.term.write('\r\n\x1b[38;5;245m已取消登录。点标签上的重连按钮可以再试。\x1b[0m\r\n')
     }
   }
 }
