@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -36,7 +37,7 @@ func Run(opt Options) error {
 
 	st, err := store.Open()
 	if err != nil {
-		return fmt.Errorf("打开本地数据库失败: %w", err)
+		return lang.Errf("打开本地数据库失败: %w", err)
 	}
 	defer st.Close()
 

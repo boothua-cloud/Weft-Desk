@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -53,7 +54,7 @@ func HelperStatus() model.HelperStatus {
 func InstallHelper() error {
 	self, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败: %w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 
@@ -68,7 +69,7 @@ func InstallHelper() error {
 
 	src, err := os.Open(self)
 	if err != nil {
-		return fmt.Errorf("读取自身可执行文件失败: %w", err)
+		return lang.Errf("读取自身可执行文件失败: %w", err)
 	}
 	defer src.Close()
 	tmpBin, err := os.CreateTemp(tmpDir, "bin-*")
@@ -77,7 +78,7 @@ func InstallHelper() error {
 	}
 	if _, err = io.Copy(tmpBin, src); err != nil {
 		_ = tmpBin.Close()
-		return fmt.Errorf("复制助手二进制失败: %w", err)
+		return lang.Errf("复制助手二进制失败: %w", err)
 	}
 	_ = tmpBin.Chmod(0o755)
 	_ = tmpBin.Close()
@@ -114,11 +115,11 @@ func InstallHelper() error {
 
 	binSum, err := fileSHA256(tmpBin.Name())
 	if err != nil {
-		return fmt.Errorf("计算助手校验值失败: %w", err)
+		return lang.Errf("计算助手校验值失败: %w", err)
 	}
 	plistSum, err := fileSHA256(tmpPlist.Name())
 	if err != nil {
-		return fmt.Errorf("计算 plist 校验值失败: %w", err)
+		return lang.Errf("计算 plist 校验值失败: %w", err)
 	}
 
 	script := fmt.Sprintf(`#!/bin/sh
@@ -151,10 +152,10 @@ launchctl bootstrap system "$PLIST"
 	}
 	tail := helperLogTail()
 	if tail == "" {
-		return fmt.Errorf("助手已安装但未就绪，且 /var/log/weft-helper.log 为空。" +
+		return lang.Errf("助手已安装但未就绪，且 /var/log/weft-helper.log 为空。" +
 			"常见原因：launchd 拒绝启动未签名的二进制，或 /Library/PrivilegedHelperTools 权限异常")
 	}
-	return fmt.Errorf("助手已安装但未就绪。日志尾部：\n%s", tail)
+	return lang.Errf("助手已安装但未就绪。日志尾部：\n%s", tail)
 }
 
 func UninstallHelper() error {
@@ -188,7 +189,7 @@ func runElevatedScript(script string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("安装系统助手失败（可能已取消授权）：%s", msg)
+		return lang.Errf("安装系统助手失败（可能已取消授权）：%s", msg)
 	}
 	return nil
 }

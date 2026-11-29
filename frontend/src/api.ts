@@ -429,6 +429,8 @@ export interface ForwardView {
 }
 
 export const api = {
+  // 界面语言推给后端：报错、托盘菜单、自检结论都由它决定用哪种语言写
+  setLanguage: (tag: string) => WeftService.SetLanguage(tag),
   // 连接与状态
   state: () => parse<State>(WeftService.GetState()),
   // 主窗口启动时是隐藏的，前端把启动画面铺好后调这里让窗口出现

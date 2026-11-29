@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	wgtun "github.com/tailscale/wireguard-go/tun"
@@ -32,7 +33,7 @@ const tailnetPrefix = "100.64.0.0/10"
 // ErrNeedElevation 表示「当前进程权限不够，必须以管理员身份重启」。
 // 只有 Windows 会返回它：WinTun 建卡与写入系统路由都要求进程本身提权。
 // 上层据此触发一次 UAC 并以管理员身份重启，而不是把这句话直接甩给用户。
-var ErrNeedElevation = errors.New("接管系统网络需要管理员权限")
+var ErrNeedElevation = lang.E("接管系统网络需要管理员权限")
 
 // osRouter 抽象「接管系统网络」的平台差异：创建 TUN、配接口地址、
 // 装路由、退出清理。macOS / Linux 需要 root，实现内部经提权助手完成；
@@ -240,7 +241,7 @@ func (e *systemTUNEngine) nodeStatus() (*ipnstate.Status, error) {
 	srv := e.srv
 	e.mu.Unlock()
 	if srv == nil {
-		return nil, errors.New("内嵌节点未启动")
+		return nil, lang.E("内嵌节点未启动")
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
@@ -320,7 +321,7 @@ func (e *systemTUNEngine) NetstackDialer() dialFunc {
 		srv := e.srv
 		e.mu.Unlock()
 		if srv == nil {
-			return nil, fmt.Errorf("内嵌节点未启动")
+			return nil, lang.Errf("内嵌节点未启动")
 		}
 		return srv.Dial(ctx, network, addr)
 	}
@@ -343,7 +344,7 @@ func (e *systemTUNEngine) ListenTailnet(port int) (net.Listener, error) {
 		if _, ip, _ := e.Status(); ip != "" {
 			ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
 			if err != nil {
-				return nil, fmt.Errorf("在 %s:%d 监听失败: %w", ip, port, err)
+				return nil, lang.Errf("在 %s:%d 监听失败: %w", ip, port, err)
 			}
 			return ln, nil
 		}
@@ -352,7 +353,7 @@ func (e *systemTUNEngine) ListenTailnet(port int) (net.Listener, error) {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	return nil, errors.New("等了 90 秒节点还没上线")
+	return nil, lang.E("等了 90 秒节点还没上线")
 }
 
 func (e *systemTUNEngine) Up(c model.Config) error {
@@ -364,7 +365,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	// 并发点「连接」会各自弹一次授权并抢同一个 socket，必须拦住。
 	if e.starting {
 		e.mu.Unlock()
-		return fmt.Errorf("正在请求管理员授权，请稍候…")
+		return lang.Errf("正在请求管理员授权，请稍候…")
 	}
 	e.starting = true
 	e.cfg = c
@@ -377,7 +378,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 
 	dir, err := StateDir(c)
 	if err != nil {
-		return fmt.Errorf("创建节点状态目录失败: %w", err)
+		return lang.Errf("创建节点状态目录失败: %w", err)
 	}
 	router := newOSRouter()
 	dev, err := router.Prepare()
@@ -386,7 +387,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		// 「未连接」用户根本不知道差什么。权限不足再额外给一句怎么做。
 		msg := err.Error()
 		if errors.Is(err, ErrNeedElevation) {
-			msg = "需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装系统助手"
+			msg = lang.T("需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装系统助手")
 		}
 		e.mu.Lock()
 		e.lastErr = msg
@@ -427,9 +428,9 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	if err := srv.Start(); err != nil {
 		router.Cleanup()
 		e.mu.Lock()
-		e.lastErr = "启动内嵌节点失败: " + err.Error()
+		e.lastErr = lang.F("启动内嵌节点失败: %s", err)
 		e.mu.Unlock()
-		return fmt.Errorf("启动内嵌节点失败: %w", err)
+		return lang.Errf("启动内嵌节点失败: %w", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -503,29 +504,29 @@ func (e *systemTUNEngine) RequestLogin(ctx context.Context) (string, error) {
 	srv, cur := e.srv, e.loginURL
 	e.mu.Unlock()
 	if srv == nil {
-		return "", errors.New("还没开始连接，先点「连接」")
+		return "", lang.E("还没开始连接，先点「连接」")
 	}
 	if cur != "" {
 		return cur, nil
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return "", fmt.Errorf("读取本地节点失败: %w", err)
+		return "", lang.Errf("读取本地节点失败: %w", err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	w, err := lc.WatchIPNBus(cctx, ipn.NotifyInitialState)
 	if err != nil {
-		return "", fmt.Errorf("订阅登录通知失败: %w", err)
+		return "", lang.Errf("订阅登录通知失败: %w", err)
 	}
 	defer w.Close()
 	if err := lc.StartLoginInteractive(cctx); err != nil {
-		return "", fmt.Errorf("请求授权链接失败: %w", err)
+		return "", lang.Errf("请求授权链接失败: %w", err)
 	}
 	for {
 		n, err := w.Next()
 		if err != nil {
-			return "", errors.New("没等到授权链接：服务端没响应，或这个账号已经有节点在等授权")
+			return "", lang.E("没等到授权链接：服务端没响应，或这个账号已经有节点在等授权")
 		}
 		if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 			u := cleanAuthURL(*n.BrowseToURL)
@@ -567,10 +568,10 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 		if login == "" && remain <= 0 {
 			target := trimSlash(baseURL)
 			if target == "" {
-				target = "服务端"
+				target = lang.T("服务端")
 			}
 			e.abandon(srv, router, fmt.Sprintf(
-				"连不上 %s（等了 %d 秒还没上线）。检查网络，或确认服务端地址、Auth Key 是否正确",
+				lang.T("连不上 %s（等了 %d 秒还没上线）。检查网络，或确认服务端地址、Auth Key 是否正确"),
 				target, int(time.Since(startedAt).Round(time.Second)/time.Second)))
 			return
 		}
@@ -622,7 +623,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 				hlog("子网路由转发没配上: %v", err)
 				e.mu.Lock()
 				if e.srv == srv {
-					e.lastErr = "子网路由已通告，但本机转发没配上：" + err.Error()
+					e.lastErr = lang.F("子网路由已通告，但本机转发没配上：%s", err)
 				}
 				e.mu.Unlock()
 			} else {
@@ -804,7 +805,7 @@ func splitConflicts(routes []netip.Prefix, local []localRoute) routePlan {
 			}
 		}
 		if conflictWith != "" {
-			plan.skipped = append(plan.skipped, fmt.Sprintf("%s（已被本机 %s 占用）", r, conflictWith))
+			plan.skipped = append(plan.skipped, lang.F("%s（已被本机 %s 占用）", r, conflictWith))
 			continue
 		}
 		plan.keep = append(plan.keep, r)
@@ -919,11 +920,11 @@ func (e *systemTUNEngine) DiagDump(ctx context.Context, targets []DiagTarget) []
 	srv := e.srv
 	e.mu.Unlock()
 	if srv == nil {
-		return []string{"内嵌节点未启动（引擎未运行）"}
+		return []string{lang.T("内嵌节点未启动（引擎未运行）")}
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return []string{"LocalClient 失败: " + err.Error()}
+		return []string{lang.F("LocalClient 失败: %s", err)}
 	}
 	var out []string
 
@@ -934,7 +935,7 @@ func (e *systemTUNEngine) DiagDump(ctx context.Context, targets []DiagTarget) []
 		var serr error
 		st, serr = lc.Status(ctx)
 		if serr != nil {
-			return []string{"Status 失败: " + serr.Error()}
+			return []string{lang.F("Status 失败: %s", serr)}
 		}
 		if len(st.Peer) > 0 {
 			break
@@ -1068,18 +1069,18 @@ func (e *systemTUNEngine) Snapshot(ctx context.Context) (model.SelfReport, error
 		}
 	}
 	if srv == nil {
-		rep.Backend = "未启动"
+		rep.Backend = lang.T("未启动")
 		return rep, nil
 	}
 
 	lc, err := srv.LocalClient()
 	if err != nil {
-		rep.Backend = "未启动"
+		rep.Backend = lang.T("未启动")
 		return rep, err
 	}
 	st, err := lc.Status(ctx)
 	if err != nil {
-		rep.Backend = "读不到状态"
+		rep.Backend = lang.T("读不到状态")
 		return rep, err
 	}
 	rep.Backend = st.BackendState
@@ -1096,7 +1097,7 @@ func (e *systemTUNEngine) Snapshot(ctx context.Context) (model.SelfReport, error
 	}
 	if !running {
 		// 后端在跑但路由没配完时，流量的去向和「已连接」不是一回事
-		rep.Backend = st.BackendState + "（路由未就绪）"
+		rep.Backend = lang.F("%s（路由未就绪）", st.BackendState)
 	}
 	if pr, perr := lc.GetPrefs(ctx); perr == nil {
 		rep.AcceptRoutes = pr.RouteAll
@@ -1134,15 +1135,15 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 	rep := model.DiagReport{IP: ip.String(), Port: int(port), PingMs: -1, PingWorst: -1}
 	rep.At = time.Now().Format(time.RFC3339)
 	if srv == nil || !running {
-		return rep, errors.New("还没连上，先在总览页连接")
+		return rep, lang.E("还没连上，先在总览页连接")
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return rep, fmt.Errorf("读取本地节点状态失败: %w", err)
+		return rep, lang.Errf("读取本地节点状态失败: %w", err)
 	}
 	st, err := lc.Status(ctx)
 	if err != nil {
-		return rep, fmt.Errorf("读取节点状态失败: %w", err)
+		return rep, lang.Errf("读取节点状态失败: %w", err)
 	}
 
 	var peer *ipnstate.PeerStatus
@@ -1153,10 +1154,10 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 		}
 	}
 	if peer == nil {
-		rep.Verdict = "netmap 里没有这台设备"
+		rep.Verdict = lang.T("netmap 里没有这台设备")
 		rep.Hints = []string{
-			"服务端还没把对端下发过来，等几秒再试",
-			"对端可能已经从这个服务端退出，或者换了账号",
+			lang.T("服务端还没把对端下发过来，等几秒再试"),
+			lang.T("对端可能已经从这个服务端退出，或者换了账号"),
 		}
 		return rep, nil
 	}
@@ -1172,9 +1173,9 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 	if peer.CurAddr != "" {
 		rep.Path = "直连"
 	}
-	rep.Handshake = "从未"
+	rep.Handshake = lang.T("从未")
 	if !peer.LastHandshake.IsZero() {
-		rep.Handshake = fmt.Sprint(time.Since(peer.LastHandshake).Round(time.Second)) + " 前"
+		rep.Handshake = lang.F("%s 前", time.Since(peer.LastHandshake).Round(time.Second))
 	}
 	// 对端版本只用于解释「版本差太多导致静默丢包」，拿不到就留空
 	if node, nerr := lc.PeerByID(ctx, peer.NodeID); nerr == nil && node != nil {
@@ -1195,7 +1196,7 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 				case pr != nil && pr.Err != "":
 					rep.PingErr = pr.Err
 				default:
-					rep.PingErr = "没有回应"
+					rep.PingErr = lang.T("没有回应")
 				}
 			}
 			continue
@@ -1250,18 +1251,18 @@ func (e *systemTUNEngine) PingPeer(ctx context.Context, ip netip.Addr) (float64,
 	running := e.running
 	e.mu.Unlock()
 	if srv == nil || !running {
-		return -1, errors.New("还没连上")
+		return -1, lang.E("还没连上")
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return -1, fmt.Errorf("读取本地节点状态失败: %w", err)
+		return -1, lang.Errf("读取本地节点状态失败: %w", err)
 	}
 	pr, err := lc.Ping(ctx, ip, tailcfg.PingDisco)
 	if err != nil {
 		return -1, err
 	}
 	if pr == nil {
-		return -1, errors.New("没有回应")
+		return -1, lang.E("没有回应")
 	}
 	if pr.Err != "" {
 		return -1, errors.New(pr.Err)
@@ -1311,9 +1312,9 @@ func (e *systemTUNEngine) dialProbe(ctx context.Context, t DiagTarget, label str
 	start := time.Now()
 	conn, err := dial(cctx, addr)
 	if err != nil {
-		return fmt.Sprintf("TCP %s 经 %s 失败（%v）: %v",
+		return lang.F("TCP %s 经 %s 失败（%v）: %v",
 			addr, label, time.Since(start).Round(time.Millisecond), err)
 	}
 	_ = conn.Close()
-	return fmt.Sprintf("TCP %s 经 %s 成功（%v）", addr, label, time.Since(start).Round(time.Millisecond))
+	return lang.F("TCP %s 经 %s 成功（%v）", addr, label, time.Since(start).Round(time.Millisecond))
 }

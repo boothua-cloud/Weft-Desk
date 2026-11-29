@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/boothua/weft/internal/lang"
 )
 
 // 本地名字解析：把 tailnet 里的设备名写进 /etc/hosts 里一段带标记的区块。
@@ -99,20 +101,20 @@ func askDaemonHosts(entries []HostEntry, clear bool) (helperResponse, error) {
 	var out helperResponse
 	conn, err := net.DialTimeout("unix", helperSocket, 3*time.Second)
 	if err != nil {
-		return out, fmt.Errorf("改 /etc/hosts 需要系统助手：先在上方装好系统助手再打开")
+		return out, lang.Errf("改 /etc/hosts 需要系统助手：先在上方装好系统助手再打开")
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	req := helperRequest{Op: "hosts", Hosts: entries, ClearHosts: clear}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return out, fmt.Errorf("连不上系统助手：%w", err)
+		return out, lang.Errf("连不上系统助手：%w", err)
 	}
 	if err := json.NewDecoder(conn).Decode(&out); err != nil {
-		return out, fmt.Errorf("系统助手没有回应：%w", err)
+		return out, lang.Errf("系统助手没有回应：%w", err)
 	}
 	if !out.OK {
-		if strings.Contains(out.Error, "未知操作") {
-			return out, fmt.Errorf("系统助手版本较旧，到设置页点「重新安装」后再开启")
+		if strings.Contains(out.Error, helperUnknownOp) {
+			return out, lang.Errf("系统助手版本较旧，到设置页点「重新安装」后再开启")
 		}
 		return out, fmt.Errorf("%s", out.Error)
 	}
@@ -120,10 +122,15 @@ func askDaemonHosts(entries []HostEntry, clear bool) (helperResponse, error) {
 }
 
 // writeHostsBlock 读现有 hosts、替换区块、原子落盘。只有 root 会走到这里。
+// helperUnknownOp 是助手遇到不认识的请求时回的固定前缀。
+// 它走 JSON 协议，不算界面文案：客户端要靠它判断「助手版本旧了」，
+// 一旦跟着语言变，判断就失效。
+const helperUnknownOp = "未知操作"
+
 func writeHostsBlock(entries []HostEntry) (int, []string, error) {
 	cur, err := os.ReadFile(hostsFile)
 	if err != nil {
-		return 0, nil, fmt.Errorf("读 %s 失败: %w", hostsFile, err)
+		return 0, nil, lang.Errf("读 %s 失败: %w", hostsFile, err)
 	}
 	next, applied, skipped := mergeHosts(string(cur), entries)
 	if next == string(cur) {
@@ -268,7 +275,7 @@ func dedupStrings(in []string) []string {
 func replaceFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".hosts.weft-")
 	if err != nil {
-		return fmt.Errorf("写 %s 失败: %w", path, err)
+		return lang.Errf("写 %s 失败: %w", path, err)
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
@@ -285,7 +292,7 @@ func replaceFile(path string, data []byte) error {
 	}
 	_ = os.Chmod(tmp, 0o644)
 	if err = os.Rename(tmp, path); err != nil {
-		return fmt.Errorf("替换 %s 失败: %w", path, err)
+		return lang.Errf("替换 %s 失败: %w", path, err)
 	}
 	return nil
 }

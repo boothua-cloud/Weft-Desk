@@ -1,9 +1,10 @@
 package model
 
 import (
-	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/boothua/weft/internal/lang"
 )
 
 // tailnetPrefix 是云栈自己用的地址段，子网路由不该和它重叠。
@@ -23,17 +24,17 @@ func ParseRoutes(in []string) ([]netip.Prefix, error) {
 		}) {
 			p, err := netip.ParsePrefix(s)
 			if err != nil {
-				return nil, fmt.Errorf("%q 不是网段，写成 192.168.1.0/24 这样", s)
+				return nil, lang.Errf("%q 不是网段，写成 192.168.1.0/24 这样", s)
 			}
 			p = p.Masked()
 			if !p.Addr().Is4() {
-				return nil, fmt.Errorf("%s 是 IPv6 网段，暂时只支持 IPv4", s)
+				return nil, lang.Errf("%s 是 IPv6 网段，暂时只支持 IPv4", s)
 			}
 			if p.Bits() == 0 {
-				return nil, fmt.Errorf("0.0.0.0/0 是出口节点，云栈还不支持")
+				return nil, lang.Errf("0.0.0.0/0 是出口节点，云栈还不支持")
 			}
 			if p.Overlaps(tailnet) {
-				return nil, fmt.Errorf("%s 和云栈自己的 %s 重叠", s, tailnetPrefix)
+				return nil, lang.Errf("%s 和云栈自己的 %s 重叠", s, tailnetPrefix)
 			}
 			if seen[p] {
 				continue

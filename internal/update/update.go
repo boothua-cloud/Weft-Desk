@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -20,6 +19,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
@@ -316,7 +316,7 @@ func (m *Manager) checkUpdate() UpdateStatus {
 func (m *Manager) DownloadUpdate() (string, error) {
 	up := m.updater()
 	if up == nil {
-		return "", errors.New("更新模块未就绪")
+		return "", lang.E("更新模块未就绪")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -336,7 +336,7 @@ func (m *Manager) DownloadUpdate() (string, error) {
 func (m *Manager) ApplyUpdate() error {
 	up := m.updater()
 	if up == nil {
-		return errors.New("更新模块未就绪")
+		return lang.E("更新模块未就绪")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
@@ -420,7 +420,7 @@ func (m *Manager) StableRelease() (string, error) {
 		return "", err
 	}
 	if rel == nil {
-		return "", errors.New("还没有正式版发布")
+		return "", lang.E("还没有正式版发布")
 	}
 	t := StableTarget{
 		Version:     strings.TrimPrefix(rel.TagName, "v"),
@@ -452,7 +452,7 @@ func (m *Manager) DownloadInstaller() (string, error) {
 		return "", err
 	}
 	if rel == nil {
-		return "", errors.New("没有找到已发布的版本")
+		return "", lang.E("没有找到已发布的版本")
 	}
 	asset, err := pickInstaller(rel.Assets)
 	if err != nil {
@@ -473,7 +473,7 @@ func (m *Manager) DownloadInstaller() (string, error) {
 	log.Printf("[update] 安装包已下载：%s", dst)
 	if err := openInstaller(dst, asset.Digest != ""); err != nil {
 		// 打不开不算失败：文件已经下好了，告诉用户在哪儿。
-		return dst, fmt.Errorf("已下载到 %s，但没能自动打开：%w", dst, err)
+		return dst, lang.Errf("已下载到 %s，但没能自动打开：%w", dst, err)
 	}
 	return dst, nil
 }
@@ -598,7 +598,7 @@ func fetchLatestRelease(ctx context.Context) (*ghRelease, error) {
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("查询发布信息失败：HTTP %d", resp.StatusCode)
+		return nil, lang.Errf("查询发布信息失败：HTTP %d", resp.StatusCode)
 	}
 	var rel ghRelease
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
@@ -636,7 +636,7 @@ func pickInstaller(assets []ghAsset) (ghAsset, error) {
 			return a, nil
 		}
 	}
-	return ghAsset{}, fmt.Errorf("发布里没有适合 %s/%s 的安装包", runtime.GOOS, runtime.GOARCH)
+	return ghAsset{}, lang.Errf("发布里没有适合 %s/%s 的安装包", runtime.GOOS, runtime.GOARCH)
 }
 
 // downloadFile 下载并落到 dst。wantDigest 是发布方给的 `sha256:...`，
@@ -653,7 +653,7 @@ func downloadFile(ctx context.Context, url, dst string, size int64, wantDigest s
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("下载失败：HTTP %d", resp.StatusCode)
+		return lang.Errf("下载失败：HTTP %d", resp.StatusCode)
 	}
 	if size == 0 {
 		size = resp.ContentLength
@@ -681,13 +681,13 @@ func downloadFile(ctx context.Context, url, dst string, size int64, wantDigest s
 	}
 	if size > 0 && written != size {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("下载不完整：%d/%d 字节", written, size)
+		return lang.Errf("下载不完整：%d/%d 字节", written, size)
 	}
 	if h != nil {
 		got := "sha256:" + hex.EncodeToString(h.Sum(nil))
 		if !strings.EqualFold(got, strings.TrimSpace(wantDigest)) {
 			_ = os.Remove(tmp)
-			return fmt.Errorf("安装包校验不通过，已丢弃：发布方 %s，实际 %s", wantDigest, got)
+			return lang.Errf("安装包校验不通过，已丢弃：发布方 %s，实际 %s", wantDigest, got)
 		}
 	} else {
 		log.Printf("[update] 发布信息里没有 sha256，只能按大小校验（%d 字节）", written)

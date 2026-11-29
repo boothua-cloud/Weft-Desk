@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/boothua/weft/internal/lang"
 	wgtun "github.com/tailscale/wireguard-go/tun"
 )
 
@@ -39,7 +40,7 @@ func delRoute(ifName string, p netip.Prefix) error {
 func runCmd(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s %s 失败: %s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
+		return lang.Errf("%s %s 失败: %s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/sshterm"
@@ -91,10 +92,10 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 	h.User = strings.TrimSpace(h.User)
 	h.Name = strings.TrimSpace(h.Name)
 	if h.Host == "" {
-		return "", fmt.Errorf("地址不能为空")
+		return "", lang.Errf("地址不能为空")
 	}
 	if h.User == "" {
-		return "", fmt.Errorf("用户名不能为空")
+		return "", lang.Errf("用户名不能为空")
 	}
 	if h.Port <= 0 || h.Port > 65535 {
 		h.Port = 22
@@ -103,7 +104,7 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 		h.Auth = "password"
 	}
 	if h.Auth == "key" && strings.TrimSpace(h.KeyPath) == "" && strings.TrimSpace(h.KeyData) == "" {
-		return "", fmt.Errorf("选了私钥登录，但没指定私钥")
+		return "", lang.Errf("选了私钥登录，但没指定私钥")
 	}
 	if h.Name == "" {
 		h.Name = h.User + "@" + h.Host
@@ -283,7 +284,7 @@ type sshDirResult struct {
 func (s *WeftService) SshListDir(sessionID, dir string) (string, error) {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return "", fmt.Errorf("会话已经断了")
+		return "", lang.Errf("会话已经断了")
 	}
 	p, files, err := sess.ListDir(dir)
 	if err != nil {
@@ -295,7 +296,7 @@ func (s *WeftService) SshListDir(sessionID, dir string) (string, error) {
 func (s *WeftService) SshMkdir(sessionID, dir string) error {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return fmt.Errorf("会话已经断了")
+		return lang.Errf("会话已经断了")
 	}
 	return sess.Mkdir(dir)
 }
@@ -303,7 +304,7 @@ func (s *WeftService) SshMkdir(sessionID, dir string) error {
 func (s *WeftService) SshRemove(sessionID, target string, isDir bool) error {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return fmt.Errorf("会话已经断了")
+		return lang.Errf("会话已经断了")
 	}
 	return sess.Remove(target, isDir)
 }
@@ -311,7 +312,7 @@ func (s *WeftService) SshRemove(sessionID, target string, isDir bool) error {
 func (s *WeftService) SshRename(sessionID, from, to string) error {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return fmt.Errorf("会话已经断了")
+		return lang.Errf("会话已经断了")
 	}
 	return sess.Rename(from, to)
 }
@@ -320,7 +321,7 @@ func (s *WeftService) SshRename(sessionID, from, to string) error {
 func (s *WeftService) SshCopy(sessionID, from, to string) error {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return fmt.Errorf("会话已经断了")
+		return lang.Errf("会话已经断了")
 	}
 	return sess.Copy(from, to)
 }
@@ -329,7 +330,7 @@ func (s *WeftService) SshCopy(sessionID, from, to string) error {
 func (s *WeftService) SshMove(sessionID, from, to string) error {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return fmt.Errorf("会话已经断了")
+		return lang.Errf("会话已经断了")
 	}
 	return sess.Move(from, to)
 }
@@ -344,7 +345,7 @@ func (s *WeftService) SshPickFiles() (string, error) {
 		return "[]", nil
 	}
 	paths, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                   "选择要上传的文件",
+		Title:                   lang.T("选择要上传的文件"),
 		CanChooseFiles:          true,
 		CanChooseDirectories:    false,
 		AllowsMultipleSelection: true,
@@ -360,12 +361,12 @@ func (s *WeftService) SshPickFiles() (string, error) {
 func (s *WeftService) SshReadLocalFile(p string) (string, error) {
 	b, err := os.ReadFile(p)
 	if err != nil {
-		return "", fmt.Errorf("读不了 %s：%v", filepath.Base(p), err)
+		return "", lang.Errf("读不了 %s：%v", filepath.Base(p), err)
 	}
 	// 单次传几十 MB 走 IPC 会把界面卡住。ZMODEM 本来就是小文件的场景，
 	// 真有大的该走 SFTP 面板。
 	if len(b) > 64<<20 {
-		return "", fmt.Errorf("文件超过 64MB，用右边的文件面板传更快")
+		return "", lang.Errf("文件超过 64MB，用右边的文件面板传更快")
 	}
 	return base64.StdEncoding.EncodeToString(b), nil
 }
@@ -379,15 +380,15 @@ func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
 	}
 	b, err := base64.StdEncoding.DecodeString(data)
 	if err != nil {
-		return "", fmt.Errorf("收到的内容解不开")
+		return "", lang.Errf("收到的内容解不开")
 	}
 	dir := downloadDir()
 	if dir == "" {
-		return "", fmt.Errorf("找不到可写的目录")
+		return "", lang.Errf("找不到可写的目录")
 	}
 	target := uniquePath(filepath.Join(dir, name))
 	if err := os.WriteFile(target, b, 0o644); err != nil {
-		return "", fmt.Errorf("写不进 %s：%v", dir, err)
+		return "", lang.Errf("写不进 %s：%v", dir, err)
 	}
 	s.audit("终端", "接收文件 "+name, nil)
 	return target, nil
@@ -400,10 +401,10 @@ func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
 func (s *WeftService) OpenExternalURL(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
-		return fmt.Errorf("链接格式不对")
+		return lang.Errf("链接格式不对")
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return fmt.Errorf("只支持 http / https 链接")
+		return lang.Errf("只支持 http / https 链接")
 	}
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
@@ -426,7 +427,7 @@ func (s *WeftService) SshPickKeyFile() (string, error) {
 		return "", nil
 	}
 	p, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:          "选择私钥文件",
+		Title:          lang.T("选择私钥文件"),
 		CanChooseFiles: true,
 		// 私钥通常没有后缀，点了「只显示匹配文件」就什么都看不见
 		AllowsOtherFileTypes: true,
@@ -447,7 +448,7 @@ func (s *WeftService) SshPickDir() (string, error) {
 		return "", nil
 	}
 	p, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                "下载到哪个目录",
+		Title:                lang.T("下载到哪个目录"),
 		CanChooseFiles:       false,
 		CanChooseDirectories: true,
 		CanCreateDirectories: true,
@@ -465,7 +466,7 @@ func (s *WeftService) SshPickDir() (string, error) {
 func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (string, error) {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return "", fmt.Errorf("会话已经断了")
+		return "", lang.Errf("会话已经断了")
 	}
 	var paths []string
 	if err := json.Unmarshal([]byte(rawPaths), &paths); err != nil {
@@ -492,7 +493,7 @@ func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (s
 		s.progress(sessionID, name, "up", st.Size(), st.Size(), "")
 	}
 	if len(fails) > 0 {
-		s.audit("终端", "上传到 "+remoteDir, fmt.Errorf("%d 个文件失败", len(fails)))
+		s.audit("终端", "上传到 "+remoteDir, lang.Errf("%d 个文件失败", len(fails)))
 	}
 	return toJSON(fails)
 }
@@ -501,13 +502,13 @@ func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (s
 func (s *WeftService) SshDownload(sessionID, remotePath, localDir string) (string, error) {
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
-		return "", fmt.Errorf("会话已经断了")
+		return "", lang.Errf("会话已经断了")
 	}
 	if strings.TrimSpace(localDir) == "" {
 		localDir = downloadDir()
 	}
 	if localDir == "" {
-		return "", fmt.Errorf("找不到可写的目录")
+		return "", lang.Errf("找不到可写的目录")
 	}
 	name := path.Base(remotePath)
 	target := uniquePath(filepath.Join(localDir, name))

@@ -3,12 +3,12 @@
 package engine
 
 import (
-	"fmt"
 	"net"
 	"net/netip"
 	"os/exec"
 	"strings"
 
+	"github.com/boothua/weft/internal/lang"
 	wgtun "github.com/tailscale/wireguard-go/tun"
 )
 
@@ -24,7 +24,7 @@ func applyInterface(ifName string, ip netip.Addr) error {
 	out, err := exec.Command("/sbin/ifconfig", ifName,
 		"inet", ip.String(), ip.String(), "netmask", "255.255.255.255", "up").CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("配置 %s 地址失败: %s", ifName, strings.TrimSpace(string(out)))
+		return lang.Errf("配置 %s 地址失败: %s", ifName, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -34,7 +34,7 @@ func addRoute(ifName string, p netip.Prefix) error {
 	out, err := exec.Command("/sbin/route", "-n", "add",
 		"-net", p.Addr().String(), "-netmask", maskString(p), "-interface", ifName).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("添加路由 %s 失败: %s", p, strings.TrimSpace(string(out)))
+		return lang.Errf("添加路由 %s 失败: %s", p, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -59,7 +60,7 @@ func HelperStatus() model.HelperStatus {
 func InstallHelper() error {
 	self, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败: %w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 	unit := fmt.Sprintf(`[Unit]
@@ -84,7 +85,7 @@ WantedBy=multi-user.target
 		"systemctl enable --now " + linuxUnitName + "\n"
 
 	if out, err := runElevatedScript(script, "weft-install-*.sh"); err != nil {
-		return fmt.Errorf("安装常驻助手失败：%s", strings.TrimSpace(out+" "+err.Error()))
+		return lang.Errf("安装常驻助手失败：%s", strings.TrimSpace(out+" "+err.Error()))
 	}
 	for i := 0; i < 40; i++ {
 		if _, err := pingDaemon(); err == nil {
@@ -96,7 +97,7 @@ WantedBy=multi-user.target
 	if tail == "" {
 		tail = "（无日志）常见原因：/usr/local/lib/weft 无可执行权限，或 systemd 未运行"
 	}
-	return fmt.Errorf("助手已安装但未就绪。日志：\n%s", tail)
+	return lang.Errf("助手已安装但未就绪。日志：\n%s", tail)
 }
 
 func UninstallHelper() error {
@@ -106,7 +107,7 @@ func UninstallHelper() error {
 		"rm -f " + linuxBinPath + "\n" +
 		"systemctl daemon-reload\n"
 	if out, err := runElevatedScript(script, "weft-uninstall-*.sh"); err != nil {
-		return fmt.Errorf("移除失败：%s", strings.TrimSpace(out+" "+err.Error()))
+		return lang.Errf("移除失败：%s", strings.TrimSpace(out+" "+err.Error()))
 	}
 	return nil
 }

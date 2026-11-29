@@ -3,13 +3,13 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
 	"github.com/boothua/weft/internal/controlplane"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 )
@@ -34,7 +34,7 @@ type uiPrefsPatch struct {
 func (s *WeftService) SetUIPrefs(raw string) (string, error) {
 	var p uiPrefsPatch
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return "", fmt.Errorf("偏好参数无法解析: %w", err)
+		return "", lang.Errf("偏好参数无法解析: %w", err)
 	}
 	s.mu.Lock()
 	if p.AutoConnect != nil {
@@ -108,7 +108,7 @@ func (s *WeftService) RevealCredential(ctx context.Context, kind string) (string
 	}
 	v := strings.TrimSpace(secret.Get(key))
 	if v == "" {
-		return "", fmt.Errorf("尚未设置")
+		return "", lang.Errf("尚未设置")
 	}
 	return v, nil
 }
@@ -145,14 +145,14 @@ func (s *WeftService) TestConnection() (string, error) {
 func parseExpires(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
-		return time.Time{}, fmt.Errorf("没有到期时间")
+		return time.Time{}, lang.Errf("没有到期时间")
 	}
 	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04", "2006-01-02 15:04:05"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			return t, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("无法解析到期时间 %q", s)
+	return time.Time{}, lang.Errf("无法解析到期时间 %q", s)
 }
 
 // EnsureAPIKeyFresh 在当前管理密钥快过期时自动换一把新的。
@@ -199,7 +199,7 @@ func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
 	// 新 Key 的有效期给 90 天，比阈值宽得多
 	fresh, err := cp.CreateAPIKey(90)
 	if err != nil {
-		return false, fmt.Errorf("创建新密钥失败: %w", err)
+		return false, lang.Errf("创建新密钥失败: %w", err)
 	}
 	if err := secret.Set(secret.Main, fresh); err != nil {
 		// 新钥匙没存下来就别留着它：服务端那边会变成一把 90 天有效、
@@ -216,7 +216,7 @@ func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
 				break
 			}
 		}
-		return false, fmt.Errorf("保存新密钥失败: %w", err)
+		return false, lang.Errf("保存新密钥失败: %w", err)
 	}
 	// 旧 Key 已经没用了，吊销掉；失败不影响本次续期结果
 	if err := cp.ExpireAPIKey(self.Prefix, self.ID); err != nil {
@@ -237,11 +237,11 @@ func (s *WeftService) RenewAPIKey(days int) error {
 	cp := s.cp
 	s.mu.Unlock()
 	if cp == nil {
-		return fmt.Errorf("尚未配置服务端")
+		return lang.Errf("尚未配置服务端")
 	}
 	cur := strings.TrimSpace(secret.Get(secret.Main))
 	if cur == "" {
-		return fmt.Errorf("还没有管理密钥，请先在连接设置里填一个")
+		return lang.Errf("还没有管理密钥，请先在连接设置里填一个")
 	}
 	keys, err := cp.APIKeys()
 	if err != nil {
@@ -256,18 +256,18 @@ func (s *WeftService) RenewAPIKey(days int) error {
 	}
 	fresh, err := cp.CreateAPIKey(days)
 	if err != nil {
-		err = fmt.Errorf("创建新密钥失败: %w", err)
+		err = lang.Errf("创建新密钥失败: %w", err)
 		s.audit("手动续期管理密钥", fmt.Sprintf("%d 天", days), err)
 		return err
 	}
 	if err := secret.Set(secret.Main, fresh); err != nil {
-		err = fmt.Errorf("保存新密钥失败: %w", err)
+		err = lang.Errf("保存新密钥失败: %w", err)
 		s.audit("手动续期管理密钥", fmt.Sprintf("%d 天", days), err)
 		return err
 	}
 	if self == nil {
 		// 认不出来就没法吊销旧的，留着两把有效密钥容易搞混
-		return fmt.Errorf("新密钥已写入钥匙串，但没在服务端认出旧密钥，去 API Key 页面手动吊销旧的")
+		return lang.Errf("新密钥已写入钥匙串，但没在服务端认出旧密钥，去 API Key 页面手动吊销旧的")
 	}
 	if err := cp.ExpireAPIKey(self.Prefix, self.ID); err != nil {
 		log.Printf("[keys] 吊销旧密钥失败（新密钥已生效）: %v", err)
@@ -308,7 +308,7 @@ func (s *WeftService) GetLoginURL() (string, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return "", errors.New("还没有可用的引擎")
+		return "", lang.E("还没有可用的引擎")
 	}
 	if req, ok := eng.(interface {
 		RequestLogin(context.Context) (string, error)

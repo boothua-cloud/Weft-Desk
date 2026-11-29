@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/controlplane"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -26,9 +26,9 @@ func (s *WeftService) SelfCheck() (string, error) {
 
 	rep := model.SelfReport{At: time.Now().Format(time.RFC3339)}
 	if eng == nil {
-		rep.Backend = "未启动"
-		rep.Verdict, rep.Tone = "引擎还没创建", "bad"
-		rep.Problems = []string{"应用刚启动或连接被关掉了，去总览页点连接"}
+		rep.Backend = lang.T("未启动")
+		rep.Verdict, rep.Tone = lang.T("引擎还没创建"), "bad"
+		rep.Problems = []string{lang.T("应用刚启动或连接被关掉了，去总览页点连接")}
 		return toJSON(finishSelf(rep))
 	}
 	rep.Engine = eng.Name()
@@ -48,11 +48,11 @@ func (s *WeftService) SelfCheck() (string, error) {
 		rep.Relay, rep.Direct = sr.Relay, sr.Direct
 		rep.Health, rep.Routes = sr.Health, sr.Routes
 		if err != nil {
-			rep.Problems = append(rep.Problems, "读引擎状态失败："+err.Error())
+			rep.Problems = append(rep.Problems, lang.F("读引擎状态失败：%s", err))
 		}
 	} else {
-		rep.Backend = "不支持自检"
-		rep.Problems = append(rep.Problems, "当前引擎没有自检接口")
+		rep.Backend = lang.T("不支持自检")
+		rep.Problems = append(rep.Problems, lang.T("当前引擎没有自检接口"))
 	}
 
 	rep.Control = probeControl(cfg.BaseURL)
@@ -73,7 +73,7 @@ func probeControl(baseURL string) model.ControlStat {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	st := model.ControlStat{URL: base}
 	if base == "" {
-		st.Err = "没填服务端地址"
+		st.Err = lang.T("没填服务端地址")
 		return st
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -94,7 +94,7 @@ func probeControl(baseURL string) model.ControlStat {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		st.Err = "服务端回了 HTTP " + resp.Status
+		st.Err = lang.F("服务端回了 HTTP %s", resp.Status)
 		return st
 	}
 	var v struct {
@@ -112,13 +112,13 @@ func tidyNetErr(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "context deadline exceeded"):
-		return "连接超时，6 秒没响应"
+		return lang.T("连接超时，6 秒没响应")
 	case strings.Contains(msg, "connection refused"):
-		return "端口拒绝连接，服务可能没起来"
+		return lang.T("端口拒绝连接，服务可能没起来")
 	case strings.Contains(msg, "no such host"):
-		return "域名解析不了"
+		return lang.T("域名解析不了")
 	case strings.Contains(msg, "certificate"):
-		return "证书校验失败（自建服务端填一下 CA）"
+		return lang.T("证书校验失败（自建服务端填一下 CA）")
 	}
 	return msg
 }
@@ -253,29 +253,29 @@ func hasRoute(list, prefix string) bool {
 func routeVerdict(r model.RouteCheck) (string, string) {
 	switch {
 	case r.Known && !r.Approved:
-		return "服务端还没批准这条路由", "warn"
+		return lang.T("服务端还没批准这条路由"), "warn"
 	case !r.Accepted:
-		return "已批准，本机还没接受", "warn"
+		return lang.T("已批准，本机还没接受"), "warn"
 	case !r.PeerOnline:
-		return "提供这条路由的设备离线", "bad"
+		return lang.T("提供这条路由的设备离线"), "bad"
 	}
-	return "可用", "ok"
+	return lang.T("可用"), "ok"
 }
 
 // finishSelf 把散落的字段收成一句结论。顺序按「越致命越先说」：
 // 引擎没起来 > 没登录 > TUN 没建 > 服务端不通 > 健康告警。
 func finishSelf(rep model.SelfReport) model.SelfReport {
 	var bad, warn []string
-	if rep.Backend == "未启动" || rep.Backend == "读不到状态" || rep.Backend == "不支持自检" {
-		bad = append(bad, "引擎没在运行（"+rep.Backend+"）")
+	if rep.Backend == lang.T("未启动") || rep.Backend == lang.T("读不到状态") || rep.Backend == lang.T("不支持自检") {
+		bad = append(bad, lang.F("引擎没在运行（%s）", rep.Backend))
 	} else if !rep.LoggedIn {
-		bad = append(bad, "节点还没登录，去总览页完成授权")
+		bad = append(bad, lang.T("节点还没登录，去总览页完成授权"))
 	}
-	if rep.TUN == "" && rep.Backend != "未启动" {
-		warn = append(warn, "没读到 TUN 接口，流量可能没走隧道")
+	if rep.TUN == "" && rep.Backend != lang.T("未启动") {
+		warn = append(warn, lang.T("没读到 TUN 接口，流量可能没走隧道"))
 	}
 	if rep.Control.Err != "" {
-		bad = append(bad, "服务端连不上："+rep.Control.Err)
+		bad = append(bad, lang.F("服务端连不上：%s", rep.Control.Err))
 	}
 	for _, h := range rep.Health {
 		warn = append(warn, h)
@@ -293,9 +293,9 @@ func finishSelf(rep model.SelfReport) model.SelfReport {
 	for _, r := range rep.Routes {
 		switch r.Tone {
 		case "bad":
-			bad = append(bad, "路由 "+r.Prefix+" "+r.Verdict)
+			bad = append(bad, lang.F("路由 %s %s", r.Prefix, r.Verdict))
 		case "warn":
-			warn = append(warn, "路由 "+r.Prefix+" "+r.Verdict)
+			warn = append(warn, lang.F("路由 %s %s", r.Prefix, r.Verdict))
 		}
 	}
 	rep.Problems = append(rep.Problems, bad...)
@@ -305,9 +305,9 @@ func finishSelf(rep model.SelfReport) model.SelfReport {
 		rep.Verdict, rep.Tone = bad[0], "bad"
 	case len(warn) > 0:
 		// 提醒不止一条时只给个数，具体原因在下面那几行里，别把 pill 撑爆
-		rep.Verdict, rep.Tone = fmt.Sprintf("%d 处要注意", len(warn)), "warn"
+		rep.Verdict, rep.Tone = lang.F("%d 处要注意", len(warn)), "warn"
 	case rep.Backend == "Running":
-		rep.Verdict, rep.Tone = "一切正常", "ok"
+		rep.Verdict, rep.Tone = lang.T("一切正常"), "ok"
 	default:
 		rep.Verdict, rep.Tone = rep.Backend, "warn"
 	}

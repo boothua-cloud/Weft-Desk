@@ -9,8 +9,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -22,6 +20,7 @@ import (
 	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/engine"
 	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
 	"github.com/boothua/weft/internal/scan"
@@ -97,7 +96,7 @@ func (s *WeftService) callerAllowed(ctx context.Context) bool {
 	return w.ID() == s.mainWindowID
 }
 
-var errNotMainWindow = errors.New("这个操作只能在云栈主界面里做")
+var errNotMainWindow = lang.Const("这个操作只能在云栈主界面里做")
 
 // keyProbe 缓存管理 Key 的判定结果。
 // 只有服务端明确回 401/403 才记 bad；网络不通记成「还没结论」，
@@ -116,7 +115,7 @@ func (s *WeftService) OpenDevTools() error {
 	hook := s.devToolsHook
 	s.mu.Unlock()
 	if hook == nil {
-		return fmt.Errorf("调试器不可用：需要用 devtools 标签构建")
+		return lang.Errf("调试器不可用：需要用 devtools 标签构建")
 	}
 	hook()
 	return nil
@@ -466,7 +465,7 @@ func (s *WeftService) manageErr() string {
 	c := s.cfg
 	s.mu.Unlock()
 	if !hasCredential(c) {
-		return "未配置管理 API Key（headscale apikeys create 生成，不是 Auth Key）"
+		return lang.T("未配置管理 API Key（headscale apikeys create 生成，不是 Auth Key）")
 	}
 	return ""
 }

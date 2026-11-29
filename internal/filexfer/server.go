@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -157,12 +158,12 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "只支持 POST")
+		writeErr(w, http.StatusMethodNotAllowed, lang.T("只支持 POST"))
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "认不出来源地址")
+		writeErr(w, http.StatusBadRequest, lang.T("认不出来源地址"))
 		return
 	}
 	host, same, perr := s.peer(ip)
@@ -172,7 +173,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if !same {
 		writeErr(w, http.StatusForbidden,
-			"发送方不是同一个账号，本机没有接收。需要的话让对方在「文件互传」里换一台设备，或先把文件搬到同一账号下")
+			lang.T("发送方不是同一个账号，本机没有接收。需要的话让对方在「文件互传」里换一台设备，或先把文件搬到同一账号下"))
 		return
 	}
 	if host == "" {
@@ -212,10 +213,10 @@ func (s *Server) record(f model.FileXfer) {
 func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 	dir := s.dir()
 	if dir == "" {
-		return "", 0, errors.New("收件目录不可用")
+		return "", 0, lang.E("收件目录不可用")
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", 0, fmt.Errorf("建不了收件目录：%v", err)
+		return "", 0, lang.Errf("建不了收件目录：%v", err)
 	}
 	name := cleanName(rawName)
 	if name == "" {
@@ -224,7 +225,7 @@ func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 
 	tmp, err := os.CreateTemp(dir, ".incoming-*.part")
 	if err != nil {
-		return "", 0, fmt.Errorf("写不了收件目录：%v", err)
+		return "", 0, lang.Errf("写不了收件目录：%v", err)
 	}
 	tmpName := tmp.Name()
 	n, copyErr := io.Copy(tmp, body)
@@ -234,11 +235,11 @@ func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 	}
 	if copyErr != nil {
 		_ = os.Remove(tmpName)
-		return "", n, fmt.Errorf("传输中断：%v", copyErr)
+		return "", n, lang.Errf("传输中断：%v", copyErr)
 	}
 	if n == 0 && name == "未命名文件" {
 		_ = os.Remove(tmpName)
-		return "", 0, errors.New("对方发来的是空内容")
+		return "", 0, lang.E("对方发来的是空内容")
 	}
 
 	dst, err := reserve(dir, name)
@@ -249,7 +250,7 @@ func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 	if err := os.Rename(tmpName, dst); err != nil {
 		_ = os.Remove(tmpName)
 		_ = os.Remove(dst)
-		return "", n, fmt.Errorf("落盘失败：%v", err)
+		return "", n, lang.Errf("落盘失败：%v", err)
 	}
 	return dst, n, nil
 }
@@ -273,7 +274,7 @@ func reserve(dir, name string) (string, error) {
 			return path, nil
 		}
 		if !os.IsExist(err) {
-			return "", fmt.Errorf("建不了文件：%v", err)
+			return "", lang.Errf("建不了文件：%v", err)
 		}
 	}
 	// 同名上千个基本是有人在刷，用随机后缀收下，总比直接丢掉好

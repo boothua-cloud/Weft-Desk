@@ -6,7 +6,6 @@ package sshterm
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -50,10 +50,10 @@ type Auth struct {
 
 // ErrHostKeyChanged 表示主机密钥和上次记下的不一致。
 // 这是唯一会让连接被硬拒绝的情况：宁可连不上，也不能把密码交给一台可能被换掉的机器。
-var ErrHostKeyChanged = errors.New("主机密钥变了")
+var ErrHostKeyChanged = lang.E("主机密钥变了")
 
 // ErrNeedPassphrase 表示私钥加了密，要用户补口令。
-var ErrNeedPassphrase = errors.New("私钥有口令")
+var ErrNeedPassphrase = lang.E("私钥有口令")
 
 // Addr 拼出 host:port。
 func (t Target) Addr() string {
@@ -73,26 +73,26 @@ func LoadSigner(keyPath, keyData, passphrase string) (ssh.Signer, error) {
 	} else {
 		p, err := expandHome(keyPath)
 		if err != nil {
-			return nil, fmt.Errorf("找不到私钥文件：%v", err)
+			return nil, lang.Errf("找不到私钥文件：%v", err)
 		}
 		raw, err = os.ReadFile(p)
 		if err != nil {
 			if os.IsNotExist(err) {
-				return nil, fmt.Errorf("私钥文件不存在：%s", p)
+				return nil, lang.Errf("私钥文件不存在：%s", p)
 			}
 			if os.IsPermission(err) {
-				return nil, fmt.Errorf("没有权限读 %s（私钥一般要 chmod 600）", p)
+				return nil, lang.Errf("没有权限读 %s（私钥一般要 chmod 600）", p)
 			}
 			return nil, err
 		}
 	}
 	if len(raw) == 0 {
-		return nil, errors.New("私钥是空的")
+		return nil, lang.E("私钥是空的")
 	}
 	if passphrase != "" {
 		signer, err := ssh.ParsePrivateKeyWithPassphrase(raw, []byte(passphrase))
 		if err != nil {
-			return nil, fmt.Errorf("私钥解不开，口令可能不对")
+			return nil, lang.Errf("私钥解不开，口令可能不对")
 		}
 		return signer, nil
 	}
@@ -103,16 +103,16 @@ func LoadSigner(keyPath, keyData, passphrase string) (ssh.Signer, error) {
 			return nil, ErrNeedPassphrase
 		}
 		if strings.Contains(err.Error(), "no key found") {
-			return nil, errors.New("这不是一把 OpenSSH 私钥（PuTTY 的 .ppk 要先转成 OpenSSH 格式）")
+			return nil, lang.E("这不是一把 OpenSSH 私钥（PuTTY 的 .ppk 要先转成 OpenSSH 格式）")
 		}
-		return nil, fmt.Errorf("私钥读不了：%v", err)
+		return nil, lang.Errf("私钥读不了：%v", err)
 	}
 	return signer, nil
 }
 
 func expandHome(p string) (string, error) {
 	if p == "" {
-		return "", errors.New("没有指定文件")
+		return "", lang.E("没有指定文件")
 	}
 	if !strings.HasPrefix(p, "~") {
 		return p, nil
@@ -160,18 +160,18 @@ func DescribeDialErr(err error, addr string) string {
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "connection refused"):
-		return addr + " 拒绝连接，机器上可能没开 SSH 服务，或者端口不对"
+		return lang.F("%s 拒绝连接，机器上可能没开 SSH 服务，或者端口不对", addr)
 	case strings.Contains(s, "i/o timeout"), strings.Contains(s, "deadline exceeded"):
-		return addr + " 在 12 秒内没有回应，检查地址是否正确、隧道是否连着"
+		return lang.F("%s 在 12 秒内没有回应，检查地址是否正确、隧道是否连着", addr)
 	case strings.Contains(s, "no such host"):
 		host, _, _ := net.SplitHostPort(addr)
-		return "域名解析不了：" + host
+		return lang.F("域名解析不了：%s", host)
 	case strings.Contains(s, "no route to host"), strings.Contains(s, "network is unreachable"):
-		return "到 " + addr + " 没有路由，本机网络可能断了"
+		return lang.F("到 %s 没有路由，本机网络可能断了", addr)
 	case strings.Contains(s, "connection reset"):
-		return addr + " 把连接重置了，可能被防火墙或安全组拦下"
+		return lang.F("%s 把连接重置了，可能被防火墙或安全组拦下", addr)
 	case strings.Contains(s, "permission denied"):
-		return "系统不允许连 " + addr + "（防火墙规则或权限问题）"
+		return lang.F("系统不允许连 %s（防火墙规则或权限问题）", addr)
 	}
-	return "连不上 " + addr + "：" + s
+	return lang.F("连不上 %s：%s", addr, s)
 }

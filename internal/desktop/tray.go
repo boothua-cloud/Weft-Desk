@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -133,29 +134,29 @@ func (u *appUI) applyTray(on bool) {
 	tray := u.app.SystemTray.New()
 	// 直接用应用图标：和 Dock / 关于窗口保持一致，不再另画一个符号
 	tray.SetIcon(TrayIcon)
-	tray.SetTooltip("云栈")
+	tray.SetTooltip(lang.T("云栈"))
 
 	menu := application.NewMenu()
-	status := menu.Add("云栈")
+	status := menu.Add(lang.T("云栈"))
 	status.SetEnabled(false)
 	menu.AddSeparator()
-	connect := menu.Add("连接")
+	connect := menu.Add(lang.T("连接"))
 	connect.OnClick(func(*application.Context) { u.toggleTunnel() })
-	menu.Add("显示主窗口").OnClick(func(*application.Context) { u.showWindow() })
-	menu.Add("帮助手册").OnClick(func(*application.Context) {
+	menu.Add(lang.T("显示主窗口")).OnClick(func(*application.Context) { u.showWindow() })
+	menu.Add(lang.T("帮助手册")).OnClick(func(*application.Context) {
 		u.showWindow()
 		u.app.Event.Emit("weft:navigate", "help")
 	})
-	menu.Add("设置…").OnClick(func(*application.Context) {
+	menu.Add(lang.T("设置…")).OnClick(func(*application.Context) {
 		u.showWindow()
 		u.app.Event.Emit("weft:navigate", "settings")
 	})
-	menu.Add("关于云栈").OnClick(func(*application.Context) {
+	menu.Add(lang.T("关于云栈")).OnClick(func(*application.Context) {
 		u.showWindow()
 		u.app.Event.Emit("weft:navigate", "about")
 	})
 	menu.AddSeparator()
-	menu.Add("退出云栈").OnClick(func(*application.Context) { u.quit() })
+	menu.Add(lang.T("退出云栈")).OnClick(func(*application.Context) { u.quit() })
 	tray.SetMenu(menu)
 	tray.OnClick(func() { u.showWindow() })
 
@@ -180,7 +181,7 @@ func (u *appUI) toggleTunnel() {
 		}
 		if err != nil {
 			log.Printf("[ui] 托盘连接操作失败: %v", err)
-			u.setTrayNote("操作失败：" + err.Error())
+			u.setTrayNote(lang.F("操作失败：%s", err))
 		}
 		u.refreshTrayStatus()
 	}()
@@ -199,9 +200,9 @@ func (u *appUI) setTrayNote(msg string) {
 
 func (u *appUI) refreshTrayStatus() {
 	label := u.svc.statusLine()
-	connLabel := "连接"
+	connLabel := lang.T("连接")
 	if u.svc.tunnelRunning() {
-		connLabel = "断开连接"
+		connLabel = lang.T("断开连接")
 	}
 	u.mu.Lock()
 	item, conn, tray := u.statusItem, u.connectItem, u.tray
@@ -214,7 +215,7 @@ func (u *appUI) refreshTrayStatus() {
 	}
 	if item != nil && statusChanged {
 		item.SetLabel(label)
-		tray.SetTooltip("云栈 · " + label)
+		tray.SetTooltip(lang.F("云栈 · %s", label))
 	}
 	if conn != nil && connChanged {
 		conn.SetLabel(connLabel)
@@ -262,16 +263,16 @@ func (s *WeftService) statusLine() string {
 	if eng != nil {
 		if running, ip, _ := eng.Status(); running {
 			if ip != "" {
-				return "已连接 · " + ip
+				return lang.F("已连接 · %s", ip)
 			}
-			return "已连接"
+			return lang.T("已连接")
 		}
 	}
 	host := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(cfg.BaseURL, "https://"), "http://"), "/")
 	if host == "" {
-		return "未连接"
+		return lang.T("未连接")
 	}
-	return "未连接 · " + host
+	return lang.F("未连接 · %s", host)
 }
 
 // tunnelRunning 给托盘菜单判断该显示「连接」还是「断开连接」。

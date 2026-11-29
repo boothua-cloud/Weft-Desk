@@ -4,12 +4,11 @@ package desktop
 // 这里只做转发：前端能调到的名字保持不变。
 
 import (
-	"errors"
-
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/update"
 )
 
-var errUpdateNotReady = errors.New("更新模块未就绪")
+var errUpdateNotReady = lang.Const("更新模块未就绪")
 
 // initUpdater 在 application.New 之后调用，那时 app.Updater 才存在。
 func (s *WeftService) initUpdater() {

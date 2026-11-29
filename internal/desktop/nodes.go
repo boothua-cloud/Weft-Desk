@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -182,7 +183,7 @@ func (r BatchResult) asError(unit string) error {
 		return nil
 	}
 	first := r.Failed[0]
-	return fmt.Errorf("%d %s失败，第一项「%s」：%s", len(r.Failed), unit, first.Name, first.Error)
+	return lang.Errf("%d %s失败，第一项「%s」：%s", len(r.Failed), unit, first.Name, first.Error)
 }
 
 // 设备列表只取一次：批量打标签要先读原有标签再合并，

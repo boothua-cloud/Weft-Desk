@@ -17,6 +17,7 @@ import (
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -30,7 +31,7 @@ func (s *WeftService) inboxDir() string {
 	if err != nil || home == "" {
 		return filepath.Join(appinfo.DataDir(), "收件")
 	}
-	return filepath.Join(home, "Downloads", "云栈收件")
+	return filepath.Join(home, "Downloads", lang.T("云栈收件"))
 }
 
 // displayHome 把收件目录缩成 ~ 开头。界面上只用来显示，
@@ -125,19 +126,19 @@ func (s *WeftService) SetFileXfer(enabled bool) (string, error) {
 // 传输在后台跑，进度走 weft:file-progress。
 func (s *WeftService) PickFilesAndSend(ip string) (string, error) {
 	if ip == "" {
-		return "", fmt.Errorf("先选一台设备")
+		return "", lang.Errf("先选一台设备")
 	}
 	s.mu.Lock()
 	app, eng := s.app, s.engine
 	s.mu.Unlock()
 	if app == nil {
-		return "", fmt.Errorf("没找到主窗口")
+		return "", lang.Errf("没找到主窗口")
 	}
 	if eng == nil {
-		return "", fmt.Errorf("隧道还没起来")
+		return "", lang.Errf("隧道还没起来")
 	}
 	paths, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                   "选择要发送的文件",
+		Title:                   lang.T("选择要发送的文件"),
 		CanChooseFiles:          true,
 		CanChooseDirectories:    false,
 		AllowsMultipleSelection: true,
@@ -214,15 +215,15 @@ func (s *WeftService) RevealFile(id int64) error {
 			continue
 		}
 		if it.Path == "" {
-			return fmt.Errorf("这条没有落盘路径")
+			return lang.Errf("这条没有落盘路径")
 		}
 		if _, err := os.Stat(it.Path); err != nil {
-			return fmt.Errorf("文件已经不在了")
+			return lang.Errf("文件已经不在了")
 		}
 		revealFile(it.Path)
 		return nil
 	}
-	return fmt.Errorf("找不到这条记录")
+	return lang.Errf("找不到这条记录")
 }
 
 // openDir 直接打开目录本身。revealFile 是「在父目录里选中它」，
@@ -266,7 +267,7 @@ func (s *WeftService) xferPeer(ip string) (string, bool, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return "", false, fmt.Errorf("隧道还没起来")
+		return "", false, lang.Errf("隧道还没起来")
 	}
 	// 本机发给自己：netmap 的对端列表里没有自己，单独认一下。
 	// 调试和「发到收件箱」都用得上，账号当然是自己。
@@ -280,7 +281,7 @@ func (s *WeftService) xferPeer(ip string) (string, bool, error) {
 	}
 	host, uid, ok := eng.TailnetPeer(ip)
 	if !ok {
-		return "", false, fmt.Errorf("认不出 %s 是哪台设备", ip)
+		return "", false, lang.Errf("认不出 %s 是哪台设备", ip)
 	}
 	self := eng.TailnetUser()
 	return host, self != "" && uid == self, nil

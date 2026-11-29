@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/url"
 	"os/exec"
@@ -11,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -64,10 +64,10 @@ func (s *WeftService) DeleteApp(id string) error { return s.store.DeleteApp(id) 
 func (s *WeftService) ReorderApps(raw string) error {
 	var ids []string
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
-		return fmt.Errorf("排序参数不对：%w", err)
+		return lang.Errf("排序参数不对：%w", err)
 	}
 	if len(ids) == 0 {
-		return errors.New("排序参数是空的")
+		return lang.E("排序参数是空的")
 	}
 	return s.store.ReorderApps(ids)
 }
@@ -94,7 +94,7 @@ func (s *WeftService) FetchAppIcon(id string) (string, error) {
 		a.IconData, a.IconError = data, ""
 		return toJSON(a)
 	}
-	return "", fmt.Errorf("未找到应用: %s", id)
+	return "", lang.Errf("未找到应用: %s", id)
 }
 
 // iconErrText 把网络层的英文报错换成人话。前端会把它直接贴在
@@ -107,13 +107,13 @@ func iconErrText(err error) string {
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "context deadline exceeded"), strings.Contains(s, "Client.Timeout"):
-		return "连接超时，站点没在 5 秒内回应"
+		return lang.T("连接超时，站点没在 5 秒内回应")
 	case strings.Contains(s, "connection refused"):
-		return "端口没有服务在听"
+		return lang.T("端口没有服务在听")
 	case strings.Contains(s, "no such host"):
-		return "域名解析不了"
+		return lang.T("域名解析不了")
 	case strings.Contains(s, "certificate"):
-		return "证书校验失败"
+		return lang.T("证书校验失败")
 	}
 	return s
 }
@@ -171,7 +171,7 @@ func (s *WeftService) FillIcons(scope string) (string, error) {
 				return
 			}
 			if err := s.store.SetAppIcon(a.ID, data); err != nil {
-				res.Failed = append(res.Failed, IconFailure{ID: a.ID, Name: a.Name, Reason: "写入失败 " + err.Error()})
+				res.Failed = append(res.Failed, IconFailure{ID: a.ID, Name: a.Name, Reason: lang.F("写入失败 %s", err)})
 				return
 			}
 			res.Done++
@@ -199,17 +199,17 @@ func (s *WeftService) ClearAppIcon(id string) error {
 func appTargetURL(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return "", errors.New("书签地址是空的")
+		return "", lang.E("书签地址是空的")
 	}
 	if !strings.Contains(s, "://") {
 		s = "http://" + s
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("书签地址无效：%s", raw)
+		return "", lang.Errf("书签地址无效：%s", raw)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", fmt.Errorf("书签只支持 http / https：%s", raw)
+		return "", lang.Errf("书签只支持 http / https：%s", raw)
 	}
 	return s, nil
 }
@@ -224,7 +224,7 @@ func (s *WeftService) OpenApp(id string) error {
 			continue
 		}
 		if s.app == nil {
-			return fmt.Errorf("应用窗口尚未就绪")
+			return lang.Errf("应用窗口尚未就绪")
 		}
 		// 标记「用系统浏览器打开」的书签，直接走浏览器：
 		// 应用内是 WebView，加载不了浏览器扩展（如密码管理器自动填充）。
@@ -242,14 +242,14 @@ func (s *WeftService) OpenApp(id string) error {
 		// 先渲染一个加载页再导航：目标站点在内网，首字节可能要等一两秒，
 		// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
 		w := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:            a.Name + " · 云栈",
+			Title:            lang.F("%s · 云栈", a.Name),
 			Width:            1100,
 			Height:           720,
 			HTML:             appLoadingHTML(a.Name),
 			BackgroundColour: application.NewRGB(244, 246, 249),
 		})
 		if w == nil || w.ID() == 0 {
-			return fmt.Errorf("创建应用窗口失败")
+			return lang.Errf("创建应用窗口失败")
 		}
 		// 页面里塞一个浮动菜单：刷新 / 后退 / 复制地址 / 调试器 / 关窗
 		s.attachOverlay(w)
@@ -266,7 +266,7 @@ func (s *WeftService) OpenApp(id string) error {
 		_ = s.store.MarkAppOpened(id)
 		return nil
 	}
-	return fmt.Errorf("未找到应用: %s", id)
+	return lang.Errf("未找到应用: %s", id)
 }
 
 func (s *WeftService) OpenInBrowser(id string) error {
@@ -299,7 +299,7 @@ func (s *WeftService) OpenInBrowser(id string) error {
 		_ = s.store.MarkAppOpened(id)
 		return cmd.Start()
 	}
-	return fmt.Errorf("未找到应用: %s", id)
+	return lang.Errf("未找到应用: %s", id)
 }
 
 func (s *WeftService) ListAudit() (string, error) {

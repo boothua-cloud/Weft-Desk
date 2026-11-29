@@ -226,7 +226,7 @@ func serveHelperConn(conn net.Conn, st *daemonState) {
 			_ = enc.Encode(helperResponse{OK: true, Applied: applied, Skipped: skipped})
 
 		default:
-			_ = enc.Encode(helperResponse{Error: "未知操作: " + req.Op})
+			_ = enc.Encode(helperResponse{Error: helperUnknownOp + ": " + req.Op})
 		}
 	}
 }

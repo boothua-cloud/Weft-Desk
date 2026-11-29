@@ -725,6 +725,17 @@ export function SetForwardPower(on: boolean): $CancellablePromise<void> {
 }
 
 /**
+ * SetLanguage 由前端在启动和切换语言时调用。
+ * 
+ * 后端返回的报错、托盘菜单、自检结论都是在这里决定用哪种语言写的。
+ * 前端是唯一知道用户选了哪种语言的一方（还可能是「跟随系统」），
+ * 所以由它推过来，后端不自己猜。
+ */
+export function SetLanguage(tag: string): $CancellablePromise<void> {
+    return $Call.ByID(3446268225, tag);
+}
+
+/**
  * SetNameSync 打开/关闭本地名字解析。打开时立刻写一次，不用等下一轮轮询。
  */
 export function SetNameSync(on: boolean): $CancellablePromise<void> {

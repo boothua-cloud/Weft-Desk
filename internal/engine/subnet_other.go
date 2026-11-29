@@ -3,9 +3,10 @@
 package engine
 
 import (
-	"fmt"
 	"net/netip"
 	"runtime"
+
+	"github.com/boothua/weft/internal/lang"
 )
 
 type unsupportedSubnetRouter struct{}
@@ -18,7 +19,7 @@ func (unsupportedSubnetRouter) Enable(routes []netip.Prefix) error {
 	if len(routes) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s 上不会自动配转发和 NAT，子网通告已发出，本机需要自己配", runtime.GOOS)
+	return lang.Errf("%s 上不会自动配转发和 NAT，子网通告已发出，本机需要自己配", runtime.GOOS)
 }
 
 func (unsupportedSubnetRouter) Disable() {}

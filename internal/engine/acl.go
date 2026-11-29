@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"tailscale.com/tailcfg"
 )
@@ -73,7 +74,7 @@ func AclEvaluate(rules []tailcfg.FilterRule, self, dst netip.Addr, port uint16, 
 	if len(rules) == 0 {
 		return AclVerdict{
 			State: aclUnknown,
-			Note:  "本机一条规则都没拿到，判断不了：服务端可能没配策略（默认放行），也可能下发的就是空规则（等于全拒）",
+			Note:  lang.T("本机一条规则都没拿到，判断不了：服务端可能没配策略（默认放行），也可能下发的就是空规则（等于全拒）"),
 		}
 	}
 	var maybe []string
@@ -97,17 +98,17 @@ func AclEvaluate(rules []tailcfg.FilterRule, self, dst netip.Addr, port uint16, 
 		// 到这里说明两边都不是「确定不匹配」：要么不确定，要么确定匹配
 		switch {
 		case !sKnown && !dKnown:
-			maybe = append(maybe, "规则里同时用了 "+sWhy+" 和 "+dWhy)
+			maybe = append(maybe, lang.F("规则里同时用了 %s 和 %s", sWhy, dWhy))
 		case !sKnown:
-			maybe = append(maybe, "规则里用了 "+sWhy)
+			maybe = append(maybe, lang.F("规则里用了 %s", sWhy))
 		default:
-			maybe = append(maybe, "目标写的是 "+dWhy)
+			maybe = append(maybe, lang.F("目标写的是 %s", dWhy))
 		}
 	}
 	if len(maybe) > 0 {
 		return AclVerdict{
 			State: aclUnknown,
-			Note:  "客户端算不出这条规则：" + maybe[0] + "。要确认只能看服务端上的策略原文",
+			Note:  lang.F("客户端算不出这条规则：%s。要确认只能看服务端上的策略原文", maybe[0]),
 		}
 	}
 	return AclVerdict{
@@ -120,9 +121,9 @@ func AclEvaluate(rules []tailcfg.FilterRule, self, dst netip.Addr, port uint16, 
 // 只说「没有」用户还得自己去翻策略，说「只放行了 22」他立刻知道要加哪一条。
 func AclDenyNote(rules []tailcfg.FilterRule, self, dst netip.Addr, port uint16, tags []string) string {
 	target := net.JoinHostPort(dst.String(), strconv.Itoa(int(port)))
-	note := fmt.Sprintf("读到的 %d 条规则里，没有一条放行本机到 %s", len(rules), target)
+	note := lang.F("读到的 %d 条规则里，没有一条放行本机到 %s", len(rules), target)
 	if ps := AclPortsFor(rules, self, dst, tags); len(ps) > 0 {
-		note += "；对这台设备，规则里只放行了 " + strings.Join(ps, "、")
+		note += lang.F("；对这台设备，规则里只放行了 %s", lang.Join(ps))
 	}
 	return note
 }
@@ -150,7 +151,7 @@ func AclPortsFor(rules []tailcfg.FilterRule, self, dst netip.Addr, tags []string
 				continue
 			}
 			if d.Ports.First == 0 && d.Ports.Last == 65535 {
-				add("全部端口")
+				add(lang.T("全部端口"))
 				continue
 			}
 			if d.Ports.First == d.Ports.Last {
@@ -303,51 +304,51 @@ func DiagVerdict(r model.DiagReport) (string, []string) {
 	target := net.JoinHostPort(r.IP, strconv.Itoa(r.Port))
 
 	if !r.Online {
-		return "这台设备离线",
+		return lang.T("这台设备离线"),
 			[]string{
-				"服务端显示它现在不在线，先确认对方开着机、连着网",
-				"对方上线后会自动恢复，不用改配置",
+				lang.T("服务端显示它现在不在线，先确认对方开着机、连着网"),
+				lang.T("对方上线后会自动恢复，不用改配置"),
 			}
 	}
 
 	linkOK := r.PingLost < 3
-	linkNote := "链路正常"
+	linkNote := lang.T("链路正常")
 	switch {
 	case r.PingLost == 3:
-		linkNote = "链路不通"
+		linkNote = lang.T("链路不通")
 	case r.PingLost > 0:
-		linkNote = fmt.Sprintf("链路不稳，探测丢了 %d 次", r.PingLost)
+		linkNote = lang.F("链路不稳，探测丢了 %d 次", r.PingLost)
 	case r.Path == "DERP":
-		linkNote = "走 DERP 中继，比直连慢"
+		linkNote = lang.T("走 DERP 中继，比直连慢")
 	default:
-		linkNote = "直连"
+		linkNote = lang.T("直连")
 	}
 
 	if r.DialErr == "" {
 		// 端口通了但探测全丢：少见，通常是中间设备限速探测包，
 		// 实际数据能过。别把它说成故障。
 		if !linkOK {
-			return fmt.Sprintf("能连上 %s，但探测 3 次全丢", target),
-				[]string{"端口是通的，探测包可能被中间设备限速拦了，不影响使用"}
+			return lang.F("能连上 %s，但探测 3 次全丢", target),
+				[]string{lang.T("端口是通的，探测包可能被中间设备限速拦了，不影响使用")}
 		}
 		// 返回空切片而不是 nil：JSON 里要是 null，前端一读 length 就崩。
-		return fmt.Sprintf("能连上 %s · %s", target, linkNote), []string{}
+		return lang.F("能连上 %s · %s", target, linkNote), []string{}
 	}
 
 	if !linkOK {
 		hints := []string{}
 		if r.PingErr != "" {
-			hints = append(hints, "探测报错："+r.PingErr)
+			hints = append(hints, lang.F("探测报错：%s", r.PingErr))
 		}
 		if r.Path == "DERP" && r.Relay != "" {
-			hints = append(hints, fmt.Sprintf("目前只能靠 DERP（%s）中继。中继连不上时，两端都换了网络也还是不通", r.Relay))
+			hints = append(hints, lang.F("目前只能靠 DERP（%s）中继。中继连不上时，两端都换了网络也还是不通", r.Relay))
 		} else {
-			hints = append(hints, "两端可能都挡了 UDP，直连打不通。看总览页的 DERP 状态")
+			hints = append(hints, lang.T("两端可能都挡了 UDP，直连打不通。看总览页的 DERP 状态"))
 		}
-		if r.Handshake == "从未" {
-			hints = append(hints, "和对端从来没握过手：先去服务端确认两边在同一账号、同一 tailnet")
+		if r.Handshake == lang.T("从未") {
+			hints = append(hints, lang.T("和对端从来没握过手：先去服务端确认两边在同一账号、同一 tailnet"))
 		}
-		return fmt.Sprintf("链路不通，%s 连不上", target), hints
+		return lang.F("链路不通，%s 连不上", target), hints
 	}
 
 	// 链路通、端口不通。从这里开始按拨测错误类型分：这是唯一能区分
@@ -355,23 +356,23 @@ func DiagVerdict(r model.DiagReport) (string, []string) {
 	switch r.DialCode {
 	case "refused":
 		hints := []string{
-			"对方明确回了「连接被拒绝」，说明包已经到达对端、ACL 放行了，问题不在策略",
-			fmt.Sprintf("在 %s 上确认服务：ss -ltn | grep :%d。只监听 127.0.0.1 也不行，要听 0.0.0.0",
+			lang.T("对方明确回了「连接被拒绝」，说明包已经到达对端、ACL 放行了，问题不在策略"),
+			lang.F("在 %s 上确认服务：ss -ltn | grep :%d。只监听 127.0.0.1 也不行，要听 0.0.0.0",
 				OrName(r.Name), r.Port),
-			"也可能对端防火墙用 reject 拒绝，同样是「包到了但不让连」",
+			lang.T("也可能对端防火墙用 reject 拒绝，同样是「包到了但不让连」"),
 		}
 		if r.ACLChecked && r.ACLState != aclAllow {
 			// 规则判断和实测打架时，以实测为准，并且要说出来
-			hints = append(hints, "本机读到的 ACL 规则里没找到这条，但对端都回拒绝了，说明没拦住；多半是规则还没同步到客户端")
+			hints = append(hints, lang.T("本机读到的 ACL 规则里没找到这条，但对端都回拒绝了，说明没拦住；多半是规则还没同步到客户端"))
 		}
-		return fmt.Sprintf("对端拒绝了 %s：这个端口没开服务", target), hints
+		return lang.F("对端拒绝了 %s：这个端口没开服务", target), hints
 
 	case "noroute":
-		return fmt.Sprintf("本机没有到 %s 的路由", r.IP),
+		return lang.F("本机没有到 %s 的路由", r.IP),
 			[]string{
-				"这跟 ACL 和对端都无关，是本机路由表没装上",
-				"如果要访问的是子网路由器背后的地址，先去「连接诊断 → 子网路由」看那条路由接受没有",
-				"拨测报错：" + r.DialErr,
+				lang.T("这跟 ACL 和对端都无关，是本机路由表没装上"),
+				lang.T("如果要访问的是子网路由器背后的地址，先去「连接诊断 → 子网路由」看那条路由接受没有"),
+				lang.F("拨测报错：%s", r.DialErr),
 			}
 	}
 
@@ -382,39 +383,39 @@ func DiagVerdict(r model.DiagReport) (string, []string) {
 		if r.ACLNote != "" {
 			hints = append(hints, r.ACLNote)
 		}
-		return fmt.Sprintf("连不上 %s，ACL 里没有放行这条的规则", target),
+		return lang.F("连不上 %s，ACL 里没有放行这条的规则", target),
 			append(hints,
-				"但也不能百分百确定：ACL 放行、对端防火墙丢包的症状完全一样",
-				fmt.Sprintf("要确认：在对端 tcpdump -ni any tcp port %d，看包到没到", r.Port),
-				"确认是策略问题后，去 ACL 页加一条，保存后立刻生效，不用重连",
+				lang.T("但也不能百分百确定：ACL 放行、对端防火墙丢包的症状完全一样"),
+				lang.F("要确认：在对端 tcpdump -ni any tcp port %d，看包到没到", r.Port),
+				lang.T("确认是策略问题后，去 ACL 页加一条，保存后立刻生效，不用重连"),
 			)
 	case aclUnknown:
-		return fmt.Sprintf("连不上 %s，原因还定不了", target),
+		return lang.F("连不上 %s，原因还定不了", target),
 			[]string{
 				r.ACLNote,
-				"现在两种可能并列：策略没放行，或者对端服务/防火墙把包丢了",
-				fmt.Sprintf("要分清：在对端 tcpdump -ni any tcp port %d，包到了就是服务或防火墙的事；没到再查策略", r.Port),
+				lang.T("现在两种可能并列：策略没放行，或者对端服务/防火墙把包丢了"),
+				lang.F("要分清：在对端 tcpdump -ni any tcp port %d，包到了就是服务或防火墙的事；没到再查策略", r.Port),
 			}
 	case aclAllow:
-		return fmt.Sprintf("ACL 放行了，但 %s 连不上", target),
+		return lang.F("ACL 放行了，但 %s 连不上", target),
 			[]string{
-				"包过滤规则里有这一条，所以问题在对端：服务没起、只监听 127.0.0.1、或者对端防火墙挡了",
-				fmt.Sprintf("在对端跑 ss -ltn | grep :%d 确认；服务要监听 0.0.0.0 而不是 127.0.0.1", r.Port),
-				"拨测报错：" + r.DialErr,
+				lang.T("包过滤规则里有这一条，所以问题在对端：服务没起、只监听 127.0.0.1、或者对端防火墙挡了"),
+				lang.F("在对端跑 ss -ltn | grep :%d 确认；服务要监听 0.0.0.0 而不是 127.0.0.1", r.Port),
+				lang.F("拨测报错：%s", r.DialErr),
 			}
 	}
-	return fmt.Sprintf("连不上 %s", target),
+	return lang.F("连不上 %s", target),
 		[]string{
-			"没读到包过滤规则（可能刚连上、netmap 还没同步），分不清是 ACL 还是对端服务",
-			"等几秒再检查一次；还读不到就直接看服务端的策略",
-			"拨测报错：" + r.DialErr,
+			lang.T("没读到包过滤规则（可能刚连上、netmap 还没同步），分不清是 ACL 还是对端服务"),
+			lang.T("等几秒再检查一次；还读不到就直接看服务端的策略"),
+			lang.F("拨测报错：%s", r.DialErr),
 		}
 }
 
 // OrName 给日志和提示用：没有主机名就退回 IP。
 func OrName(name string) string {
 	if strings.TrimSpace(name) == "" {
-		return "对端"
+		return lang.T("对端")
 	}
 	return name
 }

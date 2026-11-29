@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/sysproxy"
@@ -137,14 +138,14 @@ func (t errTransport) RoundTrip(*http.Request) (*http.Response, error) { return 
 func ValidateBaseURL(raw string) (string, bool, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return "", false, errors.New("服务地址不能为空")
+		return "", false, lang.E("服务地址不能为空")
 	}
 	if !strings.Contains(s, "://") {
-		return "", false, errors.New("服务地址要带协议，比如 https://headscale.example.com")
+		return "", false, lang.E("服务地址要带协议，比如 https://headscale.example.com")
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return "", false, fmt.Errorf("服务地址无效：%s", raw)
+		return "", false, lang.Errf("服务地址无效：%s", raw)
 	}
 	switch u.Scheme {
 	case "https":
@@ -152,7 +153,7 @@ func ValidateBaseURL(raw string) (string, bool, error) {
 	case "http":
 		return strings.TrimRight(s, "/"), true, nil
 	default:
-		return "", false, fmt.Errorf("只支持 http 或 https，现在是 %s", u.Scheme)
+		return "", false, lang.Errf("只支持 http 或 https，现在是 %s", u.Scheme)
 	}
 }
 
@@ -160,7 +161,7 @@ func ValidateBaseURL(raw string) (string, bool, error) {
 func CertPool(pemText string) (*x509.CertPool, error) {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(pemText)) {
-		return nil, errors.New("CA 证书解析不了，要 PEM 格式（-----BEGIN CERTIFICATE----- 开头）")
+		return nil, lang.E("CA 证书解析不了，要 PEM 格式（-----BEGIN CERTIFICATE----- 开头）")
 	}
 	return pool, nil
 }
@@ -214,11 +215,11 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 		if json.Unmarshal(raw, &e) == nil && e.Message != "" {
 			switch resp.StatusCode {
 			case http.StatusUnauthorized:
-				text = fmt.Sprintf(
+				text = lang.F(
 					"401 未授权：管理 API 需要 `headscale apikeys create` 生成的 API Key（不是节点 Auth Key）。"+
 						"服务端响应：%s", e.Message)
 			case http.StatusNotFound:
-				text = "404 资源不存在：" + e.Message
+				text = lang.F("404 资源不存在：%s", e.Message)
 			default:
 				text = fmt.Sprintf("%s %s -> %d: %s", method, endpoint, resp.StatusCode, e.Message)
 			}
@@ -229,7 +230,7 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return resp.Header, fmt.Errorf("解析响应失败: %w (%.120s)", err, string(raw))
+			return resp.Header, lang.Errf("解析响应失败: %w (%.120s)", err, string(raw))
 		}
 	}
 	return resp.Header, nil
@@ -497,14 +498,14 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 	}
 	key := c.bearer()
 	if key == "" {
-		return cap, fmt.Errorf("未配置管理 API Key：在服务器上运行 `headscale apikeys create`，" +
+		return cap, lang.Errf("未配置管理 API Key：在服务器上运行 `headscale apikeys create`，" +
 			"把结果填到「管理 API Key」（不是节点注册用的 Auth Key）")
 	}
 	if IsAuthKey(key) {
-		return cap, fmt.Errorf("这是节点注册用的 Auth Key，不能用于管理 API。请用 `headscale apikeys create` 生成")
+		return cap, lang.Errf("这是节点注册用的 Auth Key，不能用于管理 API。请用 `headscale apikeys create` 生成")
 	}
 	if _, err := DoJSON("GET", c.url("/api/v1/node"), key, nil, &v); err != nil {
-		return cap, fmt.Errorf("API Key 校验失败：%w", err)
+		return cap, lang.Errf("API Key 校验失败：%w", err)
 	}
 	if h, err := c.Health(); err == nil {
 		cap.Database = h.Database
@@ -565,7 +566,7 @@ func (c *HeadscaleCP) DeleteDevice(id string) error {
 func (c *HeadscaleCP) RenameDevice(id, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("新名称不能为空")
+		return lang.Errf("新名称不能为空")
 	}
 	_, err := DoJSON("POST",
 		c.url("/api/v1/node/"+url.PathEscape(id)+"/rename/"+url.PathEscape(name)), c.bearer(), nil, nil)
@@ -657,7 +658,7 @@ func (c *HeadscaleCP) Users() ([]model.User, error) {
 func (c *HeadscaleCP) CreateUser(name, displayName, email, pictureURL string) (model.User, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return model.User{}, fmt.Errorf("成员名称不能为空")
+		return model.User{}, lang.Errf("成员名称不能为空")
 	}
 	body := map[string]any{"name": name}
 	if displayName != "" {
@@ -681,7 +682,7 @@ func (c *HeadscaleCP) CreateUser(name, displayName, email, pictureURL string) (m
 func (c *HeadscaleCP) RenameUser(id, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("新名称不能为空")
+		return lang.Errf("新名称不能为空")
 	}
 	_, err := DoJSON("POST",
 		c.url("/api/v1/user/"+url.PathEscape(id)+"/rename/"+url.PathEscape(name)), c.bearer(), nil, nil)
@@ -714,7 +715,7 @@ func (c *HeadscaleCP) AuthKeys() ([]model.AuthKey, error) {
 func (c *HeadscaleCP) userID(nameOrID string) (string, error) {
 	nameOrID = strings.TrimSpace(nameOrID)
 	if nameOrID == "" {
-		return "", fmt.Errorf("请选择成员")
+		return "", lang.Errf("请选择成员")
 	}
 	if _, err := strconv.ParseUint(nameOrID, 10, 64); err == nil {
 		return nameOrID, nil
@@ -738,7 +739,7 @@ func (c *HeadscaleCP) userID(nameOrID string) (string, error) {
 			return u.ID, nil
 		}
 	}
-	return "", fmt.Errorf("未找到成员 %q", nameOrID)
+	return "", lang.Errf("未找到成员 %q", nameOrID)
 }
 
 func (c *HeadscaleCP) CreateAuthKey(user string, reusable, ephemeral bool, days int, tags []string) (string, error) {
@@ -763,7 +764,7 @@ func (c *HeadscaleCP) CreateAuthKey(user string, reusable, ephemeral bool, days 
 		return "", err
 	}
 	if v.Key.Key == "" {
-		return "", fmt.Errorf("服务端未返回 Key 明文")
+		return "", lang.Errf("服务端未返回 Key 明文")
 	}
 	return v.Key.Key, nil
 }
@@ -836,7 +837,7 @@ func (c *HeadscaleCP) CreateAPIKey(days int) (string, error) {
 		return "", err
 	}
 	if v.Key == "" {
-		return "", fmt.Errorf("服务端未返回 API Key 明文")
+		return "", lang.Errf("服务端未返回 API Key 明文")
 	}
 	return v.Key, nil
 }
@@ -872,7 +873,7 @@ func (c *HeadscaleCP) DeleteAPIKey(prefix, id string) error {
 // loading ACL from database: acl policy not found。以前这条和网络错误一样被
 // 当成「服务端连不上」，界面于是拿本地缓存顶上并锁住保存，用户看到的策略
 // 其实是上一次的，还以为是线上内容。空就是空，得让界面能分开处理。
-var ErrNoPolicy = errors.New("服务端还没有 ACL 策略")
+var ErrNoPolicy = lang.E("服务端还没有 ACL 策略")
 
 func (c *HeadscaleCP) Policy() (model.Policy, error) {
 	var v struct {
@@ -889,7 +890,7 @@ func (c *HeadscaleCP) Policy() (model.Policy, error) {
 		// reading policy from path "": open : no such file or directory
 		// 这不是客户端问题，直接告诉用户去哪改
 		if strings.Contains(msg, "reading policy from path") || strings.Contains(msg, "no such file or directory") {
-			return model.Policy{}, fmt.Errorf("服务端未配置 ACL 策略文件。在 headscale 的 config.yaml 里加上：\n" +
+			return model.Policy{}, lang.Errf("服务端未配置 ACL 策略文件。在 headscale 的 config.yaml 里加上：\n" +
 				"policy:\n  mode: file\n  path: /etc/headscale/acl.hujson\n" +
 				"然后创建该文件并重启 headscale")
 		}

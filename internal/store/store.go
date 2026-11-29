@@ -3,13 +3,13 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	_ "modernc.org/sqlite"
@@ -468,7 +468,7 @@ func (s *Store) ListPolicyTemplates() ([]PolicyTemplate, error) {
 func (s *Store) SavePolicyTemplate(name, content, source string) (int64, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return 0, fmt.Errorf("模板要有个名字")
+		return 0, lang.Errf("模板要有个名字")
 	}
 	var id int64
 	err := s.db.QueryRow(`SELECT id FROM policy_templates WHERE name=?`, name).Scan(&id)
@@ -498,7 +498,7 @@ func (s *Store) PolicyTemplate(id int64) (PolicyTemplate, error) {
 	err := s.db.QueryRow(`SELECT id,name,content,source,created_at FROM policy_templates WHERE id=?`, id).
 		Scan(&t.ID, &t.Name, &t.Content, &t.Source, &t.At)
 	if err == sql.ErrNoRows {
-		return t, fmt.Errorf("这份模板已经删了")
+		return t, lang.Errf("这份模板已经删了")
 	}
 	return t, err
 }
@@ -590,7 +590,7 @@ func (s *Store) GetPolicyVersion(id int64) (string, error) {
 	var body string
 	err := s.db.QueryRow(`SELECT content FROM policy_history WHERE id=?`, id).Scan(&body)
 	if err != nil {
-		return "", fmt.Errorf("这一版已经不在了")
+		return "", lang.Errf("这一版已经不在了")
 	}
 	return body, nil
 }

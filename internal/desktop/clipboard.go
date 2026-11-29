@@ -1,14 +1,14 @@
 package desktop
 
 import (
-	"errors"
-	"fmt"
 	"log"
 	"os/exec"
 	"strings"
+
+	"github.com/boothua/weft/internal/lang"
 )
 
-var errNoClipTool = errors.New("没找到可用的剪贴板工具")
+var errNoClipTool = lang.Const("没找到可用的剪贴板工具")
 
 // 系统剪贴板。
 //
@@ -42,7 +42,7 @@ func (s *WeftService) ClipboardRead() (string, error) {
 // ClipboardWrite 把文字放进系统剪贴板。
 func (s *WeftService) ClipboardWrite(text string) error {
 	if text == "" {
-		return errors.New("没有可复制的内容")
+		return lang.E("没有可复制的内容")
 	}
 	if s.app != nil && s.app.Clipboard.SetText(text) {
 		return nil
@@ -59,7 +59,7 @@ func (s *WeftService) ClipboardWrite(text string) error {
 	}
 	if strings.TrimRight(back, "\r\n") != strings.TrimRight(text, "\r\n") {
 		log.Printf("[clipboard] 回读不一致：写入 %d 字节，回读 %d 字节", len(text), len(back))
-		return errors.New("剪贴板没接住内容")
+		return lang.E("剪贴板没接住内容")
 	}
 	return nil
 }
@@ -79,5 +79,5 @@ func runCmd(name string, args []string, stdin string) (string, error) {
 }
 
 func clipErr(tool string, err error) error {
-	return fmt.Errorf("调不动剪贴板（%s）：%v", tool, err)
+	return lang.Errf("调不动剪贴板（%s）：%v", tool, err)
 }

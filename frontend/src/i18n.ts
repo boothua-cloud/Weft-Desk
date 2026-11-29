@@ -8,6 +8,7 @@
 // 切换语言只改一个 ref，模板里调过 t() 的地方会跟着重渲染。
 import { computed, ref } from 'vue'
 import { EN } from './i18n.en'
+import { api } from './api'
 
 export type Locale = 'zh' | 'en'
 // 'system' 是跟随系统，存进 localStorage 的也是这个值
@@ -67,6 +68,12 @@ function applyLang() {
   // <html lang> 影响的是系统级行为：字体回退、输入法、朗读。
   // 不设的话英文界面下中文标点会按中文回退，数字字形也跟英文对不上
   document.documentElement.lang = locale.value === 'en' ? 'en' : 'zh-CN'
+  // 后端的报错和托盘菜单也要跟着变，所以把结果推过去。
+  // 用 locale.value 而不是 pref：跟随系统时后端要的是最终结果。
+  // 拿不到后端（比如浏览器里单独开预览页）就算了，界面照常用。
+  try {
+    void Promise.resolve(api.setLanguage(locale.value)).catch(() => {})
+  } catch { /* 同上 */ }
 }
 
 // main.ts 里调一次

@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/netip"
@@ -14,6 +13,7 @@ import (
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 )
@@ -97,26 +97,26 @@ func (s *WeftService) apiKeyStatus() (bool, string) {
 		return false, ""
 	}
 	if controlplane.IsAuthKey(key) {
-		return false, "这是节点注册的 Auth Key，管理接口不认。改用 `headscale apikeys create` 生成的 Key"
+		return false, lang.T("这是节点注册的 Auth Key，管理接口不认。改用 `headscale apikeys create` 生成的 Key")
 	}
 	s.mu.Lock()
 	p := s.keyProbe
 	s.mu.Unlock()
 	if p.key == key {
 		if p.bad {
-			return false, "服务端不认这把 Key（" + p.msg + "）。确认它由 `headscale apikeys create` 生成、没过期"
+			return false, lang.F("服务端不认这把 Key（%s）。确认它由 `headscale apikeys create` 生成、没过期", p.msg)
 		}
 		return true, ""
 	}
 	if !controlplane.LooksLikeAPIKey(key) {
-		return false, "格式不正确：headscale 的管理 Key 以 `hskey-` 开头"
+		return false, lang.T("格式不正确：headscale 的管理 Key 以 `hskey-` 开头")
 	}
 	// 格式对、但还没跟服务端确认过，先不亮入口。
 	// 以前这里乐观返回 true，结果是填一把假的整组菜单都出来，点进去全是 401。
 	if p.at.IsZero() {
-		return false, "正在确认这把 Key 能不能用…"
+		return false, lang.T("正在确认这把 Key 能不能用…")
 	}
-	return false, "还没连上服务端，确认不了这把 Key"
+	return false, lang.T("还没连上服务端，确认不了这把 Key")
 }
 
 // ensureAPIKeyProbe 在后台问一次服务端「这把钥匙收不收」。
@@ -227,18 +227,18 @@ func formatUptime(d time.Duration) string {
 	switch {
 	case days > 0:
 		if hours > 0 {
-			return fmt.Sprintf("%d 天 %d 小时", days, hours)
+			return lang.F("%d 天 %d 小时", days, hours)
 		}
-		return fmt.Sprintf("%d 天", days)
+		return lang.F("%d 天", days)
 	case hours > 0:
 		if mins > 0 {
-			return fmt.Sprintf("%d 小时 %d 分", hours, mins)
+			return lang.F("%d 小时 %d 分", hours, mins)
 		}
-		return fmt.Sprintf("%d 小时", hours)
+		return lang.F("%d 小时", hours)
 	case mins > 0:
-		return fmt.Sprintf("%d 分 %d 秒", mins, secs)
+		return lang.F("%d 分 %d 秒", mins, secs)
 	default:
-		return fmt.Sprintf("%d 秒", secs)
+		return lang.F("%d 秒", secs)
 	}
 }
 
@@ -253,13 +253,13 @@ func (s *WeftService) Connect() (string, error) {
 			hasApp := s.app != nil
 			s.mu.Unlock()
 			if !hasApp {
-				return "", fmt.Errorf("%w：请以管理员身份打开终端后再执行，例如右键「以管理员身份运行」PowerShell", err)
+				return "", lang.Errf("%w：请以管理员身份打开终端后再执行，例如右键「以管理员身份运行」PowerShell", err)
 			}
 			// 先把单实例锁交出去，提权后的新进程才能接管；
 			// 否则新进程会判定「已有实例」而直接退出，用户看到窗口一闪就没。
 			engine.ReleaseSingleInstance()
 			if e := engine.RelaunchElevatedConnect(); e != nil {
-				return "", fmt.Errorf("%s（%v）。也可以先在设置页点「安装」配好登录自启，以后不用再授权", err, e)
+				return "", lang.Errf("%s（%v）。也可以先在设置页点「安装」配好登录自启，以后不用再授权", err, e)
 			}
 			log.Printf("[tunnel] 已请求管理员授权，授权后将以管理员身份重启并自动连接")
 			go func() {
@@ -271,7 +271,7 @@ func (s *WeftService) Connect() (string, error) {
 					app.Quit()
 				}
 			}()
-			return "", fmt.Errorf("创建虚拟网卡要管理员授权。已在系统弹窗里请求，点「是」后云栈会以管理员身份重启并自动连接")
+			return "", lang.Errf("创建虚拟网卡要管理员授权。已在系统弹窗里请求，点「是」后云栈会以管理员身份重启并自动连接")
 		}
 		s.audit("连接隧道", s.engine.Name(), err)
 		return "", err

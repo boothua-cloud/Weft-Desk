@@ -1,6 +1,9 @@
 package desktop
 
-import "github.com/boothua/weft/internal/engine"
+import (
+	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/lang"
+)
 
 // 系统提权助手：安装/移除常驻助手，让连隧道不再每次弹授权。
 
@@ -32,7 +35,7 @@ func (s *WeftService) UninstallHelper() (string, error) {
 
 func helperLabelSafe() string {
 	if h := engine.HelperStatus(); h.Installed {
-		return "已安装"
+		return lang.T("已安装")
 	}
-	return "未安装"
+	return lang.T("未安装")
 }

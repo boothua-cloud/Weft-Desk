@@ -4,7 +4,6 @@ package engine
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"golang.org/x/sys/windows"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -81,7 +81,7 @@ func winTaskExists() bool {
 func InstallHelper() error {
 	exe := selfExe()
 	if exe == "" {
-		return fmt.Errorf("定位自身可执行文件失败")
+		return lang.Errf("定位自身可执行文件失败")
 	}
 	if !IsElevated() {
 		log.Printf("[helper] 未提权，请求管理员授权安装登录自启任务")
@@ -100,14 +100,14 @@ func InstallHelper() error {
 	// 复制一份到 ProgramData（管理员拥有），任务指向副本。
 	dst := helperInstallExe()
 	if dst == "" {
-		return fmt.Errorf("找不到 ProgramData 目录")
+		return lang.Errf("找不到 ProgramData 目录")
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return fmt.Errorf("创建助手目录失败：%w", err)
+		return lang.Errf("创建助手目录失败：%w", err)
 	}
 	if !samePath(exe, dst) {
 		if err := copyFileTo(exe, dst); err != nil {
-			return fmt.Errorf("复制助手到 ProgramData 失败：%w", err)
+			return lang.Errf("复制助手到 ProgramData 失败：%w", err)
 		}
 	}
 	// ProgramData 下默认允许 Users 建文件，这里收紧成只读执行
@@ -118,7 +118,7 @@ func InstallHelper() error {
 		"/TN", winTaskName, "/SC", "ONLOGON", "/RL", "HIGHEST",
 		"/TR", `"`+dst+`"`).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("创建登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
+		return lang.Errf("创建登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
 	}
 	if err := os.WriteFile(helperTargetFile(), []byte(dst), 0o600); err != nil {
 		log.Printf("[helper] 记录任务指向失败（不影响运行）: %v", err)
@@ -137,7 +137,7 @@ func UninstallHelper() error {
 	}
 	out, err := hiddenCommand("schtasks", "/Delete", "/F", "/TN", winTaskName).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("删除登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
+		return lang.Errf("删除登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
 	}
 	_ = os.Remove(helperInstallExe())
 	_ = os.Remove(helperTargetFile())
@@ -177,7 +177,7 @@ func RunPrivilegedAction() (bool, int) {
 func relaunchElevated(action string) error {
 	exe := selfExe()
 	if exe == "" {
-		return fmt.Errorf("定位自身可执行文件失败")
+		return lang.Errf("定位自身可执行文件失败")
 	}
 	verb, err := windows.UTF16PtrFromString("runas")
 	if err != nil {
@@ -197,9 +197,9 @@ func relaunchElevated(action string) error {
 	}
 	if err := windows.ShellExecute(0, verb, file, args, dir, windows.SW_SHOWNORMAL); err != nil {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
-			return fmt.Errorf("已取消管理员授权")
+			return lang.Errf("已取消管理员授权")
 		}
-		return fmt.Errorf("请求管理员授权失败: %w", err)
+		return lang.Errf("请求管理员授权失败: %w", err)
 	}
 	return nil
 }

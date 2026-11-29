@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 )
@@ -131,7 +131,7 @@ func diagTargets() []engine.DiagTarget {
 func (s *WeftService) Diagnose(ip string, port int) (string, error) {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
-		return "", fmt.Errorf("%q 不是有效的 IP", ip)
+		return "", lang.Errf("%q 不是有效的 IP", ip)
 	}
 	if port <= 0 || port > 65535 {
 		port = 22
@@ -140,13 +140,13 @@ func (s *WeftService) Diagnose(ip string, port int) (string, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return "", errors.New("还没连上，先在总览页连接")
+		return "", lang.E("还没连上，先在总览页连接")
 	}
 	d, ok := eng.(interface {
 		DiagPeer(context.Context, netip.Addr, uint16) (model.DiagReport, error)
 	})
 	if !ok {
-		return "", errors.New("当前引擎不支持诊断")
+		return "", lang.E("当前引擎不支持诊断")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -178,21 +178,21 @@ func (s *WeftService) PingPeer(ip string) (string, error) {
 	sample := PingSample{Ms: -1, At: time.Now().Format(time.RFC3339)}
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
-		sample.Err = "不是有效的 IP"
+		sample.Err = lang.T("不是有效的 IP")
 		return toJSON(sample)
 	}
 	s.mu.Lock()
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		sample.Err = "还没连上"
+		sample.Err = lang.T("还没连上")
 		return toJSON(sample)
 	}
 	p, ok := eng.(interface {
 		PingPeer(context.Context, netip.Addr) (float64, error)
 	})
 	if !ok {
-		sample.Err = "当前引擎不支持探测"
+		sample.Err = lang.T("当前引擎不支持探测")
 		return toJSON(sample)
 	}
 	// 单次探测给 4 秒：disco 正常一两百毫秒就回来了，超时这么久基本就是丢了。
@@ -224,19 +224,19 @@ func (s *WeftService) Traffic() (string, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		out.Err = "还没连上"
+		out.Err = lang.T("还没连上")
 		return toJSON(out)
 	}
 	t, ok := eng.(interface {
 		Traffic() (int64, int64, bool)
 	})
 	if !ok {
-		out.Err = "当前引擎不支持流量统计"
+		out.Err = lang.T("当前引擎不支持流量统计")
 		return toJSON(out)
 	}
 	up, down, live := t.Traffic()
 	if !live {
-		out.Err = "隧道没在跑"
+		out.Err = lang.T("隧道没在跑")
 		return toJSON(out)
 	}
 	out.Up, out.Down = up, down

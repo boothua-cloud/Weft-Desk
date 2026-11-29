@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"fmt"
 	"log"
 	"net/netip"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/boothua/weft/internal/lang"
 	wgtun "github.com/tailscale/wireguard-go/tun"
 	"golang.org/x/sys/windows"
 	wgwin "golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
@@ -55,7 +55,7 @@ type winRouter struct {
 
 func (r *winRouter) Prepare() (wgtun.Device, error) {
 	if !IsElevated() {
-		return nil, fmt.Errorf("%w：虚拟网卡由系统网络服务创建，Windows 要求进程具备管理员权限", ErrNeedElevation)
+		return nil, lang.Errf("%w：虚拟网卡由系统网络服务创建，Windows 要求进程具备管理员权限", ErrNeedElevation)
 	}
 	if err := ensureWintunDLL(); err != nil {
 		return nil, err
@@ -64,12 +64,12 @@ func (r *winRouter) Prepare() (wgtun.Device, error) {
 	// 不用先清——Configure 里的 SetIPAddresses / SetRoutes 是整组替换的。
 	dev, err := wgtun.CreateTUN(winIfName, tunMTU)
 	if err != nil {
-		return nil, fmt.Errorf("创建虚拟网卡 %s 失败: %w", winIfName, err)
+		return nil, lang.Errf("创建虚拟网卡 %s 失败: %w", winIfName, err)
 	}
 	luid, ok := deviceLUID(dev)
 	if !ok {
 		_ = dev.Close()
-		return nil, fmt.Errorf("拿不到网卡 %s 的接口标识（LUID），无法配置地址与路由", winIfName)
+		return nil, lang.Errf("拿不到网卡 %s 的接口标识（LUID），无法配置地址与路由", winIfName)
 	}
 	r.dev, r.ifName, r.luid, r.hasLUID = dev, winIfName, luid, true
 	return dev, nil
@@ -102,12 +102,12 @@ func (r *winRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []neti
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.hasLUID {
-		return fmt.Errorf("网卡尚未就绪，无法配置地址")
+		return lang.Errf("网卡尚未就绪，无法配置地址")
 	}
 
 	addr := netip.PrefixFrom(selfIP, 32)
 	if err := r.luid.SetIPAddresses([]netip.Prefix{addr}); err != nil {
-		return fmt.Errorf("设置网卡地址 %s 失败: %w", addr, err)
+		return lang.Errf("设置网卡地址 %s 失败: %w", addr, err)
 	}
 
 	// 接口 metric 压到 5：与本机已有路由同前缀时优先走隧道，而不是被物理网卡抢先。
@@ -139,7 +139,7 @@ func (r *winRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []neti
 		})
 	}
 	if err := r.luid.SetRoutes(data); err != nil {
-		return fmt.Errorf("安装路由失败: %w", err)
+		return lang.Errf("安装路由失败: %w", err)
 	}
 	r.applied = append([]netip.Prefix(nil), routes...)
 	return nil
@@ -207,7 +207,7 @@ func systemRoutes(exceptIface string) []localRoute {
 func ensureWintunDLL() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败: %w", err)
 	}
 	dir := filepath.Dir(exe)
 	if fileExists(filepath.Join(dir, "wintun.dll")) {
@@ -216,5 +216,5 @@ func ensureWintunDLL() error {
 	if root := os.Getenv("SystemRoot"); root != "" && fileExists(filepath.Join(root, "System32", "wintun.dll")) {
 		return nil
 	}
-	return fmt.Errorf("缺少 wintun.dll：请把 wintun.dll（amd64）放到 %s 同目录。发布包应随程序一起分发该文件", dir)
+	return lang.Errf("缺少 wintun.dll：请把 wintun.dll（amd64）放到 %s 同目录。发布包应随程序一起分发该文件", dir)
 }

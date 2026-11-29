@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	wgtun "github.com/tailscale/wireguard-go/tun"
 	"golang.org/x/sys/unix"
 )
@@ -66,7 +67,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	if os.Geteuid() == 0 {
 		dev, err := createTUNDevice()
 		if err != nil {
-			return nil, fmt.Errorf("创建 TUN 失败: %w", err)
+			return nil, lang.Errf("创建 TUN 失败: %w", err)
 		}
 		r.dev = dev
 		r.ifName, _ = dev.Name()
@@ -88,7 +89,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
-		return nil, fmt.Errorf("创建本地通道失败: %w", err)
+		return nil, lang.Errf("创建本地通道失败: %w", err)
 	}
 	_ = os.Chmod(sockPath, 0o600)
 	r.ln, r.ephemeral = ln, true
@@ -108,26 +109,26 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 		_ = os.Remove(sockPath)
 		detail := readTail(elevateLogPath(), 900)
 		if detail == "" {
-			return nil, fmt.Errorf("没有等到管理员助手连回来（授权可能被取消）。可在设置页安装常驻助手，之后不再需要每次授权")
+			return nil, lang.Errf("没有等到管理员助手连回来（授权可能被取消）。可在设置页安装常驻助手，之后不再需要每次授权")
 		}
-		return nil, fmt.Errorf("助手启动失败，授权日志：\n%s", detail)
+		return nil, lang.Errf("助手启动失败，授权日志：\n%s", detail)
 	}
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, fmt.Errorf("助手通道类型异常")
+		return nil, lang.Errf("助手通道类型异常")
 	}
 	file, err := recvFD(uc)
 	if err != nil {
 		_ = uc.Close()
-		return nil, fmt.Errorf("接收网卡句柄失败: %w", err)
+		return nil, lang.Errf("接收网卡句柄失败: %w", err)
 	}
 	var resp helperResponse
 	_ = uc.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, fmt.Errorf("助手未能创建网卡: %s", resp.Error)
+		return nil, lang.Errf("助手未能创建网卡: %s", resp.Error)
 	}
 	_ = uc.SetDeadline(time.Time{})
 
@@ -136,7 +137,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	dev, err := deviceFromFD(file)
 	if err != nil {
 		_ = uc.Close()
-		return nil, fmt.Errorf("接管网卡失败: %w", err)
+		return nil, lang.Errf("接管网卡失败: %w", err)
 	}
 	r.conn, r.dev = uc, dev
 	r.ifName, _ = dev.Name()
@@ -152,7 +153,7 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, nil, "", fmt.Errorf("助手通道类型异常")
+		return nil, nil, "", lang.Errf("助手通道类型异常")
 	}
 	_ = uc.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := json.NewEncoder(uc).Encode(helperRequest{Op: "tun"}); err != nil {
@@ -162,18 +163,18 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	file, err := recvFD(uc)
 	if err != nil {
 		_ = uc.Close()
-		return nil, nil, "", fmt.Errorf("接收网卡句柄失败: %w", err)
+		return nil, nil, "", lang.Errf("接收网卡句柄失败: %w", err)
 	}
 	var resp helperResponse
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, nil, "", fmt.Errorf("助手未能创建网卡: %s", resp.Error)
+		return nil, nil, "", lang.Errf("助手未能创建网卡: %s", resp.Error)
 	}
 	dev, err := deviceFromFD(file)
 	if err != nil {
 		_ = uc.Close()
-		return nil, nil, "", fmt.Errorf("接管网卡失败: %w", err)
+		return nil, nil, "", lang.Errf("接管网卡失败: %w", err)
 	}
 	_ = uc.SetDeadline(time.Time{})
 	return dev, uc, resp.IfName, nil
@@ -187,7 +188,7 @@ func (r *unixRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []net
 		}
 		for _, p := range routes {
 			if err := addRoute(r.ifName, p); err != nil {
-				return fmt.Errorf("添加路由 %s 失败: %w", p, err)
+				return lang.Errf("添加路由 %s 失败: %w", p, err)
 			}
 			r.applied = append(r.applied, p)
 		}
@@ -239,10 +240,10 @@ func (r *unixRouter) roundTrip(req helperRequest) (helperResponse, error) {
 	var resp helperResponse
 	_ = r.conn.SetDeadline(time.Now().Add(20 * time.Second))
 	if err := json.NewEncoder(r.conn).Encode(req); err != nil {
-		return resp, fmt.Errorf("与管理员助手通信失败: %w", err)
+		return resp, lang.Errf("与管理员助手通信失败: %w", err)
 	}
 	if err := json.NewDecoder(r.conn).Decode(&resp); err != nil {
-		return resp, fmt.Errorf("读取管理员助手响应失败: %w", err)
+		return resp, lang.Errf("读取管理员助手响应失败: %w", err)
 	}
 	return resp, nil
 }
@@ -287,20 +288,20 @@ func MaybeRunHelper() bool {
 func runHelper(sockPath string, uid int) error {
 	dev, err := createTUNDevice()
 	if err != nil {
-		return fmt.Errorf("创建 TUN 失败: %w", err)
+		return lang.Errf("创建 TUN 失败: %w", err)
 	}
 	ifName, _ := dev.Name()
 
 	conn, err := net.Dial("unix", sockPath)
 	if err != nil {
 		_ = dev.Close()
-		return fmt.Errorf("连接主进程失败: %w", err)
+		return lang.Errf("连接主进程失败: %w", err)
 	}
 	uc := conn.(*net.UnixConn)
 	defer uc.Close()
 	if err := sendFD(uc, dev.File()); err != nil {
 		_ = dev.Close()
-		return fmt.Errorf("传递网卡句柄失败: %w", err)
+		return lang.Errf("传递网卡句柄失败: %w", err)
 	}
 	if err := json.NewEncoder(uc).Encode(helperResponse{OK: true, IfName: ifName}); err != nil {
 		_ = dev.Close()
@@ -376,11 +377,11 @@ func recvFD(conn *net.UnixConn) (*os.File, error) {
 	}
 	scms, err := unix.ParseSocketControlMessage(oob[:oobn])
 	if err != nil || len(scms) == 0 {
-		return nil, fmt.Errorf("未收到文件描述符")
+		return nil, lang.Errf("未收到文件描述符")
 	}
 	fds, err := unix.ParseUnixRights(&scms[0])
 	if err != nil || len(fds) == 0 {
-		return nil, fmt.Errorf("文件描述符解析失败")
+		return nil, lang.Errf("文件描述符解析失败")
 	}
 	return os.NewFile(uintptr(fds[0]), "weft-tun"), nil
 }
@@ -390,7 +391,7 @@ func recvFD(conn *net.UnixConn) (*os.File, error) {
 func launchElevated(sockPath string) error {
 	self, err := os.Executable()
 	if err != nil {
-		return fmt.Errorf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败: %w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 
@@ -399,18 +400,18 @@ func launchElevated(sockPath string) error {
 		// 先复制到一个私有临时目录再执行，否则脚本会以 Operation not permitted 退出。
 		tmpDir, err := os.MkdirTemp("", "weft-elevate-")
 		if err != nil {
-			return fmt.Errorf("创建临时目录失败: %w", err)
+			return lang.Errf("创建临时目录失败: %w", err)
 		}
 		defer os.RemoveAll(tmpDir)
 		runSelf, err := copySelfToTemp(tmpDir)
 		if err != nil {
-			return fmt.Errorf("准备助手二进制失败: %w", err)
+			return lang.Errf("准备助手二进制失败: %w", err)
 		}
 		// root 执行之前先对一遍 hash：从「文件写好」到「root 复制它」之间
 		// 有窗口期，光靠目录权限拦不住同用户的进程。
 		sum, err := fileSHA256(runSelf)
 		if err != nil {
-			return fmt.Errorf("计算助手校验值失败: %w", err)
+			return lang.Errf("计算助手校验值失败: %w", err)
 		}
 		script := fmt.Sprintf("#!/bin/sh\nset -e\n[ \"$(%s)\" = %q ] || { echo '助手二进制校验失败' >&2; exit 1; }\nexec %s %s --sock %s --uid %s\n",
 			shasumCmd(shQuote(runSelf)), sum,
@@ -436,7 +437,7 @@ func launchElevated(sockPath string) error {
 			cmd.Stdout, cmd.Stderr = logFile, logFile
 		}
 		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("启动授权对话框失败: %w", err)
+			return lang.Errf("启动授权对话框失败: %w", err)
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
@@ -447,7 +448,7 @@ func launchElevated(sockPath string) error {
 			if msg == "" {
 				msg = "已取消或未授予权限"
 			}
-			return fmt.Errorf("管理员授权失败：%s", msg)
+			return lang.Errf("管理员授权失败：%s", msg)
 		case <-time.After(2 * time.Second):
 			go func() { <-done }()
 			return nil
@@ -457,14 +458,14 @@ func launchElevated(sockPath string) error {
 	if _, err := exec.LookPath("pkexec"); err == nil {
 		cmd := exec.Command("pkexec", self, helperFlag, "--sock", sockPath, "--uid", uid)
 		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("启动 pkexec 失败: %w", err)
+			return lang.Errf("启动 pkexec 失败: %w", err)
 		}
 		go func() { _ = cmd.Wait() }()
 		return nil
 	}
 	cmd := exec.Command("sudo", "-n", self, helperFlag, "--sock", sockPath, "--uid", uid)
 	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("无法提权：请安装 polkit/pkexec，或以 root 运行 Weft")
+		return lang.Errf("无法提权：请安装 polkit/pkexec，或以 root 运行 Weft")
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil

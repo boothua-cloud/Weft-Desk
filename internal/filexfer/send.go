@@ -7,7 +7,6 @@ package filexfer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/boothua/weft/internal/lang"
 )
 
 // DialFunc 和引擎的 dialFunc 形状一致，直接传进来即可。
@@ -37,7 +38,7 @@ func Ping(ctx context.Context, dial DialFunc, ip string, port int) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("对方返回 %s", resp.Status)
+		return lang.Errf("对方返回 %s", resp.Status)
 	}
 	return nil
 }
@@ -52,16 +53,16 @@ func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, 
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return 0, fmt.Errorf("读不了这个文件：%v", err)
+		return 0, lang.Errf("读不了这个文件：%v", err)
 	}
 	if st.IsDir() {
-		return 0, errors.New("这是文件夹，先打包再发")
+		return 0, lang.E("这是文件夹，先打包再发")
 	}
 	if st.Size() == 0 {
-		return 0, errors.New("文件是空的")
+		return 0, lang.E("文件是空的")
 	}
 	if st.Size() > maxSize {
-		return 0, fmt.Errorf("文件超过 %d GB，分卷再发", maxSize>>30)
+		return 0, lang.Errf("文件超过 %d GB，分卷再发", maxSize>>30)
 	}
 
 	target := baseURL(ip, port) + "/v1/file?name=" + url.QueryEscape(filepath.Base(path))
@@ -77,7 +78,7 @@ func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, 
 	resp, err := client(dial).Do(req)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			return body.sent, errors.New("已取消")
+			return body.sent, lang.E("已取消")
 		}
 		return body.sent, dialError(err)
 	}
@@ -137,27 +138,27 @@ func dialError(err error) error {
 	var op *net.OpError
 	if errors.As(err, &op) {
 		if op.Timeout() {
-			return errors.New("连不上对方，可能不在线或者不在同一个网段")
+			return lang.E("连不上对方，可能不在线或者不在同一个网段")
 		}
 	}
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "connection refused"):
-		return errors.New("对方的文件互传没开着")
+		return lang.E("对方的文件互传没开着")
 	case strings.Contains(s, "no route to host"), strings.Contains(s, "i/o timeout"):
-		return errors.New("连不上对方，检查两边隧道是否在线")
+		return lang.E("连不上对方，检查两边隧道是否在线")
 	}
-	return fmt.Errorf("发送失败：%v", err)
+	return lang.Errf("发送失败：%v", err)
 }
 
 func friendlyOpenError(err error) error {
 	switch {
 	case os.IsNotExist(err):
-		return errors.New("文件不在了")
+		return lang.E("文件不在了")
 	case os.IsPermission(err):
-		return errors.New("没有读取权限")
+		return lang.E("没有读取权限")
 	}
-	return fmt.Errorf("读不了这个文件：%v", err)
+	return lang.Errf("读不了这个文件：%v", err)
 }
 
 type progressReader struct {

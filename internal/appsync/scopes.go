@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -51,7 +52,7 @@ func lookupScope(id string) (scopeDef, error) {
 			return d, nil
 		}
 	}
-	return scopeDef{}, fmt.Errorf("这个版本还不支持同步「%s」", id)
+	return scopeDef{}, lang.Errf("这个版本还不支持同步「%s」", id)
 }
 
 // ScopeLabel 给界面和记录用。认不出来的原样回。

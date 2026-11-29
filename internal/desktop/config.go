@@ -10,6 +10,7 @@ import (
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/controlplane"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/store"
@@ -124,7 +125,7 @@ func (s *WeftService) SwitchProfile(id string) error {
 		}
 	}
 	if idx < 0 {
-		return fmt.Errorf("没有这个服务端配置")
+		return lang.Errf("没有这个服务端配置")
 	}
 
 	// 1) 当前凭证存回旧 profile
@@ -178,7 +179,7 @@ func (s *WeftService) SwitchProfile(id string) error {
 func (s *WeftService) SaveProfile(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("给这个服务端起个名字")
+		return lang.Errf("给这个服务端起个名字")
 	}
 	s.mu.Lock()
 	cfg := s.cfg
@@ -211,7 +212,7 @@ func (s *WeftService) SaveProfile(name string) error {
 		s.mu.Unlock()
 		return s.SwitchProfile(id)
 	}
-	return fmt.Errorf("先把当前服务端的凭证填好再保存")
+	return lang.Errf("先把当前服务端的凭证填好再保存")
 }
 
 // DeleteProfile 删掉一个服务端（不能删当前激活的）。
@@ -237,10 +238,10 @@ func (s *WeftService) DeleteProfile(ctx context.Context, id string) error {
 		keep = append(keep, p)
 	}
 	if !found {
-		return fmt.Errorf("没有这个服务端配置")
+		return lang.Errf("没有这个服务端配置")
 	}
 	if len(keep) == 0 {
-		return fmt.Errorf("至少保留一个服务端")
+		return lang.Errf("至少保留一个服务端")
 	}
 
 	// 删的是当前这个：先把隧道断掉，再把激活项换成剩下的第一个
@@ -328,7 +329,7 @@ func (s *WeftService) SaveProfileRaw(ctx context.Context, raw string) (string, e
 	in.Name = strings.TrimSpace(in.Name)
 	in.BaseURL = strings.TrimSpace(in.BaseURL)
 	if in.Name == "" {
-		return "", fmt.Errorf("给这个服务端起个名字")
+		return "", lang.Errf("给这个服务端起个名字")
 	}
 	base, plain, err := controlplane.ValidateBaseURL(in.BaseURL)
 	if err != nil {
@@ -437,7 +438,7 @@ func (s *WeftService) SaveProfileRaw(ctx context.Context, raw string) (string, e
 func (s *WeftService) RenameProfile(id, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("名字不能为空")
+		return lang.Errf("名字不能为空")
 	}
 	s.mu.Lock()
 	cfg := s.cfg
@@ -451,7 +452,7 @@ func (s *WeftService) RenameProfile(id, name string) error {
 		}
 	}
 	if !hit {
-		return fmt.Errorf("没有这个服务端配置")
+		return lang.Errf("没有这个服务端配置")
 	}
 	if err := s.store.SaveConfig(cfg); err != nil {
 		return err
@@ -479,7 +480,7 @@ func syncProfileFromConfig(c *model.Config) {
 			c.Profiles[i].ControlPlane = c.ControlPlane
 		}
 		if c.Profiles[i].Name == "" {
-			c.Profiles[i].Name = store.ProfileLabel(c.BaseURL, "服务端")
+			c.Profiles[i].Name = store.ProfileLabel(c.BaseURL, lang.T("服务端"))
 		}
 		return
 	}

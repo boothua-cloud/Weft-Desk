@@ -90,7 +90,7 @@ function csvCell(v: string): string {
 async function exportCSV() {
   const rows = [[t('时间'), t('动作'), t('对象'), t('服务端'), t('结果'), t('错误')]]
   for (const { e } of shown.value) {
-    rows.push([fmtWhen(e.time), e.action, e.target || e.detail, e.profile, e.result === 'fail' ? t('失败') : t('成功'), e.error])
+    rows.push([fmtWhen(e.time), t(e.action), e.target || e.detail, e.profile, e.result === 'fail' ? t('失败') : t('成功'), e.error])
   }
   const body = '\ufeff' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
   const name = `weft-audit-${new Date().toISOString().slice(0, 10)}.csv`
@@ -144,7 +144,7 @@ async function exportCSV() {
             <tr :class="{ 'fail-row': e.result === 'fail', clickable: !!e.error }"
                 @click="e.error && toggleRow(i)">
               <td class="mono" style="font-size:11px">{{ fmtWhen(e.time) }}</td>
-              <td>{{ e.action }}</td>
+              <td>{{ t(e.action) }}</td>
               <td>
                 <div class="cell-main" style="font-size:11.5px">{{ e.target || e.detail || '—' }}</div>
                 <div v-if="e.error && openRow !== i" class="cell-sub truncate">{{ e.error }}</div>

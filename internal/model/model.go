@@ -12,21 +12,21 @@ import (
 
 type Config struct {
 	// ControlPlane 仅保留字段兼容旧配置，固定为 headscale。
-	ControlPlane   string `json:"controlPlane"`
-	BaseURL        string `json:"baseURL"`
-	Tailnet        string `json:"tailnet"`
-	AuthMode       string `json:"authMode"`      // apikey | oauth
-	APIStyle       string `json:"apiStyle"`      // auto | v1 | v2
-	TunnelEngine   string `json:"tunnelEngine"`  // 已固定为 system，保留字段只为兼容旧配置
-	Hostname       string `json:"hostname"`      // 内嵌节点在 tailnet 里的名字
+	ControlPlane string `json:"controlPlane"`
+	BaseURL      string `json:"baseURL"`
+	Tailnet      string `json:"tailnet"`
+	AuthMode     string `json:"authMode"`     // apikey | oauth
+	APIStyle     string `json:"apiStyle"`     // auto | v1 | v2
+	TunnelEngine string `json:"tunnelEngine"` // 已固定为 system，保留字段只为兼容旧配置
+	Hostname     string `json:"hostname"`     // 内嵌节点在 tailnet 里的名字
 	// AdvertiseRoutes 是这台机器向外通告的子网（192.168.1.0/24 这种）。
 	// 通告出去只是让对端知道怎么走，本机还得开转发和 NAT 才真能通。
 	AdvertiseRoutes []string `json:"advertiseRoutes"`
-	AllowInsecure  bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
-	AuthKey        string `json:"authKey"`       // 隧道注册用，存钥匙串
-	AutoConnect    bool   `json:"autoConnect"`
-	AutoReconnect  bool   `json:"autoReconnect"`
-	MinimizeToTray bool   `json:"minimizeToTray"`
+	AllowInsecure   bool     `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
+	AuthKey         string   `json:"authKey"`       // 隧道注册用，存钥匙串
+	AutoConnect     bool     `json:"autoConnect"`
+	AutoReconnect   bool     `json:"autoReconnect"`
+	MinimizeToTray  bool     `json:"minimizeToTray"`
 	// PreviewChannel 打开后，检查更新时把预发布版（含 -rc）也算候选。
 	PreviewChannel  bool   `json:"previewChannel"`
 	Demo            bool   `json:"demo"`            // 已移除，恒为 false，保留字段只为兼容旧配置

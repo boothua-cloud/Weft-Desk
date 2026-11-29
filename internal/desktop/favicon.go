@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
-	"errors"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"golang.org/x/net/html"
 )
 
@@ -47,7 +47,7 @@ var iconClient = &http.Client{
 	},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 3 {
-			return errors.New("重定向次数太多")
+			return lang.E("重定向次数太多")
 		}
 		return nil
 	},
@@ -107,7 +107,7 @@ func fetchSiteIcon(raw string) (string, error) {
 	}
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("地址解析不了：%s", raw)
+		return "", lang.Errf("地址解析不了：%s", raw)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), iconBudget)
@@ -145,7 +145,7 @@ func fetchSiteIcon(raw string) (string, error) {
 	}
 	if best == "" {
 		if lastErr == nil {
-			lastErr = errors.New("页面里没有声明图标")
+			lastErr = lang.E("页面里没有声明图标")
 		}
 		return "", lastErr
 	}
@@ -185,7 +185,7 @@ func fetchIconAt(ctx context.Context, raw string) (string, int, error) {
 	w, h := imageDims(b)
 	// 1×1 的追踪像素常被当成图标返回，贴在卡片上就是一个透明洞
 	if w > 0 && h > 0 && (w < 16 || h < 16) {
-		return "", 0, fmt.Errorf("图标只有 %d×%d", w, h)
+		return "", 0, lang.Errf("图标只有 %d×%d", w, h)
 	}
 	data, err := iconDataURL(b)
 	if err != nil {
@@ -208,7 +208,7 @@ func fetchHTML(ctx context.Context, target string) (*html.Node, string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("页面 HTTP %d", resp.StatusCode)
+		return nil, "", lang.Errf("页面 HTTP %d", resp.StatusCode)
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, pageMaxBytes))
 	if err != nil {
@@ -357,10 +357,10 @@ func maxInt(a, b int) int {
 // 那种情况这里会直接判成「不是图片」。
 func iconDataURL(b []byte) (string, error) {
 	if len(b) == 0 {
-		return "", errors.New("图标是空的")
+		return "", lang.E("图标是空的")
 	}
 	if len(b) > iconMaxBytes {
-		return "", fmt.Errorf("图标超过 %d KB", iconMaxBytes>>10)
+		return "", lang.Errf("图标超过 %d KB", iconMaxBytes>>10)
 	}
 	mime := http.DetectContentType(b)
 	switch mime {
@@ -370,7 +370,7 @@ func iconDataURL(b []byte) (string, error) {
 		if isSVG(b) {
 			mime = "image/svg+xml"
 		} else {
-			return "", fmt.Errorf("不是图片（%s）", mime)
+			return "", lang.Errf("不是图片（%s）", mime)
 		}
 	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b), nil

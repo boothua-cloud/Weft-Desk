@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
 )
@@ -86,10 +87,10 @@ func (s *WeftService) SaveForward(raw string) error {
 		r.ID = fmt.Sprintf("fwd-%d", time.Now().UnixNano())
 	}
 	if strings.TrimSpace(r.Name) == "" || strings.TrimSpace(r.Target) == "" {
-		return fmt.Errorf("名称和目标地址不能为空")
+		return lang.Errf("名称和目标地址不能为空")
 	}
 	if r.TargetPort < 1 || r.TargetPort > 65535 || r.LocalPort < 1 || r.LocalPort > 65535 {
-		return fmt.Errorf("端口必须是 1–65535")
+		return lang.Errf("端口必须是 1–65535")
 	}
 	if r.Kind == "" {
 		r.Kind = "custom"
@@ -125,13 +126,13 @@ func (s *WeftService) ToggleForward(id string, enabled bool) error {
 			return s.syncForwards()
 		}
 	}
-	return fmt.Errorf("未找到规则: %s", id)
+	return lang.Errf("未找到规则: %s", id)
 }
 
 // SetForwardOptions 一次保存三个全局开关，避免多次写库。
 func (s *WeftService) SetForwardOptions(autoForward, socksEnabled bool, socksPort int) error {
 	if socksPort < 1 || socksPort > 65535 {
-		return fmt.Errorf("SOCKS5 端口必须是 1–65535")
+		return lang.Errf("SOCKS5 端口必须是 1–65535")
 	}
 	s.mu.Lock()
 	c := s.cfg
@@ -154,7 +155,7 @@ func (s *WeftService) SetForwardBind(bind string) error {
 	c := s.cfg
 	c.ForwardBind = bind
 	s.mu.Unlock()
-	label := map[string]string{"127.0.0.1": "仅本机", "0.0.0.0": "同网段可达"}[bind]
+	label := map[string]string{"127.0.0.1": lang.T("仅本机"), "0.0.0.0": lang.T("同网段可达")}[bind]
 	if err := s.store.SaveConfig(c); err != nil {
 		s.audit("转发监听", label, err)
 		return err
@@ -190,25 +191,25 @@ func (s *WeftService) ForwardSnippet(id string) (string, error) {
 			return netio.Snippets(r, port)
 		}
 	}
-	return "", fmt.Errorf("未找到规则: %s", id)
+	return "", lang.Errf("未找到规则: %s", id)
 }
 
 // TestPeer 用 TCP 直接探目标端口。默认走系统路由（TUN），
 // 也可以指定 netstack 走进程内栈，用来区分「TUN 层不通」和「网络层不通」。
 func (s *WeftService) TestPeer(host string, port int, via string) (string, error) {
 	if host == "" || port < 1 || port > 65535 {
-		return "", fmt.Errorf("请填主机与端口")
+		return "", lang.Errf("请填主机与端口")
 	}
 	s.mu.Lock()
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return "", fmt.Errorf("引擎尚未就绪")
+		return "", lang.Errf("引擎尚未就绪")
 	}
 	var d model.DialFunc
-	label := "系统 TUN"
+	label := lang.T("系统 TUN")
 	if via == "netstack" {
-		label = "netstack 用户态"
+		label = lang.T("netstack 用户态")
 		if nd, ok := eng.(interface{ NetstackDialer() model.DialFunc }); ok {
 			d = nd.NetstackDialer()
 		}
@@ -216,7 +217,7 @@ func (s *WeftService) TestPeer(host string, port int, via string) (string, error
 	if d == nil {
 		d = eng.Dialer()
 		if via == "netstack" {
-			label = eng.Name() + " 引擎"
+			label = lang.F("%s 引擎", eng.Name())
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -224,10 +225,10 @@ func (s *WeftService) TestPeer(host string, port int, via string) (string, error
 	start := time.Now()
 	conn, err := d(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
-		return "", fmt.Errorf("%s:%d 连接失败（%v，%s）：%w",
+		return "", lang.Errf("%s:%d 连接失败（%v，%s）：%w",
 			host, port, time.Since(start).Round(time.Millisecond), label, err)
 	}
 	_ = conn.Close()
-	return fmt.Sprintf("%s:%d 连接成功，耗时 %v（%s）",
+	return lang.F("%s:%d 连接成功，耗时 %v（%s）",
 		host, port, time.Since(start).Round(time.Millisecond), label), nil
 }

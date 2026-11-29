@@ -15,6 +15,7 @@ import (
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -35,7 +36,7 @@ func (s *WeftService) ExportText(ctx context.Context, filename, content string) 
 		return "", errNotMainWindow
 	}
 	ext := strings.ToLower(filepath.Ext(filename))
-	path, err := s.pickSavePath("导出到文件", filename, fileFilter(ext))
+	path, err := s.pickSavePath(lang.T("导出到文件"), filename, fileFilter(ext))
 	if err != nil {
 		return "", err
 	}
@@ -53,11 +54,11 @@ func (s *WeftService) ExportText(ctx context.Context, filename, content string) 
 func fileFilter(ext string) []application.FileFilter {
 	switch ext {
 	case ".csv":
-		return []application.FileFilter{{DisplayName: "CSV 文件", Pattern: "*.csv"}}
+		return []application.FileFilter{{DisplayName: lang.T("CSV 文件"), Pattern: "*.csv"}}
 	case ".zip":
-		return []application.FileFilter{{DisplayName: "ZIP 压缩包", Pattern: "*.zip"}}
+		return []application.FileFilter{{DisplayName: lang.T("ZIP 压缩包"), Pattern: "*.zip"}}
 	case ".json":
-		return []application.FileFilter{{DisplayName: "JSON 文件", Pattern: "*.json"}}
+		return []application.FileFilter{{DisplayName: lang.T("JSON 文件"), Pattern: "*.json"}}
 	}
 	return nil
 }
@@ -71,7 +72,7 @@ func (s *WeftService) pickSavePath(title, defaultName string, filters []applicat
 	if app == nil {
 		dir := downloadDir()
 		if dir == "" {
-			return "", fmt.Errorf("找不到可写的目录")
+			return "", lang.Errf("找不到可写的目录")
 		}
 		return filepath.Join(dir, defaultName), nil
 	}
@@ -141,7 +142,7 @@ func (s *WeftService) ExportDiagBundle(ctx context.Context) (string, error) {
 	}
 
 	name := "weft-diag-" + now.Format("20060102-150405") + ".zip"
-	path, err := s.pickSavePath("保存诊断包", name, fileFilter(".zip"))
+	path, err := s.pickSavePath(lang.T("保存诊断包"), name, fileFilter(".zip"))
 	if err != nil {
 		return "", err
 	}
@@ -197,7 +198,7 @@ func (s *WeftService) bundleFiles(ctx context.Context, now time.Time) ([]bundleF
 	logTail := tailLog(800)
 	files = append(files, bundleFile{bundleLog, []byte(strings.Join(redactLines(logTail), "\n") + "\n")})
 
-	notes := fmt.Sprintf("自检 %d 行、诊断 %d 行、日志 %d 行", len(strings.Split(self, "\n")), len(diagLines), len(logTail))
+	notes := lang.F("自检 %d 行、诊断 %d 行、日志 %d 行", len(strings.Split(self, "\n")), len(diagLines), len(logTail))
 	return files, notes
 }
 
@@ -216,7 +217,7 @@ func (s *WeftService) selfCheckJSON(timeout time.Duration) string {
 	case out := <-done:
 		return out
 	case <-time.After(timeout):
-		return fmt.Sprintf(`{"error":"自检超时（%s）"}`, timeout)
+		return fmt.Sprintf(`{"error":%q}`, lang.F("自检超时（%s）", timeout))
 	}
 }
 
@@ -224,19 +225,19 @@ func (s *WeftService) selfCheckJSON(timeout time.Duration) string {
 // 这本身也是有用信息：说明问题在隧道之前。
 func diagSnapshot(eng engine.TunnelEngine, timeout time.Duration) []string {
 	if eng == nil {
-		return []string{"引擎还没创建，隧道未启动"}
+		return []string{lang.T("引擎还没创建，隧道未启动")}
 	}
 	dumper, ok := eng.(interface {
 		DiagDump(context.Context, []engine.DiagTarget) []string
 	})
 	if !ok {
-		return []string{"当前引擎 " + eng.Name() + " 不支持分层诊断"}
+		return []string{lang.F("当前引擎 %s 不支持分层诊断", eng.Name())}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	lines := dumper.DiagDump(ctx, []engine.DiagTarget{})
 	if len(lines) == 0 {
-		lines = []string{"没有输出"}
+		lines = []string{lang.T("没有输出")}
 	}
 	return lines
 }
@@ -245,12 +246,12 @@ func diagSnapshot(eng engine.TunnelEngine, timeout time.Duration) []string {
 func tailLog(n int) []string {
 	dir := appinfo.DataDir()
 	if dir == "" {
-		return []string{"读不到数据目录"}
+		return []string{lang.T("读不到数据目录")}
 	}
 	path := filepath.Join(dir, "weft.log")
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return []string{"读不到日志：" + err.Error()}
+		return []string{lang.F("读不到日志：%s", err)}
 	}
 	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
 	if len(lines) > n {

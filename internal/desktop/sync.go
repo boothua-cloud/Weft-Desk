@@ -5,7 +5,6 @@ package desktop
 
 import (
 	"encoding/json"
-	"fmt"
 	"log"
 	"net"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appsync"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -69,7 +69,7 @@ func (s *WeftService) GetSync() (string, error) {
 // SetSync 开关同步并立即生效。端口改了会重启监听。
 func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
 	if port < 1024 || port > 65535 {
-		return "", fmt.Errorf("端口要在 1024–65535 之间")
+		return "", lang.Errf("端口要在 1024–65535 之间")
 	}
 	s.mu.Lock()
 	c := s.cfg
@@ -98,10 +98,10 @@ func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
 func (s *WeftService) RotateSyncToken() (string, error) {
 	t := appsync.NewToken()
 	if t == "" {
-		return "", fmt.Errorf("生成同步码失败")
+		return "", lang.Errf("生成同步码失败")
 	}
 	if err := secret.Set(secret.Sync, t); err != nil {
-		return "", fmt.Errorf("同步码写入钥匙串失败: %w", err)
+		return "", lang.Errf("同步码写入钥匙串失败: %w", err)
 	}
 	if ss := s.syncSrv; ss != nil {
 		ss.Stop()
@@ -135,7 +135,7 @@ func (s *WeftService) stopSyncServer() {
 func (s *WeftService) PreviewSync(target, token string, scopes []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	p, err := ss.Preview(target, token, scopes)
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *WeftService) PreviewSync(target, token string, scopes []string) (string
 func (s *WeftService) PullSync(target, token string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	res, err := ss.Pull(target, token, scopes, keys)
 	s.logSync("pull", target, scopes, res, err)
@@ -166,7 +166,7 @@ func (s *WeftService) PullSync(target, token string, scopes, keys []string) (str
 func (s *WeftService) PushSync(target, token string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	res, err := ss.Push(target, token, scopes, keys)
 	s.logSync("push", target, scopes, res, err)
@@ -181,7 +181,7 @@ func (s *WeftService) PushSync(target, token string, scopes, keys []string) (str
 func (s *WeftService) RequestSync(target, kind string, scopes, keys []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	res, err := ss.Request(target, kind, scopes, keys)
 	s.logSync(kind, target, scopes, res, err)
@@ -233,11 +233,11 @@ func (s *WeftService) ClearSyncLog() error {
 func (s *WeftService) ExportConfig(scopes, keys []string, password string) (string, error) {
 	password = strings.TrimSpace(password)
 	if len([]rune(password)) < 6 {
-		return "", fmt.Errorf("密码至少 6 位")
+		return "", lang.Errf("密码至少 6 位")
 	}
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("还没准备好，稍等一下")
+		return "", lang.Errf("还没准备好，稍等一下")
 	}
 	plain, err := ss.Export(scopes, keys)
 	if err != nil {
@@ -253,10 +253,10 @@ func (s *WeftService) ExportConfig(scopes, keys []string, password string) (stri
 	if err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("云栈配置-%s.weft.json", time.Now().Format("20060102-1504"))
-	path, err := s.pickSavePath("导出配置", name, []application.FileFilter{
-		{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
-		{DisplayName: "JSON 文件", Pattern: "*.json"},
+	name := lang.F("云栈配置-%s.weft.json", time.Now().Format("20060102-1504"))
+	path, err := s.pickSavePath(lang.T("导出配置"), name, []application.FileFilter{
+		{DisplayName: lang.T("云栈配置文件"), Pattern: "*.weft.json"},
+		{DisplayName: lang.T("JSON 文件"), Pattern: "*.json"},
 	})
 	if err != nil {
 		return "", err
@@ -265,7 +265,7 @@ func (s *WeftService) ExportConfig(scopes, keys []string, password string) (stri
 		return "", nil
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", fmt.Errorf("写不了这个位置：%v", err)
+		return "", lang.Errf("写不了这个位置：%v", err)
 	}
 	// 权限只给本人：密码只挡内容，不挡文件名
 	_ = os.Chmod(path, 0o600)
@@ -359,16 +359,16 @@ func (s *WeftService) pickConfigPath() (string, error) {
 	app := s.app
 	s.mu.Unlock()
 	if app == nil {
-		return "", fmt.Errorf("没找到主窗口")
+		return "", lang.Errf("没找到主窗口")
 	}
 	picked, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
-		Title:                   "导入配置",
+		Title:                   lang.T("导入配置"),
 		CanChooseFiles:          true,
 		CanChooseDirectories:    false,
 		AllowsMultipleSelection: false,
 		Filters: []application.FileFilter{
-			{DisplayName: "云栈配置文件", Pattern: "*.weft.json"},
-			{DisplayName: "JSON 文件", Pattern: "*.json"},
+			{DisplayName: lang.T("云栈配置文件"), Pattern: "*.weft.json"},
+			{DisplayName: lang.T("JSON 文件"), Pattern: "*.json"},
 		},
 	}).PromptForSingleSelection()
 	if err != nil {
@@ -392,7 +392,7 @@ func (s *WeftService) PreviewConfig(path, password string) (string, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("读不了 %s", filepath.Base(path))
+		return "", lang.Errf("读不了 %s", filepath.Base(path))
 	}
 	// 加了密码的文件先要密码，解开才算得出清单
 	if appsync.IsSealed(data) && password == "" {
@@ -430,7 +430,7 @@ func (s *WeftService) PreviewConfig(path, password string) (string, error) {
 func (s *WeftService) ImportConfig(path, password string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("还没准备好，稍等一下")
+		return "", lang.Errf("还没准备好，稍等一下")
 	}
 	if strings.TrimSpace(path) == "" {
 		picked, err := s.pickConfigPath()
@@ -444,7 +444,7 @@ func (s *WeftService) ImportConfig(path, password string) (string, error) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("读不了 %s", filepath.Base(path))
+		return "", lang.Errf("读不了 %s", filepath.Base(path))
 	}
 	// 先问密码再动手：密码错的时候什么都不该落库
 	if appsync.IsSealed(data) && password == "" {
@@ -473,7 +473,7 @@ func (s *WeftService) ImportConfig(path, password string) (string, error) {
 	}
 	s.logSync("import", filepath.Base(path), scopes, res, nil)
 	s.store.AddAudit("", "导入配置",
-		fmt.Sprintf("从 %s 导入：新增 %d、更新 %d", filepath.Base(path), res.Added, res.Updated), nil)
+		lang.F("从 %s 导入：新增 %d、更新 %d", filepath.Base(path), res.Added, res.Updated), nil)
 	return toJSON(importOutcome{Result: &res})
 }
 
@@ -482,7 +482,7 @@ func (s *WeftService) ImportConfig(path, password string) (string, error) {
 func (s *WeftService) RequestPreviewSync(target string, scopes []string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	p, err := ss.RequestPreview(target, scopes)
 	if err != nil {
@@ -511,22 +511,22 @@ func (s *WeftService) SyncInbox() (string, error) {
 func (s *WeftService) AnswerSyncRequest(id string, allow bool) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", fmt.Errorf("同步还没准备好")
+		return "", lang.Errf("同步还没准备好")
 	}
 	req, err := ss.Answer(id, allow)
 	if err != nil {
 		return "", err
 	}
-	verb := "拒绝了"
+	verb := lang.T("拒绝了")
 	if allow {
-		verb = "同意了"
+		verb = lang.T("同意了")
 	}
-	kind := "读取本机数据"
+	kind := lang.T("读取本机数据")
 	if req.Kind == "push" {
-		kind = "往本机写入数据"
+		kind = lang.T("往本机写入数据")
 	}
 	s.store.AddAudit("", "确认传输请求",
-		fmt.Sprintf("%s来自 %s 的%s（%s）", verb, req.Host, kind, appsync.ScopeLabels(req.Scopes)), nil)
+		lang.F("%s来自 %s 的%s（%s）", verb, req.Host, kind, appsync.ScopeLabels(req.Scopes)), nil)
 	return toJSON(req)
 }
 
@@ -554,7 +554,7 @@ func (s *WeftService) listenTailnet(port int) (net.Listener, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return nil, fmt.Errorf("隧道还没起来")
+		return nil, lang.Errf("隧道还没起来")
 	}
 	return eng.ListenTailnet(port)
 }

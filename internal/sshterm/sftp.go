@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/pkg/sftp"
 )
@@ -26,7 +27,7 @@ func (s *Session) SFTP() (*sftp.Client, error) {
 	}
 	c, err := sftp.NewClient(s.client)
 	if err != nil {
-		return nil, fmt.Errorf("服务器不支持 SFTP：%v", err)
+		return nil, lang.Errf("服务器不支持 SFTP：%v", err)
 	}
 	s.sftp = c
 	return c, nil
@@ -56,7 +57,7 @@ func (s *Session) ListDir(p string) (string, []model.SshFile, error) {
 	entries, err := c.ReadDir(p)
 	if err != nil {
 		s.dropSFTP()
-		return p, nil, fmt.Errorf("打不开 %s：%v", p, err)
+		return p, nil, lang.Errf("打不开 %s：%v", p, err)
 	}
 	out := make([]model.SshFile, 0, len(entries))
 	for _, e := range entries {
@@ -118,7 +119,7 @@ func (s *Session) Mkdir(p string) error {
 		return err
 	}
 	if err := c.Mkdir(p); err != nil {
-		return fmt.Errorf("建不了目录：%v", err)
+		return lang.Errf("建不了目录：%v", err)
 	}
 	return nil
 }
@@ -131,12 +132,12 @@ func (s *Session) Remove(p string, dir bool) error {
 	}
 	if dir {
 		if err := c.RemoveDirectory(p); err != nil {
-			return fmt.Errorf("删不掉目录（要先把里面的东西删空）：%v", err)
+			return lang.Errf("删不掉目录（要先把里面的东西删空）：%v", err)
 		}
 		return nil
 	}
 	if err := c.Remove(p); err != nil {
-		return fmt.Errorf("删不掉文件：%v", err)
+		return lang.Errf("删不掉文件：%v", err)
 	}
 	return nil
 }
@@ -158,7 +159,7 @@ func (s *Session) Rename(from, to string) error {
 func (s *Session) execRemote(cmd string) error {
 	sess, err := s.client.NewSession()
 	if err != nil {
-		return fmt.Errorf("开不了新的会话：%v", err)
+		return lang.Errf("开不了新的会话：%v", err)
 	}
 	defer sess.Close()
 	out, err := sess.CombinedOutput(cmd)
@@ -186,10 +187,10 @@ func (s *Session) Copy(from, to string) error {
 		return err
 	}
 	if _, err := c.Lstat(to); err == nil {
-		return fmt.Errorf("目标位置已有同名项")
+		return lang.Errf("目标位置已有同名项")
 	}
 	if err := s.execRemote("cp -a -- " + shellQuote(from) + " " + shellQuote(to)); err != nil {
-		return fmt.Errorf("复制失败：%v", err)
+		return lang.Errf("复制失败：%v", err)
 	}
 	return nil
 }
@@ -202,13 +203,13 @@ func (s *Session) Move(from, to string) error {
 		return err
 	}
 	if _, err := c.Lstat(to); err == nil {
-		return fmt.Errorf("目标位置已有同名项")
+		return lang.Errf("目标位置已有同名项")
 	}
 	if err := c.Rename(from, to); err == nil {
 		return nil
 	}
 	if err := s.execRemote("mv -- " + shellQuote(from) + " " + shellQuote(to)); err != nil {
-		return fmt.Errorf("移动失败：%v", err)
+		return lang.Errf("移动失败：%v", err)
 	}
 	return nil
 }
@@ -225,7 +226,7 @@ func (s *Session) Upload(localPath, remoteDir string, progress func(done, total 
 		return "", err
 	}
 	if st.IsDir() {
-		return "", fmt.Errorf("目录要整个传的话，先在远端建好目录再逐个传文件")
+		return "", lang.Errf("目录要整个传的话，先在远端建好目录再逐个传文件")
 	}
 	src, err := os.Open(localPath)
 	if err != nil {
@@ -236,7 +237,7 @@ func (s *Session) Upload(localPath, remoteDir string, progress func(done, total 
 	target := path.Join(remoteDir, filepath.Base(localPath))
 	dst, err := c.Create(target)
 	if err != nil {
-		return "", fmt.Errorf("远端写不了 %s：%v", target, err)
+		return "", lang.Errf("远端写不了 %s：%v", target, err)
 	}
 
 	total := st.Size()
@@ -244,10 +245,10 @@ func (s *Session) Upload(localPath, remoteDir string, progress func(done, total 
 	if _, err := io.Copy(dst, r); err != nil {
 		_ = dst.Close()
 		s.dropSFTP()
-		return "", fmt.Errorf("传到一半失败了：%v", err)
+		return "", lang.Errf("传到一半失败了：%v", err)
 	}
 	if err := dst.Close(); err != nil {
-		return "", fmt.Errorf("收尾失败：%v", err)
+		return "", lang.Errf("收尾失败：%v", err)
 	}
 	if progress != nil {
 		progress(total, total)
@@ -270,10 +271,10 @@ func (s *Session) Download(remotePath, localPath string, progress func(done, tot
 	}
 	st, err := c.Stat(remotePath)
 	if err != nil {
-		return 0, fmt.Errorf("读不到 %s：%v", remotePath, err)
+		return 0, lang.Errf("读不到 %s：%v", remotePath, err)
 	}
 	if st.IsDir() {
-		return 0, fmt.Errorf("目录不能直接下载")
+		return 0, lang.Errf("目录不能直接下载")
 	}
 	src, err := c.Open(remotePath)
 	if err != nil {
@@ -298,7 +299,7 @@ func (s *Session) Download(remotePath, localPath string, progress func(done, tot
 	r := &progressReader{r: src, total: total, cb: progress}
 	n, err := io.Copy(dst, r)
 	if err != nil {
-		return n, fmt.Errorf("下到一半失败了：%v", err)
+		return n, lang.Errf("下到一半失败了：%v", err)
 	}
 	if progress != nil {
 		progress(n, n)

@@ -8,10 +8,10 @@ package appsync
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -67,7 +67,7 @@ func (s *Server) Export(scopes, keys []string) ([]byte, error) {
 		}
 	}
 	if f.Count() == 0 {
-		return nil, fmt.Errorf("没有要导出的条目")
+		return nil, lang.Errf("没有要导出的条目")
 	}
 	return json.MarshalIndent(f, "", "  ")
 }
@@ -76,10 +76,10 @@ func (s *Server) Export(scopes, keys []string) ([]byte, error) {
 func Peek(data []byte) (PortFile, error) {
 	var f PortFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return f, fmt.Errorf("这个文件不是云栈的配置")
+		return f, lang.Errf("这个文件不是云栈的配置")
 	}
 	if f.Count() == 0 {
-		return f, fmt.Errorf("文件里没有可导入的内容")
+		return f, lang.Errf("文件里没有可导入的内容")
 	}
 	return f, nil
 }

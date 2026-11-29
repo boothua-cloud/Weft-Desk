@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/boothua/weft/internal/controlplane"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 )
@@ -134,7 +135,7 @@ func (s *WeftService) BatchAuthKeys(ctx context.Context, ids []string, op string
 		return "", errNotMainWindow
 	}
 	if op != "expire" && op != "delete" {
-		return "", fmt.Errorf("不认识的操作：%s", op)
+		return "", lang.Errf("不认识的操作：%s", op)
 	}
 	action := "批量吊销授权 Key"
 	if op == "delete" {
@@ -221,7 +222,7 @@ func (s *WeftService) BatchAPIKeys(ctx context.Context, keys []KeyRef, op string
 		return "", errNotMainWindow
 	}
 	if op != "expire" && op != "delete" {
-		return "", fmt.Errorf("不认识的操作：%s", op)
+		return "", lang.Errf("不认识的操作：%s", op)
 	}
 	action := "批量吊销 API Key"
 	if op == "delete" {
@@ -280,7 +281,7 @@ func policyFailReason(err error) string {
 	case err == nil:
 		return ""
 	case controlplane.IsRejected(err):
-		return "服务端不接受这把管理 API Key（401），去「设置 → 连接」重新填一把"
+		return lang.T("服务端不接受这把管理 API Key（401），去「设置 → 连接」重新填一把")
 	}
 	// 报错里常带整条 URL，横幅放不下，取第一行再截断
 	msg := err.Error()
@@ -373,7 +374,7 @@ func (s *WeftService) SavePolicyTemplate(ctx context.Context, name, content stri
 		return "", errNotMainWindow
 	}
 	if strings.TrimSpace(content) == "" {
-		return "", fmt.Errorf("策略是空的，没什么可存的")
+		return "", lang.Errf("策略是空的，没什么可存的")
 	}
 	id, err := s.store.SavePolicyTemplate(name, content, s.profileName())
 	if err != nil {

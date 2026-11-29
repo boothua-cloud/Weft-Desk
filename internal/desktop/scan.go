@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/scan"
 )
@@ -21,12 +22,12 @@ func (s *WeftService) ScanServices() (string, error) {
 	eng := s.engine
 	s.mu.Unlock()
 	if eng == nil {
-		return "", fmt.Errorf("隧道还没起来")
+		return "", lang.Errf("隧道还没起来")
 	}
 	s.scanMu.Lock()
 	if s.scanRunning {
 		s.scanMu.Unlock()
-		return "", fmt.Errorf("正在扫，等这一轮结束")
+		return "", lang.Errf("正在扫，等这一轮结束")
 	}
 	var targets []scan.Target
 	if pr, ok := eng.(interface{ Peers() []model.PeerInfo }); ok {
@@ -41,7 +42,7 @@ func (s *WeftService) ScanServices() (string, error) {
 	}
 	if len(targets) == 0 {
 		s.scanMu.Unlock()
-		return "", fmt.Errorf("还没有可扫的设备，隧道连上之后再来")
+		return "", lang.Errf("还没有可扫的设备，隧道连上之后再来")
 	}
 	s.scanRunning = true
 	s.scanErr = ""
@@ -70,10 +71,10 @@ func (s *WeftService) ScanServices() (string, error) {
 // 扫完点一下就能用，不用先去转发表手填三个字段。
 func (s *WeftService) QuickForward(ip string, port int, name string) (string, error) {
 	if net.ParseIP(ip) == nil {
-		return "", fmt.Errorf("地址不对：%s", ip)
+		return "", lang.Errf("地址不对：%s", ip)
 	}
 	if port < 1 || port > 65535 {
-		return "", fmt.Errorf("端口要在 1–65535 之间")
+		return "", lang.Errf("端口要在 1–65535 之间")
 	}
 	rules, err := s.store.ListForwards()
 	if err != nil {

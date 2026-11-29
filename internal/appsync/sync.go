@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 )
@@ -243,7 +244,7 @@ func (s *Server) Mux() http.Handler {
 func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.authed(r) {
-			writeErr(w, http.StatusUnauthorized, "同步码不对")
+			writeErr(w, http.StatusUnauthorized, lang.T("同步码不对"))
 			return
 		}
 		next(w, r)
@@ -299,11 +300,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 		var b requestBody
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-			writeErr(w, http.StatusBadRequest, "内容读不出来: "+err.Error())
+			writeErr(w, http.StatusBadRequest, lang.F("内容读不出来: %s", err))
 			return
 		}
 		if b.Kind != "pull" && b.Kind != "push" {
-			writeErr(w, http.StatusBadRequest, "不认识的操作: "+b.Kind)
+			writeErr(w, http.StatusBadRequest, lang.F("不认识的操作: %s", b.Kind))
 			return
 		}
 		scopes := normalizeScopes(b.Scopes)
@@ -321,7 +322,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		id := NewToken()
 		if id == "" {
-			writeErr(w, http.StatusInternalServerError, "生成请求编号失败")
+			writeErr(w, http.StatusInternalServerError, lang.T("生成请求编号失败"))
 			return
 		}
 		req := model.SyncRequest{
@@ -338,7 +339,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		if n >= maxPendingPerIP {
 			s.mu.Unlock()
-			writeErr(w, http.StatusTooManyRequests, "这边还有没处理的请求，等一会儿再试")
+			writeErr(w, http.StatusTooManyRequests, lang.T("这边还有没处理的请求，等一会儿再试"))
 			return
 		}
 		s.reqs[id] = &pending{req: req, state: "pending", expires: time.Now().Add(requestTTL), done: make(chan struct{})}
@@ -368,7 +369,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 			p := s.reqs[id]
 			if p == nil {
 				s.mu.Unlock()
-				writeErr(w, http.StatusNotFound, "这条请求已经过期或不存在")
+				writeErr(w, http.StatusNotFound, lang.T("这条请求已经过期或不存在"))
 				return
 			}
 			state, key, done := p.state, p.key, p.done
@@ -392,7 +393,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
+		writeErr(w, http.StatusMethodNotAllowed, lang.T("只支持 GET 和 POST"))
 	}
 }
 
@@ -403,15 +404,15 @@ func (s *Server) Answer(id string, allow bool) (model.SyncRequest, error) {
 	defer s.mu.Unlock()
 	p := s.reqs[id]
 	if p == nil {
-		return model.SyncRequest{}, fmt.Errorf("这条请求已经过期了")
+		return model.SyncRequest{}, lang.Errf("这条请求已经过期了")
 	}
 	if p.state != "pending" {
-		return p.req, fmt.Errorf("这条请求已经处理过了")
+		return p.req, lang.Errf("这条请求已经处理过了")
 	}
 	if allow {
 		key := NewToken()
 		if key == "" {
-			return p.req, fmt.Errorf("生成通行证失败")
+			return p.req, lang.Errf("生成通行证失败")
 		}
 		p.state, p.key = "approved", key
 		// 批的是推送到本机，才给写权限；拉取只放行读
@@ -507,7 +508,7 @@ func (s *Server) localItems(scope string) (payload, error) {
 		}
 		p.Hosts = stripSshLocal(hosts)
 	default:
-		return p, fmt.Errorf("这个版本还不支持同步「%s」", scope)
+		return p, lang.Errf("这个版本还不支持同步「%s」", scope)
 	}
 	return p, nil
 }
@@ -555,7 +556,7 @@ func (s *Server) mergeInto(scope string, p payload) (model.SyncScopeResult, erro
 		}
 		res.Added, res.Updated, res.Skipped, res.Total = added, updated, skipped, len(merged)
 	default:
-		return res, fmt.Errorf("这个版本还不支持同步「%s」", scope)
+		return res, lang.Errf("这个版本还不支持同步「%s」", scope)
 	}
 	return res, nil
 }
@@ -575,7 +576,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var p payload
 			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-				writeErr(w, http.StatusBadRequest, "内容读不出来: "+err.Error())
+				writeErr(w, http.StatusBadRequest, lang.F("内容读不出来: %s", err))
 				return
 			}
 			res, err := s.mergeInto(scope, p)
@@ -588,7 +589,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			}
 			if res.Added+res.Updated > 0 {
 				s.st.AddAudit("", "接收"+ScopeLabel(scope),
-					fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, res.Added, res.Updated), nil)
+					lang.F("来自 %s：新增 %d、更新 %d", p.Host, res.Added, res.Updated), nil)
 				s.notifyApplied(scope, res, p.Host)
 			}
 			s.st.AddSyncLog(model.SyncLog{
@@ -605,7 +606,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			})
 
 		default:
-			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
+			writeErr(w, http.StatusMethodNotAllowed, lang.T("只支持 GET 和 POST"))
 		}
 	}
 }
@@ -680,7 +681,7 @@ func (s *Server) fetch(target, token, scope string) (payload, error) {
 	}
 	var p payload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return payload{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+		return payload{}, lang.Errf("对方返回的内容看不懂，确认地址和端口对不对")
 	}
 	return p, nil
 }
@@ -774,7 +775,7 @@ func (s *Server) Push(target, token string, scopes, keys []string) (model.SyncRe
 		}
 		var res model.SyncResult
 		if err := json.Unmarshal(body, &res); err != nil {
-			return model.SyncResult{}, fmt.Errorf("对方返回的内容看不懂，确认地址和端口对不对")
+			return model.SyncResult{}, lang.Errf("对方返回的内容看不懂，确认地址和端口对不对")
 		}
 		if len(res.Scopes) == 0 {
 			res.Scopes = []model.SyncScopeResult{{
@@ -809,7 +810,7 @@ func describeChanges(res model.SyncResult) string {
 		if r.Added+r.Updated == 0 {
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s新增 %d、更新 %d", ScopeLabel(r.Scope), r.Added, r.Updated))
+		parts = append(parts, lang.F("%s新增 %d、更新 %d", ScopeLabel(r.Scope), r.Added, r.Updated))
 	}
 	return strings.Join(parts, "；")
 }
@@ -820,7 +821,7 @@ func describeChanges(res model.SyncResult) string {
 // 阻塞到对方点了或超时。界面那边显示「等对方确认」，不用自己轮询。
 func (s *Server) Request(target, kind string, scopes, keys []string) (model.SyncResult, error) {
 	if kind != "pull" && kind != "push" {
-		return model.SyncResult{}, fmt.Errorf("不认识的操作: %s", kind)
+		return model.SyncResult{}, lang.Errf("不认识的操作: %s", kind)
 	}
 	scopes, err := validScopes(scopes)
 	if err != nil {
@@ -872,7 +873,7 @@ func (s *Server) ask(target, kind string, scopes, keys []string) (string, error)
 		ExpiresIn int    `json:"expiresIn"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil || created.ID == "" {
-		return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「同步」")
+		return "", lang.Errf("对方返回的内容看不懂，确认那台设备开着「同步」")
 	}
 
 	deadline := time.Now().Add(requestTTL)
@@ -887,16 +888,16 @@ func (s *Server) ask(target, kind string, scopes, keys []string) (string, error)
 			Key   string `json:"key"`
 		}
 		if err := json.Unmarshal(body, &st); err != nil {
-			return "", fmt.Errorf("对方返回的内容看不懂，确认那台设备开着「同步」")
+			return "", lang.Errf("对方返回的内容看不懂，确认那台设备开着「同步」")
 		}
 		switch st.State {
 		case "approved":
 			return st.Key, nil
 		case "rejected":
-			return "", fmt.Errorf("对方拒绝了这次同步")
+			return "", lang.Errf("对方拒绝了这次同步")
 		}
 	}
-	return "", fmt.Errorf("对方一直没确认，这次同步取消了")
+	return "", lang.Errf("对方一直没确认，这次同步取消了")
 }
 
 // do 发一次请求。地址可以是 100.x、MagicDNS 名，带不带端口都行；
@@ -927,7 +928,7 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("连不上 %s：确认对方开着同步、两台都在同一个 tailnet 里", base)
+		return nil, lang.Errf("连不上 %s：确认对方开着同步、两台都在同一个 tailnet 里", base)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
@@ -946,19 +947,19 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 			if strings.HasPrefix(path, apiRequest) {
 				// 建请求就 404，是对面版本旧；查状态 404，是这条请求已经清掉了
 				if method == http.MethodPost {
-					return nil, fmt.Errorf("对方版本较旧，还不支持「请求同步」，改用同步码")
+					return nil, lang.Errf("对方版本较旧，还不支持「请求同步」，改用同步码")
 				}
-				return nil, fmt.Errorf("这条请求在对方那边已经过期")
+				return nil, lang.Errf("这条请求在对方那边已经过期")
 			}
 			if path != apiApps {
 				if d, ok := scopeByPath(path); ok {
-					return nil, fmt.Errorf("对方版本较旧，还不能同步%s（404）：去那台升级云栈", d.label)
+					return nil, lang.Errf("对方版本较旧，还不能同步%s（404）：去那台升级云栈", d.label)
 				}
-				return nil, fmt.Errorf("对方版本较旧，还不认识这个接口（404）：去那台升级云栈")
+				return nil, lang.Errf("对方版本较旧，还不认识这个接口（404）：去那台升级云栈")
 			}
-			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「数据传输」，版本是 1.0.0 以上", base)
+			return nil, lang.Errf("对方 %s 上没有同步接口（404）：确认那台设备开着「数据传输」，版本是 1.0.0 以上", base)
 		}
-		return nil, fmt.Errorf("对方返回 %s", resp.Status)
+		return nil, lang.Errf("对方返回 %s", resp.Status)
 	}
 	return raw, nil
 }
@@ -975,7 +976,7 @@ func URL(target string) (string, error) {
 	}
 	t = strings.TrimRight(t, "/")
 	if t == "" {
-		return "", fmt.Errorf("先选一台设备或填地址")
+		return "", lang.Errf("先选一台设备或填地址")
 	}
 	if i := strings.IndexByte(t, '/'); i >= 0 {
 		t = t[:i]

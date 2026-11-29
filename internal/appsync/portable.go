@@ -16,20 +16,19 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"golang.org/x/crypto/scrypt"
 )
 
 // ErrNoPassword 表示文件加密了但没给密码。
-var ErrNoPassword = errors.New("这个文件加了密码")
+var ErrNoPassword = lang.E("这个文件加了密码")
 
 // portableHosts 把「指向本机某个文件」的私钥换成文件内容本身。
 // 读不到就直接报错：导出一条连不上的配置没有意义，还会让对方以为搬成功了。
@@ -40,11 +39,11 @@ func portableHosts(hosts []model.SshHost) ([]model.SshHost, error) {
 		if h.Auth == "key" && keyData == "" {
 			path := strings.TrimSpace(h.KeyPath)
 			if path == "" {
-				return nil, fmt.Errorf("「%s」选了私钥登录，但没配私钥", h.Name)
+				return nil, lang.Errf("「%s」选了私钥登录，但没配私钥", h.Name)
 			}
 			raw, err := readKeyFile(path)
 			if err != nil {
-				return nil, fmt.Errorf("「%s」的私钥读不出来：%v", h.Name, err)
+				return nil, lang.Errf("「%s」的私钥读不出来：%v", h.Name, err)
 			}
 			h.KeyData = string(raw)
 		}
@@ -60,15 +59,15 @@ func readKeyFile(path string) ([]byte, error) {
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
-			return nil, fmt.Errorf("文件不在了，重新选一个")
+			return nil, lang.Errf("文件不在了，重新选一个")
 		case os.IsPermission(err):
-			return nil, fmt.Errorf("没有读取权限")
+			return nil, lang.Errf("没有读取权限")
 		default:
 			return nil, err
 		}
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return nil, fmt.Errorf("文件是空的")
+		return nil, lang.Errf("文件是空的")
 	}
 	return raw, nil
 }
@@ -205,7 +204,7 @@ func Open(data []byte, password string) ([]byte, error) {
 		// 不能当明文往下传，否则报的是「不是云栈的配置」，
 		// 用户会以为选错了文件
 		if bytes.Contains(data, []byte(`"cipher"`)) || bytes.Contains(data, []byte(`"data"`)) {
-			return nil, fmt.Errorf("这个文件坏了，重新导出一份")
+			return nil, lang.Errf("这个文件坏了，重新导出一份")
 		}
 		return data, nil
 	}
@@ -214,22 +213,22 @@ func Open(data []byte, password string) ([]byte, error) {
 	}
 	var f sealedFile
 	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("这个文件不是云栈的配置")
+		return nil, lang.Errf("这个文件不是云栈的配置")
 	}
 	if f.Cipher != sealedCipher || f.KDF != sealedKDF {
-		return nil, fmt.Errorf("这个文件的加密方式认不出来，可能要用更新的版本打开")
+		return nil, lang.Errf("这个文件的加密方式认不出来，可能要用更新的版本打开")
 	}
 	salt, err := base64.StdEncoding.DecodeString(f.Salt)
 	if err != nil {
-		return nil, fmt.Errorf("这个文件坏了")
+		return nil, lang.Errf("这个文件坏了")
 	}
 	nonce, err := base64.StdEncoding.DecodeString(f.Nonce)
 	if err != nil {
-		return nil, fmt.Errorf("这个文件坏了")
+		return nil, lang.Errf("这个文件坏了")
 	}
 	body, err := base64.StdEncoding.DecodeString(f.Data)
 	if err != nil {
-		return nil, fmt.Errorf("这个文件坏了")
+		return nil, lang.Errf("这个文件坏了")
 	}
 	key, err := scrypt.Key([]byte(password), salt, 1<<15, 8, 1, sealedLen)
 	if err != nil {
@@ -244,12 +243,12 @@ func Open(data []byte, password string) ([]byte, error) {
 		return nil, err
 	}
 	if len(nonce) != gcm.NonceSize() {
-		return nil, fmt.Errorf("这个文件坏了")
+		return nil, lang.Errf("这个文件坏了")
 	}
 	plain, err := gcm.Open(nil, nonce, body, []byte(sealedAAD))
 	if err != nil {
 		// GCM 分不清密码错和内容被改，两种都说，别让人以为只能是记错了
-		return nil, fmt.Errorf("密码不对，或者文件被改过")
+		return nil, lang.Errf("密码不对，或者文件被改过")
 	}
 	return plain, nil
 }

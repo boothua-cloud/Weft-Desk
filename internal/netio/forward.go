@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"tailscale.com/net/socks5"
 )
@@ -80,7 +81,7 @@ func (h *Hub) Dialer() model.DialFunc {
 func (h *Hub) dialVia(ctx context.Context, network, addr string) (net.Conn, error) {
 	d := h.Dialer()
 	if d == nil {
-		return nil, fmt.Errorf("隧道引擎未就绪")
+		return nil, lang.Errf("隧道引擎未就绪")
 	}
 	return d(ctx, network, addr)
 }
@@ -157,7 +158,7 @@ func (h *Hub) Apply(rules []model.ForwardRule, socksEnabled bool, socksPort int,
 
 func (h *Hub) startLocked(e *entry, socks bool) error {
 	if e.rule.LocalPort <= 0 || e.rule.LocalPort > 65535 {
-		e.state, e.err = "error", "本地端口必须是 1–65535"
+		e.state, e.err = "error", lang.T("本地端口必须是 1–65535")
 		return fmt.Errorf("%s", e.err)
 	}
 	// 空 host 表示所有接口：IPv4 与 IPv6 都能连进来，比只绑 0.0.0.0 更实用
@@ -166,7 +167,7 @@ func (h *Hub) startLocked(e *entry, socks bool) error {
 		// SOCKS5 没有认证，开到所有网卡就等于把 tailnet 借给同网段的任何人，
 		// 他们用你的节点身份访问内网，ACL 上看起来还是你自己。
 		if socks {
-			e.state, e.err = "error", "本地代理不能对所有网卡开放：它没有认证，同网段谁都能当免费代理用。先把监听范围改回「仅本机」"
+			e.state, e.err = "error", lang.T("本地代理不能对所有网卡开放：它没有认证，同网段谁都能当免费代理用。先把监听范围改回「仅本机」")
 			return fmt.Errorf("%s", e.err)
 		}
 		host = ""
@@ -174,7 +175,7 @@ func (h *Hub) startLocked(e *entry, socks bool) error {
 	addr := net.JoinHostPort(host, strconv.Itoa(e.rule.LocalPort))
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		e.state, e.err = "error", fmt.Sprintf("端口 %d 被占用或不可用：%v", e.rule.LocalPort, err)
+		e.state, e.err = "error", lang.F("端口 %d 被占用或不可用：%v", e.rule.LocalPort, err)
 		return fmt.Errorf("%s", e.err)
 	}
 	e.ln, e.state, e.err = ln, "listening", ""
@@ -334,14 +335,14 @@ Host %s
 
 	out := map[string]string{
 		"label":     r.Name + "  ·  " + host + ":" + lp + " → " + r.Target + ":" + strconv.Itoa(r.TargetPort),
-		"generic":   "地址 " + host + "    端口 " + lp + "    （任意 TCP 客户端）",
+		"generic":   lang.F("地址 %s    端口 %s    （任意 TCP 客户端）", host, lp),
 		"ssh":       "ssh -p " + lp + " root@" + host,
 		"sshconfig": cfg,
 		"mysql":     "mysql -h " + host + " -P " + lp + " -u root -p",
 		"postgres":  "psql -h " + host + " -p " + lp + " -U postgres -d postgres",
 		"redis":     "redis-cli -h " + host + " -p " + lp,
 		"jdbc":      "jdbc:mysql://" + host + ":" + lp + "/<database>?useSSL=false",
-		"socks": fmt.Sprintf("# 动态目标：工具支持 SOCKS5 时填 127.0.0.1:%d\nssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:%d %%h %%p' root@%s",
+		"socks": lang.F("# 动态目标：工具支持 SOCKS5 时填 127.0.0.1:%d\nssh -o ProxyCommand='nc -X 5 -x 127.0.0.1:%d %%h %%p' root@%s",
 			socksPort, socksPort, r.Target),
 	}
 	b, err := json.Marshal(out)

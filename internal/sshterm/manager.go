@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -74,10 +75,10 @@ type Session struct {
 // （补密码、改配置、还是直接拦住），用一个字符串错误去匹配文本太脆。
 func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 	if strings.TrimSpace(t.Host) == "" {
-		return model.SshOpenResult{Code: "other", Message: "没填地址"}
+		return model.SshOpenResult{Code: "other", Message: lang.T("没填地址")}
 	}
 	if strings.TrimSpace(t.User) == "" {
-		return model.SshOpenResult{Code: "other", Message: "没填用户名"}
+		return model.SshOpenResult{Code: "other", Message: lang.T("没填用户名")}
 	}
 	if cols < 20 {
 		cols = 80
@@ -115,25 +116,25 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		if errors.Is(err, ErrHostKeyChanged) || strings.Contains(err.Error(), ErrHostKeyChanged.Error()) {
 			return model.SshOpenResult{
 				Code:        "hostkey-changed",
-				Message:     "这台机器的主机密钥和上次记下的不一样，可能被换过或被中间人接管。确认是自己重装过系统，就在主机设置里点「重新信任」。",
+				Message:     lang.T("这台机器的主机密钥和上次记下的不一样，可能被换过或被中间人接管。确认是自己重装过系统，就在主机设置里点「重新信任」。"),
 				Fingerprint: seen.fingerprint,
 				KeyType:     seen.keyType,
 			}
 		}
 		if isAuthErr(err) {
 			if t.Auth == "key" {
-				return model.SshOpenResult{Code: "bad-password", Message: "私钥被服务器拒绝，检查用户名、公钥有没有放到 authorized_keys"}
+				return model.SshOpenResult{Code: "bad-password", Message: lang.T("私钥被服务器拒绝，检查用户名、公钥有没有放到 authorized_keys")}
 			}
-			return model.SshOpenResult{Code: "bad-password", Message: "用户名或密码不对"}
+			return model.SshOpenResult{Code: "bad-password", Message: lang.T("用户名或密码不对")}
 		}
-		return model.SshOpenResult{Code: "other", Message: "握手失败：" + err.Error()}
+		return model.SshOpenResult{Code: "other", Message: lang.F("握手失败：%s", err)}
 	}
 
 	client := ssh.NewClient(conn, chans, reqs)
 	sess, err := client.NewSession()
 	if err != nil {
 		_ = client.Close()
-		return model.SshOpenResult{Code: "other", Message: "连上了但开不了会话：" + err.Error()}
+		return model.SshOpenResult{Code: "other", Message: lang.F("连上了但开不了会话：%s", err)}
 	}
 
 	// 终端类型用 xterm-256color：绝大多数服务器的 terminfo 里有它，
@@ -146,7 +147,7 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 	if err := sess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
 		_ = sess.Close()
 		_ = client.Close()
-		return model.SshOpenResult{Code: "other", Message: "服务器不给分配终端（可能禁止了 PTY）：" + err.Error()}
+		return model.SshOpenResult{Code: "other", Message: lang.F("服务器不给分配终端（可能禁止了 PTY）：%s", err)}
 	}
 
 	stdin, err := sess.StdinPipe()
@@ -165,7 +166,7 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 	if err := sess.Shell(); err != nil {
 		_ = sess.Close()
 		_ = client.Close()
-		return model.SshOpenResult{Code: "other", Message: "起不了 shell：" + err.Error()}
+		return model.SshOpenResult{Code: "other", Message: lang.F("起不了 shell：%s", err)}
 	}
 
 	s := &Session{
@@ -225,14 +226,14 @@ func buildAuths(t Target, a Auth) ([]ssh.AuthMethod, model.SshOpenResult, bool) 
 		signer, err := LoadSigner(t.KeyPath, t.KeyData, a.Passphrase)
 		if err != nil {
 			if errors.Is(err, ErrNeedPassphrase) {
-				return nil, model.SshOpenResult{Code: "need-passphrase", Message: "这把私钥有口令，填一下"}, false
+				return nil, model.SshOpenResult{Code: "need-passphrase", Message: lang.T("这把私钥有口令，填一下")}, false
 			}
 			return nil, model.SshOpenResult{Code: "other", Message: err.Error()}, false
 		}
 		return []ssh.AuthMethod{ssh.PublicKeys(signer)}, model.SshOpenResult{}, true
 	}
 	if a.Password == "" {
-		return nil, model.SshOpenResult{Code: "need-password", Message: "这台机器还没存密码，填一次就能连"}, false
+		return nil, model.SshOpenResult{Code: "need-password", Message: lang.T("这台机器还没存密码，填一次就能连")}, false
 	}
 	pw := a.Password
 	ki := ssh.KeyboardInteractive(func(name, instruction string, questions []string, echos []bool) ([]string, error) {
@@ -308,7 +309,7 @@ func (s *Session) pump(r io.Reader) {
 		}
 		if err != nil {
 			if err != io.EOF && !isClosed(err) {
-				reason = "连接断了：" + err.Error()
+				reason = lang.F("连接断了：%s", err)
 			}
 			break
 		}
@@ -331,7 +332,7 @@ func (s *Session) keepAlive() {
 		case <-t.C:
 			if _, _, err := s.client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
 				log.Printf("[ssh] %s 心跳失败: %v", s.Name, err)
-				s.Close("网络断了，连接已关闭")
+				s.Close(lang.T("网络断了，连接已关闭"))
 				return
 			}
 		}
@@ -415,7 +416,7 @@ func (m *Manager) CloseAll() {
 	}
 	m.mu.Unlock()
 	for _, s := range list {
-		s.Close("应用退出")
+		s.Close(lang.T("应用退出"))
 	}
 }
 

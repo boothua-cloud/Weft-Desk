@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -50,7 +51,7 @@ func (h *proxyHub) resolve(raw string) (string, error) {
 	}
 	target, err := url.Parse(raw)
 	if err != nil || target.Host == "" {
-		return "", fmt.Errorf("应用地址无效: %s", raw)
+		return "", lang.Errf("应用地址无效: %s", raw)
 	}
 	key := target.Scheme + "://" + target.Host + target.Path
 
@@ -62,14 +63,14 @@ func (h *proxyHub) resolve(raw string) (string, error) {
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return "", fmt.Errorf("开启本地端口失败: %w", err)
+		return "", lang.Errf("开启本地端口失败: %w", err)
 	}
 	local := fmt.Sprintf("http://127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port)
 
 	tok, err := RandHex(16)
 	if err != nil {
 		_ = ln.Close()
-		return "", fmt.Errorf("生成访问令牌失败: %w", err)
+		return "", lang.Errf("生成访问令牌失败: %w", err)
 	}
 
 	proxy := &httputil.ReverseProxy{
