@@ -72,7 +72,9 @@ func (s *WeftService) GetState() (string, error) {
 		}
 	}
 	if running && !since.IsZero() {
-		st.Uptime = formatUptime(time.Since(since))
+		d := time.Since(since)
+		st.Uptime = formatUptime(d)
+		st.UptimeSec = int64(d.Truncate(time.Second).Seconds())
 	}
 	st.Message = cfg.ControlPlane + " · " + cfg.BaseURL
 	if st.SelfIP == "" {

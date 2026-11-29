@@ -152,6 +152,8 @@ export interface State {
   skipped: string[]
   netErr: string
   uptime: string
+  // 同一份时长的秒数，界面按当前语言写成人话
+  uptimeSec: number
   message: string
   capabilities: Capabilities
   // 本地名字解析：把设备名写进 /etc/hosts，ssh/curl 能用裸名

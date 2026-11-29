@@ -5,6 +5,7 @@ import Pick from '../components/Pick.vue'
 import TrafficChart from '../components/TrafficChart.vue'
 import { reloadTick } from '../bus'
 import { useEsc } from '../esc'
+import { duration, joinList, t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['refresh', 'notify', 'navigate'])
@@ -62,17 +63,17 @@ const renewing = ref(false)
 const renewOpen = ref(false)
 const { root: renewRoot } = useEsc(() => { renewOpen.value = false })
 const renewDays = ref(90)
-const renewOptions = [30, 60, 90, 180, 365].map(d => ({ value: d, label: d + ' 天' }))
+const renewOptions = computed(() => [30, 60, 90, 180, 365].map(d => ({ value: d, label: t('{n} 天', { n: d }) })))
 function openRenew() { renewDays.value = 90; renewOpen.value = true }
 async function renewAPIKey() {
   renewing.value = true
   try {
     await api.renewAPIKey(renewDays.value)
     renewOpen.value = false
-    emit('notify', `管理密钥已续期，有效期 ${renewDays.value} 天`)
+    emit('notify', t('管理密钥已续期，有效期 {n} 天', { n: renewDays.value }))
     await load()
   } catch (err: any) {
-    emit('notify', '续期失败：' + (err?.message ?? err))
+    emit('notify', t('续期失败：{e}', { e: err?.message ?? err }))
   } finally { renewing.value = false }
 }
 
@@ -115,8 +116,8 @@ const alerts = computed<Alert[]>(() => {
     if (pending.length) {
       out.push({
         id: 'route-' + d.id, level: 'warn',
-        text: `${d.name} 有 ${pending.length} 段路由没批准`,
-        sub: pending.join('、'), page: 'routes', action: '去批准',
+        text: t('{name} 有 {n} 段路由没批准', { name: d.name, n: pending.length }),
+        sub: joinList(pending), page: 'routes', action: '去批准',
       })
     }
   }
@@ -126,7 +127,7 @@ const alerts = computed<Alert[]>(() => {
     if (n === Infinity || n > EXPIRY_WARN_DAYS) continue
     out.push({
       id: 'exp-' + d.id, level: n <= 0 ? 'bad' : 'warn',
-      text: n <= 0 ? `${d.name} 已过期` : `${d.name} ${n} 天后到期`,
+      text: n <= 0 ? t('{name} 已过期', { name: d.name }) : t('{name} {n} 天后到期', { name: d.name, n }),
       sub: d.expiry, page: 'devices', renewId: d.id,
     })
   }
@@ -139,7 +140,7 @@ const alerts = computed<Alert[]>(() => {
     if (days >= OFFLINE_DAYS) {
       out.push({
         id: 'off-' + d.id, level: 'warn',
-        text: `${d.name} 已离线 ${days} 天`, sub: d.lastSeen, page: 'devices',
+        text: t('{name} 已离线 {n} 天', { name: d.name, n: days }), sub: d.lastSeen, page: 'devices',
       })
     }
   }
@@ -152,7 +153,7 @@ const alerts = computed<Alert[]>(() => {
     if (days >= UNUSED_KEY_DAYS) {
       out.push({
         id: 'key-' + k.id, level: 'warn',
-        text: `授权 Key 生成 ${days} 天还没用过`,
+        text: t('授权 Key 生成 {n} 天还没用过', { n: days }),
         sub: [k.user, k.key].filter(Boolean).join(' · '), page: 'keys',
       })
     }
@@ -169,9 +170,9 @@ function renewById(id?: string) {
 async function renewDevice(d: Device) {
   try {
     await api.disableDeviceExpiry(d.id)
-    emit('notify', d.name + ' 已取消到期时间')
+    emit('notify', t('{name} 已取消到期时间', { name: d.name }))
     await load()
-  } catch (err: any) { emit('notify', '续期失败：' + (err?.message ?? err)) }
+  } catch (err: any) { emit('notify', t('续期失败：{e}', { e: err?.message ?? err })) }
 }
 
 async function load() {
@@ -186,7 +187,7 @@ async function load() {
       authKeys.value = (await api.authKeys()).items
     } catch { /* 未配置管理密钥 */ }
   } catch (err: any) {
-    emit('notify', '加载总览数据失败：' + (err?.message ?? err))
+    emit('notify', t('加载总览数据失败：{e}', { e: err?.message ?? err }))
   }
 }
 onMounted(load)
@@ -254,9 +255,9 @@ async function waitConnected(timeoutMs = 120000) {
     const st = await api.state()
     if (st.connected) return st
     // 需要浏览器授权时节点不会自己上线，必须告诉用户去点那个链接
-    if (st.loginURL) busyLabel.value = '请在浏览器完成授权…'
-    else if (st.connecting) busyLabel.value = '正在建卡、等待授权…'
-    else busyLabel.value = '等待节点上线…'
+    if (st.loginURL) busyLabel.value = t('请在浏览器完成授权…')
+    else if (st.connecting) busyLabel.value = t('正在建卡、等待授权…')
+    else busyLabel.value = t('等待节点上线…')
     await new Promise((r) => window.setTimeout(r, 800))
   }
   return null
@@ -266,27 +267,27 @@ async function act(kind: 'connect' | 'disconnect') {
   if (busy.value) return
   busy.value = true
   disconnecting.value = kind === 'disconnect'
-  busyLabel.value = kind === 'connect' ? '正在连接…' : '正在断开…'
+  busyLabel.value = kind === 'connect' ? t('正在连接…') : t('正在断开…')
   try {
     if (kind === 'connect') {
       await api.connect()
       const st = await waitConnected()
       emit('refresh')
       if (st?.connected) {
-        emit('notify', '隧道已建立')
+        emit('notify', t('隧道已建立'))
       } else {
         emit('notify', st?.lastError
-          ? '连接失败：' + st.lastError
-          : '等了 2 分钟还没连上。检查服务端地址、Auth Key，或看终端日志里的 [system] 输出')
+          ? t('连接失败：{e}', { e: st.lastError })
+          : t('等了 2 分钟还没连上。检查服务端地址、Auth Key，或看终端日志里的 [system] 输出'))
       }
     } else {
       await api.disconnect()
       emit('refresh')
-      emit('notify', '隧道已断开')
+      emit('notify', t('隧道已断开'))
     }
     await load()
   } catch (err: any) {
-    emit('notify', '操作失败：' + (err?.message ?? err))
+    emit('notify', t('操作失败：{e}', { e: err?.message ?? err }))
   } finally {
     busy.value = false
     disconnecting.value = false
@@ -299,9 +300,9 @@ async function openApp(a: AppBookmark) {
   opening.value = a.id
   try {
     await api.openApp(a.id)
-    emit('notify', '正在打开 ' + a.name)
+    emit('notify', t('正在打开 {name}', { name: a.name }))
   } catch (err: any) {
-    emit('notify', '打开失败：' + (err?.message ?? err))
+    emit('notify', t('打开失败：{e}', { e: err?.message ?? err }))
   } finally {
     opening.value = ''
   }
@@ -336,9 +337,9 @@ async function copyLogin() {
   if (!link) return
   try {
     await api.clipboardWrite(link)
-    emit('notify', '登录链接已复制，粘到浏览器打开')
+    emit('notify', t('登录链接已复制，粘到浏览器打开'))
   } catch (e: any) {
-    emit('notify', '复制失败：' + (e?.message ?? e))
+    emit('notify', t('复制失败：{e}', { e: e?.message ?? e }))
   }
 }
 
@@ -350,7 +351,7 @@ async function fetchAuth() {
   authBusy.value = true
   try {
     const u = await api.loginURL()
-    emit('notify', u ? '授权链接已获取，粘到浏览器打开' : '服务端没给链接')
+    emit('notify', u ? t('授权链接已获取，粘到浏览器打开') : t('服务端没给链接'))
     emit('refresh')
   } catch (err: any) {
     emit('notify', String(err?.message ?? err))
@@ -373,21 +374,21 @@ async function fetchAuth() {
           <div>
             <div class="hero-title">
               <template v-if="connecting">
-                <span class="spinner"></span>{{ disconnecting ? '正在断开…' : '正在连接…' }}
+                <span class="spinner"></span>{{ disconnecting ? t('正在断开…') : t('正在连接…') }}
               </template>
-              <template v-else>{{ state?.connected ? '隧道已连接' : '未连接' }}</template>
-              <span class="status-pill">{{ connecting ? '处理中' : '系统接管 · TUN' }}</span>
+              <template v-else>{{ state?.connected ? t('隧道已连接') : t('未连接') }}</template>
+              <span class="status-pill">{{ connecting ? t('处理中') : t('系统接管 · TUN') }}</span>
             </div>
             <div class="hero-sub">
               <template v-if="connecting">
-                <span>{{ busyLabel || '正在恢复上次的连接…' }}</span>
+                <span>{{ busyLabel || t('正在恢复上次的连接…') }}</span>
                 <i class="hero-sep"></i>
                 <!-- Windows 版启动时就已经是管理员，这里不会再弹授权 -->
-                <span v-if="state?.platform === 'windows'" class="faint">正在创建虚拟网卡，可能要十几秒</span>
-                <span v-else class="faint">首次连接需要管理员授权，可能要十几秒</span>
+                <span v-if="state?.platform === 'windows'" class="faint">{{ t('正在创建虚拟网卡，可能要十几秒') }}</span>
+                <span v-else class="faint">{{ t('首次连接需要管理员授权，可能要十几秒') }}</span>
               </template>
               <template v-else>
-              <span>{{ state?.endpoint || '未配置服务端' }}</span>
+              <span>{{ state?.endpoint || t('未配置服务端') }}</span>
               <i class="hero-sep"></i>
               <span>{{ state?.hostname || '—' }}</span>
               </template>
@@ -396,51 +397,51 @@ async function fetchAuth() {
         </div>
         <div class="hero-actions">
           <button v-if="connecting" class="btn primary" disabled>
-            <span class="spinner"></span>{{ disconnecting ? '断开中…' : '连接中…' }}
+            <span class="spinner"></span>{{ disconnecting ? t('断开中…') : t('连接中…') }}
           </button>
           <template v-else>
-            <button class="btn" @click="act('connect')">重连</button>
-            <button v-if="state?.connected" class="btn danger" @click="act('disconnect')">断开连接</button>
-            <button v-else id="btn-connect" class="btn primary" @click="act('connect')">连接</button>
+            <button class="btn" @click="act('connect')">{{ t('重连') }}</button>
+            <button v-if="state?.connected" class="btn danger" @click="act('disconnect')">{{ t('断开连接') }}</button>
+            <button v-else id="btn-connect" class="btn primary" @click="act('connect')">{{ t('连接') }}</button>
           </template>
         </div>
       </div>
       <div v-if="!connecting && !state?.connected && state?.lastError" class="notice warn" style="margin-top:14px;position:relative">
-        连接没成功：{{ state.lastError }}
+        {{ t('连接没成功：{e}', { e: state.lastError }) }}
       </div>
       <div v-if="state?.loginURL" class="notice warn" style="margin-top:14px">
         <div class="spread" style="gap:10px">
           <div style="min-width:0">
-            <b style="font-size:12px">首次需要完成授权</b>
+            <b style="font-size:12px">{{ t('首次需要完成授权') }}</b>
             <div class="mono" style="margin-top:5px;word-break:break-all;opacity:.85">{{ state.loginURL }}</div>
           </div>
-          <button class="btn sm" @click="copyLogin">复制登录链接</button>
+          <button class="btn sm" @click="copyLogin">{{ t('复制登录链接') }}</button>
         </div>
-        <div style="font-size:11px;margin-top:8px">在浏览器里完成授权后节点自动上线，以后重开不用再登录。</div>
+        <div style="font-size:11px;margin-top:8px">{{ t('在浏览器里完成授权后节点自动上线，以后重开不用再登录。') }}</div>
       </div>
       <div v-else-if="!state?.connected && state?.endpoint" class="notice info" style="margin-top:14px">
         <div class="spread" style="gap:10px">
           <div style="min-width:0">
-            <b style="font-size:12px">这次连接要在浏览器里授权</b>
+            <b style="font-size:12px">{{ t('这次连接要在浏览器里授权') }}</b>
             <div style="font-size:11px;margin-top:4px;opacity:.85">
-              没填授权 Key 时，节点得在服务端的网页上批准一次。拿链接后粘到浏览器打开即可。
+              {{ t('没填授权 Key 时，节点得在服务端的网页上批准一次。拿链接后粘到浏览器打开即可。') }}
             </div>
           </div>
           <button class="btn sm" :disabled="authBusy" @click="fetchAuth">
-            <span v-if="authBusy" class="spinner"></span>{{ authBusy ? '获取中…' : '获取授权链接' }}
+            <span v-if="authBusy" class="spinner"></span>{{ authBusy ? t('获取中…') : t('获取授权链接') }}
           </button>
         </div>
       </div>
       <div class="hero-ip">
         {{ state?.connected ? (state?.selfIP || '—') : '—' }}
-        <small>本节点地址</small>
+        <small>{{ t('本节点地址') }}</small>
       </div>
     </section>
 
     <div v-if="hasAPIKey && alerts.length" class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:6px">
-        <h3 class="sec" style="margin:0">需要处理</h3>
-        <span class="faint" style="font-size:10.5px">{{ alerts.length }} 项</span>
+        <h3 class="sec" style="margin:0">{{ t('需要处理') }}</h3>
+        <span class="faint" style="font-size:10.5px">{{ t('{n} 项', { n: alerts.length }) }}</span>
       </div>
       <div v-for="a in alerts.slice(0, 6)" :key="a.id" class="alert-row">
         <span class="alert-dot" :class="a.level"></span>
@@ -448,11 +449,11 @@ async function fetchAuth() {
           <div class="alert-title">{{ a.text }}</div>
           <div v-if="a.sub" class="alert-sub">{{ a.sub }}</div>
         </div>
-        <button v-if="a.renewId" class="btn sm ghost" @click="renewById(a.renewId)">取消到期</button>
-        <button v-else class="btn sm ghost" @click="emit('navigate', a.page)">{{ a.action || '查看' }}</button>
+        <button v-if="a.renewId" class="btn sm ghost" @click="renewById(a.renewId)">{{ t('取消到期') }}</button>
+        <button v-else class="btn sm ghost" @click="emit('navigate', a.page)">{{ t(a.action || '查看') }}</button>
       </div>
       <button v-if="alerts.length > 6" class="link-btn" style="margin-top:8px"
-              @click="emit('navigate', 'devices')">还有 {{ alerts.length - 6 }} 项</button>
+              @click="emit('navigate', 'devices')">{{ t('还有 {n} 项', { n: alerts.length - 6 }) }}</button>
     </div>
 
     <!-- 指标：四张卡各答一件事，不跟下面的卡片重复。
@@ -460,22 +461,22 @@ async function fetchAuth() {
     <div :class="hasAPIKey ? 'grid4' : 'grid3'" style="margin-bottom:14px">
       <div class="card">
         <div class="metric-top">
-          <div class="stat-label" style="margin:0">在线设备</div>
+          <div class="stat-label" style="margin:0">{{ t('在线设备') }}</div>
           <div class="metric-ico">
             <span :class="online ? 'dot ok' : 'dot off'" style="width:8px;height:8px"></span>
           </div>
         </div>
         <div class="stat-num">{{ online }}<span style="font-size:13px;color:var(--faint);font-weight:400"> / {{ total }}</span></div>
         <div class="stat-sub">
-          <template v-if="online">直连 {{ directCount }} · 中继 {{ relayCount }}</template>
-          <template v-else-if="total">全部离线</template>
-          <template v-else>还没有其他设备</template>
+          <template v-if="online">{{ t('直连 {n} · 中继 {m}', { n: directCount, m: relayCount }) }}</template>
+          <template v-else-if="total">{{ t('全部离线') }}</template>
+          <template v-else>{{ t('还没有其他设备') }}</template>
         </div>
       </div>
 
       <div class="card">
         <div class="metric-top">
-          <div class="stat-label" style="margin:0">子网路由</div>
+          <div class="stat-label" style="margin:0">{{ t('子网路由') }}</div>
           <div class="metric-ico">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
               <path d="M2 4h12M2 8h12M2 12h7" />
@@ -483,35 +484,35 @@ async function fetchAuth() {
           </div>
         </div>
         <div class="stat-num">{{ routes.length }}</div>
-        <div class="stat-sub">{{ skipped.length ? skipped.length + ' 段与本机冲突已跳过' : '全部按最长前缀生效' }}</div>
+        <div class="stat-sub">{{ skipped.length ? t('{n} 段与本机冲突已跳过', { n: skipped.length }) : t('全部按最长前缀生效') }}</div>
       </div>
 
       <div class="card">
         <div class="metric-top">
-          <div class="stat-label" style="margin:0">运行时长</div>
+          <div class="stat-label" style="margin:0">{{ t('运行时长') }}</div>
           <div class="metric-ico">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
               <circle cx="8" cy="8" r="6" /><path d="M8 4.6V8l2.4 1.6" />
             </svg>
           </div>
         </div>
-        <div class="stat-num" style="font-size:20px">{{ state?.uptime || '—' }}</div>
-        <div class="stat-sub">{{ state?.connected ? '隧道保持中' : '未运行' }}</div>
+        <div class="stat-num" style="font-size:20px">{{ state?.uptimeSec ? duration(state.uptimeSec) : (state?.uptime || '—') }}</div>
+        <div class="stat-sub">{{ state?.connected ? t('隧道保持中') : t('未运行') }}</div>
       </div>
 
       <div v-if="hasAPIKey" class="card">
         <div class="metric-top">
-          <div class="stat-label" style="margin:0">管理密钥</div>
+          <div class="stat-label" style="margin:0">{{ t('管理密钥') }}</div>
           <button v-if="state?.configured" class="btn sm ghost" :disabled="renewing" @click="openRenew">
-            <span v-if="renewing" class="spinner"></span>{{ renewing ? '续期中' : '续期' }}
+            <span v-if="renewing" class="spinner"></span>{{ renewing ? t('续期中') : t('续期') }}
           </button>
         </div>
         <div class="stat-num">
           {{ keyDays === null ? '—' : keyDays }}
-          <span v-if="keyDays !== null" style="font-size:13px;color:var(--faint);font-weight:400"> 天</span>
+          <span v-if="keyDays !== null" style="font-size:13px;color:var(--faint);font-weight:400"> {{ t('天') }}</span>
         </div>
         <div class="stat-sub">
-          {{ keyExpires || '未读取到有效期' }}
+          {{ keyExpires || t('未读取到有效期') }}
         </div>
       </div>
     </div>
@@ -520,11 +521,11 @@ async function fetchAuth() {
          上下行分开画，做转发的机器一眼就能看出是收得多还是发得多 -->
     <div class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:10px">
-        <h3 class="sec" style="margin:0">实时流量</h3>
-        <span class="faint" style="font-size:10.5px">与所有设备的合计</span>
+        <h3 class="sec" style="margin:0">{{ t('实时流量') }}</h3>
+        <span class="faint" style="font-size:10.5px">{{ t('与所有设备的合计') }}</span>
       </div>
       <TrafficChart :samples="traffic" :capacity="CAP"
-                    :idle="state?.connected ? '正在采样…' : '连上之后开始采样'" />
+                    :idle="state?.connected ? t('正在采样…') : t('连上之后开始采样')" />
     </div>
 
     <!-- 本节点的信息（主机名、地址、服务端、状态）都在上面那张大卡里，
@@ -532,8 +533,8 @@ async function fetchAuth() {
     <div class="grid2" style="margin-bottom:14px">
       <div class="card">
         <div class="spread" style="margin-bottom:2px">
-          <h3 class="sec" style="margin:0">对端节点</h3>
-          <button v-if="peers.length" class="btn ghost sm" @click="emit('navigate', 'diagnose')">看全部</button>
+          <h3 class="sec" style="margin:0">{{ t('对端节点') }}</h3>
+          <button v-if="peers.length" class="btn ghost sm" @click="emit('navigate', 'diagnose')">{{ t('看全部') }}</button>
         </div>
         <div v-if="peerList.length">
           <div v-for="p in peerList.slice(0, 5)" :key="p.ip || p.name" class="peer-line">
@@ -543,29 +544,29 @@ async function fetchAuth() {
               <small>{{ p.ip }}<template v-if="p.os"> · {{ p.os }}</template></small>
             </div>
             <span v-if="p.online" class="path-pill" :class="p.curAddr ? 'direct' : 'relay'">
-              {{ p.curAddr ? '直连' : '中继' }}
+              {{ p.curAddr ? t('直连') : t('中继') }}
             </span>
-            <span v-else class="faint" style="font-size:10.5px">{{ p.lastSeen || '离线' }}</span>
+            <span v-else class="faint" style="font-size:10.5px">{{ p.lastSeen || t('离线') }}</span>
           </div>
           <div v-if="peerList.length > 5" class="faint" style="font-size:10.5px;margin-top:8px">
-            还有 {{ peerList.length - 5 }} 台，到「连接诊断」看
+            {{ t('还有 {n} 台，到「连接诊断」看', { n: peerList.length - 5 }) }}
           </div>
         </div>
         <div v-else class="faint" style="font-size:11.5px;line-height:1.9">
-          还没有其他设备。同一 tailnet 里的设备上线后会出现在这里。
+          {{ t('还没有其他设备。同一 tailnet 里的设备上线后会出现在这里。') }}
         </div>
       </div>
 
       <div class="card">
-        <h3 class="sec">生效中的网段</h3>
+        <h3 class="sec">{{ t('生效中的网段') }}</h3>
         <div v-if="!routes.length && !skipped.length" class="faint" style="font-size:11.5px;line-height:1.9">
-          还没有子网路由。在服务端批准节点路由后，这里会自动列出。
+          {{ t('还没有子网路由。在服务端批准节点路由后，这里会自动列出。') }}
         </div>
         <div v-if="routes.length" class="route-list" style="margin-bottom:10px">
           <span v-for="r in routes" :key="r" class="route-pill">{{ r }}</span>
         </div>
         <div v-if="skipped.length">
-          <div class="faint" style="font-size:10.5px;margin-bottom:6px">与本机已有路由冲突，已跳过：</div>
+          <div class="faint" style="font-size:10.5px;margin-bottom:6px">{{ t('与本机已有路由冲突，已跳过：') }}</div>
           <div class="route-list">
             <span v-for="r in skipped" :key="r" class="route-pill off">{{ r }}</span>
           </div>
@@ -575,8 +576,8 @@ async function fetchAuth() {
 
     <div class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:12px">
-        <h3 class="sec" style="margin:0">快捷应用</h3>
-        <button class="btn ghost sm" @click="$emit('notify', '在「应用管理」里增删应用')">管理</button>
+        <h3 class="sec" style="margin:0">{{ t('快捷应用') }}</h3>
+        <button class="btn ghost sm" @click="$emit('notify', t('在「应用管理」里增删应用'))">{{ t('管理') }}</button>
       </div>
       <div v-if="apps.length" class="app-grid">
         <button v-for="(a, i) in quickApps" :key="a.id" class="app-chip" :disabled="!!opening" @click="openApp(a)">
@@ -587,17 +588,17 @@ async function fetchAuth() {
           </span>
           <span style="min-width:0">
             <b>{{ a.name }}</b>
-            <small>{{ a.group || '未分组' }}</small>
+            <small>{{ a.group || t('未分组') }}</small>
           </span>
         </button>
       </div>
-      <div v-else class="faint" style="font-size:11.5px">还没有应用书签，到「应用管理」添加内网地址。</div>
+      <div v-else class="faint" style="font-size:11.5px">{{ t('还没有应用书签，到「应用管理」添加内网地址。') }}</div>
     </div>
 
     <div class="card">
-      <h3 class="sec">最近事件</h3>
+      <h3 class="sec">{{ t('最近事件') }}</h3>
       <div v-if="!audit.length" class="faint" style="font-size:11.5px;line-height:1.9">
-        暂无记录。连接隧道、生成 Key、保存 ACL 后会写入本地审计日志。
+        {{ t('暂无记录。连接隧道、生成 Key、保存 ACL 后会写入本地审计日志。') }}
       </div>
       <div v-else class="tl">
         <div v-for="(e, i) in audit.slice(0, 7)" :key="i" class="tl-item">
@@ -614,21 +615,20 @@ async function fetchAuth() {
       <div class="mask" @click="renewOpen = false"></div>
       <div ref="renewRoot" data-esc class="drawer">
         <div class="spread" style="margin-bottom:18px">
-          <b style="font-size:14px">续期管理密钥</b>
+          <b style="font-size:14px">{{ t('续期管理密钥') }}</b>
           <button class="btn ghost sm" @click="renewOpen = false">✕</button>
         </div>
         <div class="notice info" style="margin-bottom:16px">
-          headscale 没有续期接口，这里是新建一把替换旧的。旧密钥立即吊销，新密钥写进系统钥匙串。
-          正在用旧密钥的其他工具会失效。
+          {{ t('headscale 没有续期接口，这里是新建一把替换旧的。旧密钥立即吊销，新密钥写进系统钥匙串。正在用旧密钥的其他工具会失效。') }}
         </div>
         <div class="field">
-          <label class="field-label">新的有效期</label>
+          <label class="field-label">{{ t('新的有效期') }}</label>
           <Pick v-model="renewDays" :options="renewOptions" />
         </div>
-        <div v-if="selfKey" class="kv"><span>当前密钥前缀</span><b class="mono" style="font-size:10.5px">{{ selfKey.prefix }}</b></div>
-        <div v-if="selfKey" class="kv"><span>当前到期</span><b>{{ selfKey.expires || '—' }}</b></div>
+        <div v-if="selfKey" class="kv"><span>{{ t('当前密钥前缀') }}</span><b class="mono" style="font-size:10.5px">{{ selfKey.prefix }}</b></div>
+        <div v-if="selfKey" class="kv"><span>{{ t('当前到期') }}</span><b>{{ selfKey.expires || '—' }}</b></div>
         <button class="btn primary" style="width:100%;height:38px;margin-top:16px" :disabled="renewing" @click="renewAPIKey">
-          <span v-if="renewing" class="spinner"></span>{{ renewing ? '续期中…' : '确认续期' }}
+          <span v-if="renewing" class="spinner"></span>{{ renewing ? t('续期中…') : t('确认续期') }}
         </button>
       </div>
     </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { t } from '../i18n'
 
 // 流量曲线：两条线，上行（本机发出）与下行（本机收到）。
 // 传进来的是已经算好的速率（字节/秒），组件不碰时间差，
@@ -11,7 +12,7 @@ interface TrafficPoint {
 
 const props = withDefaults(defineProps<{ samples: TrafficPoint[]; capacity?: number; idle?: string }>(), {
   capacity: 60,
-  idle: '正在采样…',
+  idle: '',
 })
 
 const W = 600
@@ -86,16 +87,16 @@ function rate(v: number): string {
     <div class="tr-head">
       <div class="tr-stats">
         <span class="tr-stat">
-          <i class="lg up"></i>上行<b class="up">{{ rate(curUp) }}</b>
+          <i class="lg up"></i>{{ t('上行') }}<b class="up">{{ rate(curUp) }}</b>
         </span>
         <span class="tr-stat">
-          <i class="lg down"></i>下行<b class="down">{{ rate(curDown) }}</b>
+          <i class="lg down"></i>{{ t('下行') }}<b class="down">{{ rate(curDown) }}</b>
         </span>
         <span class="tr-stat">
-          <i>峰值</i><b>{{ peak ? rate(peak) : '—' }}</b>
+          <i>{{ t('峰值') }}</i><b>{{ peak ? rate(peak) : '—' }}</b>
         </span>
       </div>
-      <span class="tr-count">{{ n }} 个点 · 每 2 秒</span>
+      <span class="tr-count">{{ t('{n} 个点 · 每 2 秒', { n }) }}</span>
     </div>
 
     <div class="tr-plot">

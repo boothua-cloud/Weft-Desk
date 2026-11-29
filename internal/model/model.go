@@ -104,6 +104,9 @@ type State struct {
 	// 否则入口突然消失会让人以为软件坏了
 	APIKeyIssue  string       `json:"apiKeyIssue"`
 	Uptime       string       `json:"uptime"`
+	// UptimeSec 是同一份时长的秒数。界面按语言自己写「2 天 3 小时」/「2d 3h」，
+	// 后端只给数，不再拼人话，免得英文界面里冒出中文。
+	UptimeSec int64 `json:"uptimeSec"`
 	Message      string       `json:"message"`
 	Capabilities Capabilities `json:"capabilities"`
 

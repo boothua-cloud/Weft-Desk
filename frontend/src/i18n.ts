@@ -149,3 +149,17 @@ export function ago(raw: string): string {
 export function joinList(items: string[]): string {
   return items.join(locale.value === 'en' ? ', ' : '、')
 }
+
+// 时长：后端只给秒数，人话在这里拼，免得英文界面里冒出「2 天 3 小时」。
+// 精度只到分钟，和原来后端的写法一致：跑了 3 小时的机器，秒数没人看。
+export function duration(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  const d = Math.floor(s / 86400)
+  const h = Math.floor((s % 86400) / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (d > 0) return h > 0 ? t('{d} 天 {h} 小时', { d, h }) : t('{d} 天', { d })
+  if (h > 0) return m > 0 ? t('{h} 小时 {m} 分', { h, m }) : t('{h} 小时', { h })
+  if (m > 0) return t('{m} 分', { m })
+  return t('{s} 秒', { s })
+}
+
