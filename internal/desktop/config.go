@@ -157,6 +157,11 @@ func (s *WeftService) SwitchProfile(id string) error {
 	cfg.ActiveID = id
 	cfg.ProfileID = id
 	cfg.AuthKey = ""
+	// 出口和发布跟着服务端走：100.x 地址只在各自的 tailnet 里有意义，
+	// 换了服务端还沿用上一家的，等于把流量往一台陌生设备上送。
+	cfg.ExitNodeIP = target.ExitNodeIP
+	cfg.ExitNodeServe = target.ExitNodeServe
+	cfg.AdvertiseRoutes = append([]string{}, target.AdvertiseRoutes...)
 
 	// 4) 目标凭证写回固定条目，其余代码继续读固定 key
 	store.LoadProfileSecrets(id)
@@ -202,6 +207,10 @@ func (s *WeftService) SaveProfile(name string) error {
 			Hostname:        cfg.Hostname,
 			CACert:          cfg.CACert,
 			ControlInsecure: cfg.ControlInsecure,
+			// 新条目沿用当前服务端的出口与发布：多半是同一套内网的两个入口
+			AdvertiseRoutes: append([]string{}, cfg.AdvertiseRoutes...),
+			ExitNodeIP:      cfg.ExitNodeIP,
+			ExitNodeServe:   cfg.ExitNodeServe,
 		}
 		cfg.Profiles = append(cfg.Profiles, p)
 		if err := s.store.SaveConfig(cfg); err != nil {
@@ -476,6 +485,11 @@ func syncProfileFromConfig(c *model.Config) {
 		c.Profiles[i].CACert = c.CACert
 		c.Profiles[i].ControlInsecure = c.ControlInsecure
 		c.Profiles[i].Hostname = c.Hostname
+		// 出口节点与子网发布同样是 per-profile：顶层改了要写回当前这一项，
+		// 不然切走再切回就丢了
+		c.Profiles[i].AdvertiseRoutes = append([]string{}, c.AdvertiseRoutes...)
+		c.Profiles[i].ExitNodeIP = c.ExitNodeIP
+		c.Profiles[i].ExitNodeServe = c.ExitNodeServe
 		if c.Profiles[i].ControlPlane == "" {
 			c.Profiles[i].ControlPlane = c.ControlPlane
 		}

@@ -52,9 +52,15 @@ type Config struct {
 	// 始终是「当前激活那个」的副本，这样其余代码不用关心多套配置。
 	Profiles []Profile `json:"profiles"`
 	ActiveID string    `json:"activeID"`
+	// ConfigVersion 记着这份配置是按哪一版结构写的，用来做一次性迁移。
+	// 0 表示还是单服务端时代的老配置。
+	ConfigVersion int `json:"configVersion"`
 	// ProfileID 是运行时用的，不落库：决定 tsnet 状态目录和钥匙串条目。
 	ProfileID string `json:"-"`
 }
+
+// ConfigVersion 是当前配置文件的结构版本。
+const ConfigVersion = 1
 
 // Profile 是一个 Headscale 服务端的连接配置。
 type Profile struct {
@@ -69,6 +75,13 @@ type Profile struct {
 	// 服务端是自签证书时的两选一：给 CA，或者干脆不校验。
 	CACert          string `json:"caCert"`
 	ControlInsecure bool   `json:"controlInsecure"`
+
+	// 出口节点与子网发布跟着服务端存：100.x 地址和网段只在各自的 tailnet 里
+	// 有意义，换一个服务端还沿用上一家的，轻则连不上，重则把流量送进陌生人
+	// 的机器（另一家 tailnet 里正好有人占着同一个 100.x）。
+	AdvertiseRoutes []string `json:"advertiseRoutes"`
+	ExitNodeIP      string   `json:"exitNodeIP"`
+	ExitNodeServe   bool     `json:"exitNodeServe"`
 }
 
 type Capabilities struct {

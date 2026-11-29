@@ -33,8 +33,8 @@ export function ApproveAuth(authID: string): $CancellablePromise<void> {
     return $Call.ByID(2147830772, authID);
 }
 
-export function ApproveRoutes(id: string, routes: string): $CancellablePromise<void> {
-    return $Call.ByID(4193548012, id, routes);
+export function ApproveRoutes(id: string, name: string, routes: string): $CancellablePromise<void> {
+    return $Call.ByID(4193548012, id, name, routes);
 }
 
 /**

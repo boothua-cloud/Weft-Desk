@@ -76,7 +76,7 @@ async function setRoutes(d: Device, list: string[], msg: string) {
   if (stale.value) { emit('notify', t('服务端连不上，先恢复连接再改')); return }
   busy.value = d.id
   try {
-    await api.approveRoutes(d.id, list.join(','))
+    await api.approveRoutes(d.id, d.name, list.join(','))
     await load()
     emit('notify', msg)
   } catch (err: any) {
@@ -137,7 +137,7 @@ function approvePicked() {
     action: async () => {
       busy.value = '__batch__'
       try {
-        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
+        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, d.name, list.join(','))
         await load()
         emit('notify', t('已批准 {n} 条', { n }))
       } catch (err: any) {
@@ -172,7 +172,7 @@ function revokePicked() {
     action: async () => {
       busy.value = '__batch__'
       try {
-        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
+        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, d.name, list.join(','))
         await load()
         emit('notify', t('已撤销 {n} 条', { n }))
       } catch (err: any) {
@@ -204,7 +204,7 @@ function approveAll() {
     tone: 'primary',
     action: async () => {
       try {
-        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, list.join(','))
+        for (const { d, list } of byDev.values()) await api.approveRoutes(d.id, d.name, list.join(','))
         await load()
         emit('notify', t('已批准 {n} 条', { n }))
       } catch (err: any) {

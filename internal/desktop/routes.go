@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 
 	"github.com/boothua/weft/internal/engine"
@@ -28,6 +29,9 @@ type EgressView struct {
 	Running bool `json:"running"`
 	// Note 是本机转发与 NAT 的现状，配不上时这里写着原因。
 	Note string `json:"note"`
+	// Profile 是这些设置归属于哪个服务端。出口地址和网段都只在各自的
+	// tailnet 里成立，换服务端各用各的。
+	Profile string `json:"profile"`
 }
 
 type EgressCandidate struct {
@@ -48,6 +52,7 @@ func (s *WeftService) Egress() (string, error) {
 		Advertise:  append([]string{}, cfg.AdvertiseRoutes...),
 		ServeExit:  cfg.ExitNodeServe,
 		Candidates: []EgressCandidate{},
+		Profile:    s.profileName(),
 	}
 	if eng != nil {
 		running, _, _ := eng.Status()
@@ -82,10 +87,11 @@ func (s *WeftService) SetExitNode(ctx context.Context, ip string) error {
 	}
 	ip = strings.TrimSpace(ip)
 	if ip != "" {
-		// 只收 100.x：填成网关地址会让整机流量消失，这里挡住
-		if _, err := model.ParseRoutes([]string{ip + "/32"}); err != nil {
-			return lang.Errf("出口节点要填设备列表里的 100.x 地址")
+		norm, err := normalizeExitIP(ip)
+		if err != nil {
+			return err
 		}
+		ip = norm
 	}
 
 	s.mu.Lock()
@@ -97,6 +103,7 @@ func (s *WeftService) SetExitNode(ctx context.Context, ip string) error {
 	}
 
 	cfg.ExitNodeIP = ip
+	syncProfileFromConfig(&cfg)
 	if err := s.store.SaveConfig(cfg); err != nil {
 		return err
 	}
@@ -147,6 +154,7 @@ func (s *WeftService) SetAdvertise(ctx context.Context, routes string, serveExit
 
 	cfg.AdvertiseRoutes = list
 	cfg.ExitNodeServe = serveExit
+	syncProfileFromConfig(&cfg)
 	if err := s.store.SaveConfig(cfg); err != nil {
 		return err
 	}
@@ -181,3 +189,19 @@ func sameStrings(a, b []string) bool {
 	}
 	return true
 }
+
+// normalizeExitIP 校验并规范化出口设备地址。
+//
+// 只收 100.64.0.0/10 里的地址：填成网关或者公网地址会让整机流量消失。
+// 注意不能拿 model.ParseRoutes 来校验——那个函数专门拒绝与 tailnet 段重叠
+// 的网段，而出口设备恰恰都住在这个段里。
+func normalizeExitIP(ip string) (string, error) {
+	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
+	if err != nil || !addr.Is4() || !exitPrefix.Contains(addr) {
+		return "", lang.Errf("出口节点要填设备列表里的 100.x 地址")
+	}
+	return addr.String(), nil
+}
+
+// exitPrefix 是 tailnet 自己用的地址段，出口设备都在里面。
+var exitPrefix = netip.MustParsePrefix("100.64.0.0/10")

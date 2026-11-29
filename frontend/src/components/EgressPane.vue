@@ -4,8 +4,9 @@
 // 这两件事只动本机，不需要管理 API Key，所以放在「设置 → 连接」而不是
 // 「服务端管理」里：没有 Key 的用户同样要能把流量借道出去、把内网发布出来。
 // 服务端那边批准路由的入口还在服务端管理 → 子网路由。
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, type EgressView } from '../api'
+import { reloadTick } from '../bus'
 import { t } from '../i18n'
 
 const emit = defineEmits(['notify'])
@@ -27,6 +28,8 @@ async function load() {
   }
 }
 onMounted(load)
+// 切服务端后这套设置整份换掉，跟着刷新
+watch(reloadTick, load)
 
 const candidates = computed(() => view.value?.candidates ?? [])
 const usingExit = computed(() => view.value?.exitNode || '')
@@ -70,6 +73,10 @@ async function saveAdvertise() {
 
 <template>
   <div>
+    <div v-if="view?.profile" class="faint" style="font-size:11.5px;margin-bottom:10px">
+      {{ t('下面两项跟着服务端「{name}」存。换到别的服务端时各用各的：出口设备的 100.x 地址和网段都只在它自己的 tailnet 里成立。', { name: view.profile }) }}
+    </div>
+
     <div class="card" style="margin-bottom:14px">
       <div class="spread">
         <div>

@@ -251,7 +251,7 @@ async function saveRoutes() {
   if (!sel.value) return
   const routes = [...checkedRoutes.value]
   await run(t('保存路由'), async () => {
-    await api.approveRoutes(sel.value!.id, routes.join(','))
+    await api.approveRoutes(sel.value!.id, sel.value!.name, routes.join(','))
     await refreshSel()
   })
 }

@@ -131,25 +131,25 @@ async function exportCSV() {
 
     <div class="card table-scroll" style="padding:0;position:relative">
       <div v-if="loading" class="load-overlay"><span class="spinner"></span>{{ t('加载中…') }}</div>
-      <table class="tbl">
+      <table class="tbl audit-tbl">
         <thead><tr>
-          <th style="width:130px">{{ t('时间') }}</th>
-          <th style="width:150px">{{ t('动作') }}</th>
+          <th style="width:124px">{{ t('时间') }}</th>
+          <th style="width:120px">{{ t('动作') }}</th>
           <th>{{ t('对象') }}</th>
-          <th style="width:150px">{{ t('服务端') }}</th>
-          <th style="width:70px">{{ t('结果') }}</th>
+          <th style="width:110px">{{ t('服务端') }}</th>
+          <th style="width:78px">{{ t('结果') }}</th>
         </tr></thead>
         <tbody>
           <template v-for="{ e, i } in shown" :key="i">
             <tr :class="{ 'fail-row': e.result === 'fail', clickable: !!e.error }"
                 @click="e.error && toggleRow(i)">
-              <td class="mono" style="font-size:11px">{{ fmtWhen(e.time) }}</td>
-              <td>{{ t(e.action) }}</td>
+              <td class="mono clip" style="font-size:11px">{{ fmtWhen(e.time) }}</td>
+              <td class="clip">{{ t(e.action) }}</td>
               <td>
-                <div class="cell-main" style="font-size:11.5px">{{ e.target || e.detail || '—' }}</div>
-                <div v-if="e.error && openRow !== i" class="cell-sub truncate">{{ e.error }}</div>
+                <div class="cell-main one-line" style="font-size:11.5px">{{ e.target || e.detail || '—' }}</div>
+                <div v-if="e.error && openRow !== i" class="cell-sub one-line err-line">{{ e.error }}</div>
               </td>
-              <td class="faint" style="font-size:11px">{{ e.profile || '—' }}</td>
+              <td class="faint clip" style="font-size:11px">{{ e.profile || '—' }}</td>
               <td>
                 <span class="tag" :class="e.result === 'fail' ? 'red' : 'green'">
                   {{ e.result === 'fail' ? t('失败') : t('成功') }}
@@ -182,13 +182,21 @@ async function exportCSV() {
 <style scoped>
 .clickable { cursor: pointer; }
 .fail-row td { background: color-mix(in srgb, var(--danger) 4%, transparent); }
-.truncate {
-  max-width: 620px;
+/* 表格按固定列宽排：对象那列里有节点 ID、网段、错误长串，交给自动布局
+   会被它撑开，其余列被挤到「服 / 务 / 端」一字一行。 */
+.audit-tbl { table-layout: fixed; min-width: 640px; }
+.audit-tbl td { padding: 10px 12px; }
+/* 结果那格只有一个标签，别让它缩成「成 / 功」两行 */
+.audit-tbl .tag { white-space: nowrap; }
+/* 每格一行，超出就省略号；要看全文点开行。
+   td 不能改成 display:block，否则整张表散架，这里只加裁切。 */
+.one-line,
+.clip {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--danger);
 }
+.err-line { color: var(--danger); }
 .err-box {
   margin: 2px 0 6px;
   padding: 8px 10px;

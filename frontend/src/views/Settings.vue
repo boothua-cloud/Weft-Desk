@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import EgressPane from '../components/EgressPane.vue'
 import { api, type Config, type HelperStatus, type State } from '../api'
-import { reloadTick } from '../bus'
+import { reloadTick, requestReload } from '../bus'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -109,6 +109,8 @@ async function switchTo(p: ProfileRow) {
     await api.switchProfile(p.id)
     await loadProfiles()
     await loadCfg()
+    // 出口节点和网段是跟着服务端存的，换完要让各页重拉一遍
+    requestReload()
     emit('refresh')
     emit('notify', t('已切换到 ') + p.name)
   } catch (err: any) {

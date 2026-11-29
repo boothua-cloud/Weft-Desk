@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
@@ -89,15 +90,21 @@ func (s *WeftService) DisableDeviceExpiry(id string) error {
 	return nil
 }
 
-func (s *WeftService) ApproveRoutes(ctx context.Context, id, routes string) error {
+func (s *WeftService) ApproveRoutes(ctx context.Context, id, name, routes string) error {
 	if !s.callerAllowed(ctx) {
 		return errNotMainWindow
 	}
+	// 记录里光写节点 ID 是一串数字，事后看不出改的是哪台。名字带上，
+	// ID 留在括号里，重名也能追回去。
+	target := id + " · " + routes
+	if name = strings.TrimSpace(name); name != "" {
+		target = name + "（" + id + "）· " + routes
+	}
 	if err := s.cp.ApproveRoutes(id, splitList(routes)); err != nil {
-		s.audit("批准路由", id+" · "+routes, err)
+		s.audit("批准路由", target, err)
 		return err
 	}
-	s.audit("批准路由", id+" · "+routes, nil)
+	s.audit("批准路由", target, nil)
 	return nil
 }
 

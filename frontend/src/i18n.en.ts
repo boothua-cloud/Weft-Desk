@@ -2248,6 +2248,8 @@ export const EN: Record<string, Translation> = {
   '已改回用自己的网络': 'Back to your own network',
   '已改用 {name} 出去': 'Traffic now goes out through {name}',
   '已通告 0.0.0.0/0，等服务端批准后生效。': '0.0.0.0/0 is advertised, waiting for server approval.',
+  '下面两项跟着服务端「{name}」存。换到别的服务端时各用各的：出口设备的 100.x 地址和网段都只在它自己的 tailnet 里成立。':
+    'Both settings below belong to the server "{name}". Each server keeps its own: a 100.x exit address and subnet ranges only mean something inside that server\'s tailnet.',
   '已通告 {list}，等服务端批准。': 'Advertised {list}, waiting for server approval.',
   '已通告为出口节点，等服务端批准 0.0.0.0/0': 'Now advertising as an exit node, waiting for approval of 0.0.0.0/0',
   '当前借道 {name}。所有出公网的流量都从那台设备走，本机网络不通时也能用它。': 'Currently going out through {name}. All internet-bound traffic uses that device, which also works when this network is blocked.',

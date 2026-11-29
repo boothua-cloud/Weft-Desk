@@ -165,10 +165,28 @@ type channelProvider struct {
 func (p *channelProvider) Name() string { return "github" }
 
 func (p *channelProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
-	if p.want() {
-		return p.preview.Check(ctx, req)
+	preview := p.want()
+	prov := p.stable
+	if preview {
+		prov = p.preview
 	}
-	return p.stable.Check(ctx, req)
+	rel, err := prov.Check(ctx, req)
+	if err == nil {
+		return rel, nil
+	}
+	// API 被限流时（开着代理走了共用出口 IP 就会这样）改读发布页：
+	// 版本、附件、sha256 都在网页上，不占 API 配额。
+	if !isRateLimited(err) {
+		return nil, err
+	}
+	log.Printf("[update] GitHub API 限流，改从发布页查：%v", err)
+	rel, werr := checkViaWeb(ctx, req, preview)
+	if werr != nil {
+		// 原始报文是一整段 JSON，直接抛给用户只会让人以为是配置坏了。
+		// 说清「被限流」这件事，附上备用通道的具体原因就行。
+		return nil, lang.Errf("GitHub 的更新接口被限流了（多个设备共用一个出口 IP 时会这样），发布页也没读到：%v", werr)
+	}
+	return rel, nil
 }
 
 func (p *channelProvider) Download(ctx context.Context, rel *updater.Release, dst io.Writer, onProgress func(written, total int64)) error {
@@ -275,7 +293,7 @@ func (m *Manager) checkUpdate() UpdateStatus {
 		// 至少让用户看到「有新版本」并能手动下载，而不是只看到一句报错。
 		st.CanAutoUpdate = false
 		st.ManualReason = ""
-		if latest, ferr := fetchLatestRelease(ctx); ferr == nil && latest != nil {
+		if latest, ferr := fetchLatest(ctx, st.Preview); ferr == nil && latest != nil {
 			if isNewer(latest.TagName, appinfo.Version) {
 				st.HasUpdate = true
 				st.State = "available"
@@ -582,6 +600,27 @@ type ghRelease struct {
 }
 
 func fetchLatestRelease(ctx context.Context) (*ghRelease, error) {
+	return fetchLatest(ctx, false)
+}
+
+// fetchLatest 查最新一条发布。API 被限流时读发布页，跟 Check 走同一套兜底：
+// 「回到正式版」「下载安装包」这两条路不该因为共用出口 IP 就断掉。
+func fetchLatest(ctx context.Context, preview bool) (*ghRelease, error) {
+	rel, err := fetchLatestReleaseAPI(ctx)
+	if err == nil {
+		return rel, nil
+	}
+	if !isRateLimited(err) {
+		return nil, err
+	}
+	log.Printf("[update] GitHub API 限流，改从发布页查：%v", err)
+	if rel, werr := latestFromWeb(ctx, preview); werr == nil {
+		return rel, nil
+	}
+	return nil, err
+}
+
+func fetchLatestReleaseAPI(ctx context.Context) (*ghRelease, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 		"https://api.github.com/repos/"+appinfo.UpdateRepo+"/releases/latest", nil)
 	if err != nil {

@@ -1,0 +1,234 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/boothua-cloud/Weft-Desk/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/boothua-cloud/Weft-Desk/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/boothua-cloud/Weft-Desk/releases.atom"/>
+  <title>Release notes from Weft-Desk</title>
+  <updated>2026-11-29T11:58:14Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/1473883366/v1.1.0</id>
+    <updated>2026-11-29T12:11:30Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/boothua-cloud/Weft-Desk/releases/tag/v1.1.0"/>
+    <title>v1.1.0</title>
+    <content type="html">&lt;h3&gt;新增&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;服务器版能自己升级了：&lt;code&gt;sudo weft upgrade&lt;/code&gt; 查最新发布，按这台机器的装法挑包（deb 交给 dpkg、rpm 交给 rpm、tar.gz 解压的直接换二进制），下载后按发布页的 SHA-256 校验，装上再重启服务。&lt;code&gt;--check&lt;/code&gt; 只看不动手，&lt;code&gt;--pre&lt;/code&gt; 连预览版一起看，默认只收正式版。桌面版不掺和，仍在「设置 → 关于 → 检查更新」里升&lt;/li&gt;
+&lt;li&gt;服务器版能当子网网关了：&lt;code&gt;sudo weft login … --advertise-routes 192.168.1.0/24&lt;/code&gt; 把网段通告给服务端，在「子网路由」页批准后，tailnet 里的设备就能直接访问整个内网。Linux 上会自动开 &lt;code&gt;ip_forward&lt;/code&gt;，给通告的网段装 NAT 和转发规则（放在自有链里，断开或卸载时撤掉），&lt;code&gt;weft status&lt;/code&gt; 里能看到通告了哪些网段。之前只能接受别人通告的路由，自己不能通告&lt;/li&gt;
+&lt;li&gt;安装包改成通用的：Linux 桌面版和服务端的 deb / rpm / tar.gz 都只发一个文件，里面同时有 amd64 和 arm64 两份二进制，安装时按 &lt;code&gt;uname -m&lt;/code&gt; 挑；Windows 的 &lt;code&gt;setup.exe&lt;/code&gt; 也合成一个，装的时候按本机架构选 exe 和 &lt;code&gt;wintun.dll&lt;/code&gt;。不用再对着 &lt;code&gt;amd64&lt;/code&gt; / &lt;code&gt;arm64&lt;/code&gt; 猜自己是哪个，也不会下错架构。AppImage 的运行库本身分架构，仍按架构发&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;修复&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;&lt;strong&gt;服务器版在设备列表里全叫 &lt;code&gt;weft&lt;/code&gt;&lt;/strong&gt;：节点名以前没配就写死成 &lt;code&gt;weft&lt;/code&gt;，几台服务器进去分不清谁是谁。现在默认用本机主机名（和在机器上跑 &lt;code&gt;hostname&lt;/code&gt; 看到的一致），想另外起名用 &lt;code&gt;--hostname&lt;/code&gt;；&lt;code&gt;weft status&lt;/code&gt; 也会先显示将要用的名字，不用等连上&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;用 &lt;code&gt;rz&lt;/code&gt; 上传的文件可能到手就是坏的&lt;/strong&gt;：大小对、内容错，&lt;code&gt;apt install&lt;/code&gt; 报 &lt;code&gt;internal gzip read error&lt;/code&gt;。原因是发送时每个 ZMODEM 子包都单独发一个不等结果的写请求，9MB 就是一千多个请求同时压给运行时，字节落到通道上的先后没人保证；对端 CRC 校验不过，按错误偏移接着写，最后得到一个装不上的包。现在按顺序写，每块等写完再发下一块，写失败直接报「写不进远端通道」，不再静默交出一个坏文件&lt;/li&gt;
+&lt;li&gt;&lt;strong&gt;服务器版不带 sudo 会直接报错，不再静默失败&lt;/strong&gt;：以前用普通用户跑 &lt;code&gt;weft login&lt;/code&gt;，配置写到 &lt;code&gt;~/.config/weft/&lt;/code&gt;，而 systemd 那份读的是 &lt;code&gt;/etc/weft/config.json&lt;/code&gt;，服务照样起不来，看着像装坏了；&lt;code&gt;weft serve&lt;/code&gt; 也是连不上还停不了。现在除 &lt;code&gt;version&lt;/code&gt; / &lt;code&gt;help&lt;/code&gt; 外一律要求 root，提示直接给出可以照抄的 &lt;code&gt;sudo weft …&lt;/code&gt;&lt;/li&gt;
+&lt;li&gt;对端把终端服务器推过来之后，重新打开终端页还是旧列表，看着像没传成功（端口转发、应用书签走状态轮询，所以是正常的）。现在收到数据就重拉，并提示一句「{对方} 传来了终端服务器」&lt;/li&gt;
+&lt;li&gt;Windows 和 Linux 上的终端字体用的是系统各家自己的等宽字体，和 macOS 差得远。包里带一份 JetBrains Mono（OFL），Mac 仍优先 Menlo，另外两个平台统一用它&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;文档&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;发布页附 &lt;code&gt;SHA256SUMS&lt;/code&gt;，说明里写清怎么核：&lt;code&gt;apt&lt;/code&gt; 报 &lt;code&gt;internal gzip read error&lt;/code&gt; 是文件没下全，不是包坏了&lt;/li&gt;
+&lt;li&gt;安装表按「通用包」重写：deb 是 &lt;code&gt;_all&lt;/code&gt;、rpm 是 &lt;code&gt;-universal&lt;/code&gt;、tar.gz 不再带架构；AppImage 和 Windows 便携 zip 仍按架构分，说明里写明为什么&lt;/li&gt;
+&lt;li&gt;服务端 README 补上「当子网网关」一节：怎么登录时带网段、去哪里批准、本机自动配了什么&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;注意&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;装过 1.1.0-rc1 那批 deb / rpm 的，升正式版要带一句允许降级：&lt;code&gt;sudo apt install --allow-downgrades ./weft-node_1.1.0-1_all.deb&lt;/code&gt;（rpm 用 &lt;code&gt;sudo rpm -U --oldpackage weft-node-1.1.0-linux-universal.rpm&lt;/code&gt;）。那批包的版本号被写成了 &lt;code&gt;1.1.0.rc1&lt;/code&gt;，比 &lt;code&gt;1.1.0&lt;/code&gt; 大，包管理器会当成降级&lt;/li&gt;
+&lt;li&gt;这次起 deb / rpm 是通用包（&lt;code&gt;Architecture: all&lt;/code&gt; / &lt;code&gt;noarch&lt;/code&gt;），从按架构的旧包换过来是同一个包名升级，装完旧的 &lt;code&gt;/usr/bin/weft&lt;/code&gt; 会被启动脚本替换，两份架构二进制落在 &lt;code&gt;/usr/lib/weft/&lt;/code&gt;（桌面版是 &lt;code&gt;/usr/local/lib/weft/&lt;/code&gt;）。卸载时一起清掉&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;下载&lt;/h2&gt;
+&lt;p&gt;装之前先核对一眼文件：&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;sha256sum -c --ignore-missing SHA256SUMS     # Windows: Get-FileHash&quot;&gt;&lt;pre&gt;sha256sum -c --ignore-missing SHA256SUMS     &lt;span class=&quot;pl-c&quot;&gt;&lt;span class=&quot;pl-c&quot;&gt;#&lt;/span&gt; Windows: Get-FileHash&lt;/span&gt;&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;如果 &lt;code&gt;apt install&lt;/code&gt; 报 &lt;code&gt;internal gzip read error&lt;/code&gt; 或 &lt;code&gt;unexpected end of file&lt;/code&gt;，&lt;br&gt;
+是这个文件没下全，不是包坏了，重新下一次即可。&lt;/p&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;平台&lt;/th&gt;
+&lt;th&gt;文件&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;macOS（Apple 芯片 + Intel）&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-macos-universal.dmg&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Windows（x64 与 ARM64 同一个）&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-windows-setup.exe&lt;/code&gt;（安装版）&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Windows x64 便携版&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-windows-amd64.zip&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Windows ARM64 便携版&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-windows-arm64.zip&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Linux（x64 与 ARM64 同一个）&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft_*_all.deb&lt;/code&gt;&lt;br&gt;&lt;code&gt;weft-*-linux-universal.rpm&lt;/code&gt;&lt;br&gt;&lt;code&gt;weft-*-linux.tar.gz&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Linux 便携 AppImage&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-linux-amd64.AppImage&lt;/code&gt;&lt;br&gt;&lt;code&gt;weft-*-linux-arm64.AppImage&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;服务器 / 容器（x64 与 ARM64 同一个）&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-node_*_all.deb&lt;/code&gt;&lt;br&gt;&lt;code&gt;weft-node-*-linux-universal.rpm&lt;/code&gt;&lt;br&gt;&lt;code&gt;weft-*-linux-headless.tar.gz&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;除 AppImage 外的安装包都是「通用包」：里面同时有 x64 和 ARM64 两份二进制，&lt;br&gt;
+装的时候按机器自动挑，不用先查自己是什么架构。代价是体积大一点。&lt;br&gt;
+AppImage 的运行库本身分架构，只能按架构出，下载时看清文件名。&lt;/p&gt;
+&lt;p&gt;桌面版的 deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。&lt;br&gt;
+装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。&lt;br&gt;
+发布里的 &lt;code&gt;*-update.zip&lt;/code&gt; / &lt;code&gt;*-macos-universal.zip&lt;/code&gt; 是自动更新专用的中间产物，手动安装不用管它们。&lt;/p&gt;
+&lt;h2&gt;服务器版&lt;/h2&gt;
+&lt;p&gt;&lt;code&gt;weft-node&lt;/code&gt; 是同一套代码的无界面构建，静态二进制，不依赖 GTK / WebKit，也不带桌面图标。&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;sudo apt install ./weft-node_&amp;lt;版本&amp;gt;-1_all.deb     # 或 sudo dnf install ./weft-node-*-universal.rpm
+sudo weft login --control https://你的服务端 --authkey &amp;lt;密钥&amp;gt;
+sudo systemctl start weft&quot;&gt;&lt;pre&gt;sudo apt install ./weft-node_&lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;版本&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;-1_all.deb     &lt;span class=&quot;pl-c&quot;&gt;&lt;span class=&quot;pl-c&quot;&gt;#&lt;/span&gt; 或 sudo dnf install ./weft-node-*-universal.rpm&lt;/span&gt;
+sudo weft login --control https://你的服务端 --authkey &lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;密钥&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;
+sudo systemctl start weft&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;节点名默认用本机主机名，在设备列表里就是 &lt;code&gt;hostname&lt;/code&gt; 看到的那个；&lt;br&gt;
+想另外起名加 &lt;code&gt;--hostname 名字&lt;/code&gt;。&lt;/p&gt;
+&lt;p&gt;这台机器如果在内网里，想把自己当子网网关，登录时把网段带上：&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;sudo weft login --control https://你的服务端 --authkey &amp;lt;密钥&amp;gt; --advertise-routes 192.168.1.0/24&quot;&gt;&lt;pre&gt;sudo weft login --control https://你的服务端 --authkey &lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;密钥&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt; --advertise-routes 192.168.1.0/24&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;通告之后要到服务端的「子网路由」页批准一次，对端才能用。Linux 上&lt;br&gt;
+云栈会自动开 &lt;code&gt;ip_forward&lt;/code&gt; 并装 NAT 规则，断开或卸载时撤掉。&lt;/p&gt;
+&lt;p&gt;安装包已经把 &lt;code&gt;weft.service&lt;/code&gt; 放好并设成开机自启，装完只差一份配置。&lt;br&gt;
+没配置时服务不会启动（&lt;code&gt;ConditionPathExists&lt;/code&gt;），所以先装后配也不会刷错误日志。&lt;br&gt;
+&lt;code&gt;weft status&lt;/code&gt; 看隧道，&lt;code&gt;weft forward add&lt;/code&gt; 加端口转发，&lt;code&gt;weft send 设备名 文件&lt;/code&gt; 发文件。&lt;/p&gt;
+&lt;p&gt;&lt;code&gt;-headless.tar.gz&lt;/code&gt; 是不走包管理器的版本，解压出来只有一个 &lt;code&gt;weft&lt;/code&gt; 二进制：&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;tar xzf weft-&amp;lt;版本&amp;gt;-linux-headless.tar.gz
+sudo ./weft login --control https://你的服务端 --authkey &amp;lt;密钥&amp;gt;
+sudo ./weft serve&quot;&gt;&lt;pre&gt;tar xzf weft-&lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;版本&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;-linux-headless.tar.gz
+sudo ./weft login --control https://你的服务端 --authkey &lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;密钥&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;
+sudo ./weft serve&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;要开机自启再跑一次 &lt;code&gt;sudo ./weft service install&lt;/code&gt;（写 systemd unit）。&lt;/p&gt;
+&lt;p&gt;Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。&lt;/p&gt;</content>
+    <author>
+      <name>github-actions[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/in/15368?s=60&amp;v=4"/>
+  </entry>
+<entry>
+    <id>tag:github.com,2008:Repository/1473883366/v1.1.0-rc1</id>
+    <updated>2026-11-29T09:51:44Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/boothua-cloud/Weft-Desk/releases/tag/v1.1.0-rc1"/>
+    <title>v1.1.0-rc1（预览版）</title>
+    <content type="html">&lt;p&gt;预览版，内容是「中英双语界面 + 服务器版安装包」这两块，桌面版和服务器版都能平着升，接口没有破坏性改动。&lt;/p&gt;
+&lt;h3&gt;新增&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;界面可以切英文了：设置 → 通用 → 界面语言里有「跟随系统 / 中文 / English」三项，默认跟着系统走，改完立刻生效，不用重开，也不用重启应用。日期、字节数、时长、顿号、分号这些细节跟着语言走（英文用逗号和 &lt;code&gt;11/29&lt;/code&gt;、&lt;code&gt;2d 3h&lt;/code&gt;）&lt;/li&gt;
+&lt;li&gt;英文覆盖全部界面：侧栏、总览、应用管理、数据传输、文件互传、端口转发、子网路由、操作记录、服务端管理五页、ACL 三个页签、连接诊断、终端与文件面板、设置各栏，以及命令面板、各路弹窗和 17 节帮助手册。缺翻译时回落中文原文，不会冒出 &lt;code&gt;nav.files&lt;/code&gt; 这种键名&lt;/li&gt;
+&lt;li&gt;换语言后拿过的文案会重算一遍：侧栏名单、筛选下拉、方向名这些是在启动时算好的，原来切完语言要等重进页面才变，现在当场跟着换&lt;/li&gt;
+&lt;li&gt;无界面模式：同一套代码多编一个不带界面的版本，专给没有桌面的 Linux 服务器和容器用。它不链接 GTK / WebKit，解压就是一个静态二进制，不用装任何运行时依赖。&lt;code&gt;weft serve&lt;/code&gt; 在后台跑节点，&lt;code&gt;status&lt;/code&gt; 看隧道、设备、转发，&lt;code&gt;forward&lt;/code&gt; 管端口转发，&lt;code&gt;send&lt;/code&gt; 发文件，&lt;code&gt;received&lt;/code&gt; 看收到的文件，&lt;code&gt;service install&lt;/code&gt; 一次写成 systemd 服务并开机自启。配置默认落 &lt;code&gt;/etc/weft/config.json&lt;/code&gt;（root）或 &lt;code&gt;~/.config/weft/config.json&lt;/code&gt;，权限 600&lt;/li&gt;
+&lt;li&gt;服务器版自带一个只监听本机的控制接口（127.0.0.1:4162，带 token），要在同机脚本里查状态就走它，不对局域网开端口&lt;/li&gt;
+&lt;li&gt;服务器版现在有正经的安装包：&lt;code&gt;weft-node_*_amd64.deb&lt;/code&gt;、&lt;code&gt;weft-node-*-linux-amd64.rpm&lt;/code&gt;，arm64 各一份。装完 systemd 服务已经配好并设成开机自启，只差一份配置（&lt;code&gt;sudo weft login --control ... --authkey ...&lt;/code&gt; 再 &lt;code&gt;sudo systemctl start weft&lt;/code&gt;）。没配置时服务不会启动，不会每 3 秒重启一次刷满日志。包名和桌面版分开，两个不能装在同一台机器上，会抢同一张网卡&lt;/li&gt;
+&lt;li&gt;也还留着 &lt;code&gt;*-linux-*-headless.tar.gz&lt;/code&gt;，包里只有 &lt;code&gt;weft&lt;/code&gt; 一个文件，解压就能跑。适合容器和不走包管理器的机器，要开机自启再跑一次 &lt;code&gt;sudo ./weft service install&lt;/code&gt;&lt;/li&gt;
+&lt;li&gt;服务发现：应用管理页多一个「扫描服务」，扫 tailnet 里在线设备的常见端口（22 / 80 / 443 / 3306 / 5432 / 6379 / 8080 / 9200 / 27017 / 3389 / 5900），列出每台开了什么。点一个端口就能用：网页类加进应用书签，其余加成端口转发，本地端口自动挑。只扫当前在线的 100.x 设备，不碰子网路由后面的机器，也没有定时器，点一次扫一次&lt;/li&gt;
+&lt;li&gt;文件互传：两台设备之间直接发文件，走 tailnet 直连，不经过公网。左边选一台设备，点「选文件发送」，一次可以选多个；对方收到的文件落在 &lt;code&gt;~/Downloads/云栈收件&lt;/code&gt;，同名自动加序号，传到一半断掉的那份不会留在收件箱里&lt;/li&gt;
+&lt;li&gt;只有同一个账号的设备能直接发进来。别的账号发过来会被拒，传输记录里写清原因，不会悄悄落盘&lt;/li&gt;
+&lt;li&gt;文件互传的记录记着方向（收 / 发）、文件名、对方、大小和时间；收到的那些点「显示」直接在文件管理器里定位。最多留 300 条&lt;/li&gt;
+&lt;li&gt;接收可以单独关掉：关掉之后别人发过来会失败，自己发出去不受影响&lt;/li&gt;
+&lt;li&gt;终端配置可以同步了：内置终端里的服务器（名称、地址、端口、账号、分组、登录方式和私钥）能整台搬过去，也支持按台挑。同步过去的机器直接能连，网络传输里密码不跟着走——它在本机钥匙串里，到那台第一次连时再输一遍；主机指纹也不跟过去，新设备首次连接照常确认一次&lt;/li&gt;
+&lt;li&gt;传输记录：每次取回、推给对方、导出、导入都记一条，写着时间、对方设备、搬了哪几类、新增更新多少、成没成；失败的那条带原因原文。最多留 500 条，可以一键清空。和「操作记录」分开存，翻的时候互不打扰&lt;/li&gt;
+&lt;li&gt;配置能导出成文件，另一台直接导入，不经过网络：ACL 把两台设备隔开、子网路由没批、两边版本对不上时，这条路照样能用。导出只装左边开关打开的那几类和勾中的条目，写完把文件权限收到 600；导入按和网络传输同一套规则合并——按条比、留改得晚的、本机没有的补进来、不删东西&lt;/li&gt;
+&lt;li&gt;导出的配置文件加密了：自己定一个密码（至少 6 位，输两遍），文件用 scrypt 派生密钥、AES-256-GCM 加密并校验完整性，私钥和密码在里面都看不出来。对方导入时输同一个密码；密码错、文件被改过都会当场提示，密码丢了文件就打不开，不留后门。旧版本导出的明文文件还能照常导入&lt;/li&gt;
+&lt;li&gt;用「选择文件」加的私钥，导出时按内容搬：原来文件里带的是导出那台机器上的路径（&lt;code&gt;/Users/xxx/Documents/.../xxx.pem&lt;/code&gt;），到对面根本不存在，看着像搬好了，连的时候才发现是废的。现在导出把文件读出来内嵌、路径抹掉，读不到就当场报错并说清是哪台机器。设备之间直接同步也照这个来，读不到的那台这次不带过去；反过来，对面（旧版本）发来只有路径的配置，本机没这个文件就把路径抹掉，不留一条连不上的记录&lt;/li&gt;
+&lt;li&gt;导出的文件里还带了保存的登录密码和私钥口令，对面导入后直接能连，不用挨个再问一遍。这两样只在这份加密文件里出现，平时仍旧只在本机钥匙串，网络传输不带&lt;/li&gt;
+&lt;li&gt;导入先看清单再动手：选完文件（加密的先输密码）弹出预览，写着从哪台导出、什么时候导的、共几条，下面按应用书签、端口转发、终端服务器分组列出每一条的名字和地址。确认后点导入，同一个弹框换成结果，每类新增几条、更新几条、几条本机已是最新，最后底部再给一行总数&lt;/li&gt;
+&lt;li&gt;侧栏「数据同步」改名「数据传输」，页内分成「传输 / 记录」两个页签&lt;/li&gt;
+&lt;li&gt;同步按「数据项」组织（scope），目前登记了应用书签、端口转发、终端服务器三类。再加一类照同一套接进来：请求、授权、清单、按条勾选都不用重做&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;修改&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;侧栏工作台多一页「文件互传」，命令面板里也能搜到；收到文件时底部提示一句，进页面能看到完整记录&lt;/li&gt;
+&lt;li&gt;传输页换成左边清单、右边明细：左边三类各一行，图标、条数、本机几条、对方几条、一个开关；点哪一行右边就翻出哪一类的条目，带搜索和逐条勾，底部写着这次勾了几条。顶部一行填对方地址（右边小箭头下拉在线设备）、切同步码 / 对方确认、三个动作读取对方、推送、取回&lt;/li&gt;
+&lt;li&gt;页面上成段的说明和 1、2 步骤编号全部去掉：合并规则只留在帮助里，界面只在出错时给一行提示&lt;/li&gt;
+&lt;li&gt;本机状态收到底部一行：状态、同步码（点一下显示全）、复制、换一个、开关；端口点状态文字才展开&lt;/li&gt;
+&lt;li&gt;读对方清单不再占页签：点「读取对方」把对方的条目并进右边明细，分成本机、对方两段，两段各勾各的；不读也能直接取回（后端按内容合并，不会重复）&lt;/li&gt;
+&lt;li&gt;结果改成一行：「取回完成：应用书签 +3 改 1 · 端口转发 +1」，不再写成长句&lt;/li&gt;
+&lt;li&gt;记录页用表格：时间、方向、对方、内容、结果五列，失败的那行在下面补一行原因为什么&lt;/li&gt;
+&lt;li&gt;请求确认的弹框里，涉及终端服务器时多一句提醒：里面有私钥和登录方式&lt;/li&gt;
+&lt;li&gt;传输页底部那句改成「不联网，文件加密」：导出这条路径现在两样都占&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h3&gt;修复&lt;/h3&gt;
+&lt;ul&gt;
+&lt;li&gt;ACL 页把「服务端还没有策略」当成「服务端连不上」：headscale 用 database 模式、库里一条策略都没存过时，读策略会回 500 &lt;code&gt;acl policy not found&lt;/code&gt;，客户端一律按失败处理，界面于是拿本地缓存冒充线上内容，顶上说「服务端连不上」，保存按钮按不动，可左下角明明写着「隧道已连接」，接口也是通的。现在这两种情况分开：没有策略就按空白处理，直接写第一份，保存后生效&lt;/li&gt;
+&lt;li&gt;读策略失败的原因照实说：401 说「服务端不接受这把管理 API Key」，其余给服务端原文，不再一律写成「服务端连不上」。横幅和保存拦截里都是同一句&lt;/li&gt;
+&lt;li&gt;数据传输推不通，报「对方返回 404 Not Found」：客户端只拼了主机和端口，请求落在 &lt;code&gt;http://对端:4160/&lt;/code&gt;，而对端的服务只挂 &lt;code&gt;/v1/...&lt;/code&gt;，于是回 404 page not found——看着像对方没开，其实开着。现在拉取和推送都走各自的路径&lt;/li&gt;
+&lt;li&gt;推送结果里的设备名原来带回来的是发送方自己，提示和操作记录会写成「推送到我这台」；改成回接收方的主机名&lt;/li&gt;
+&lt;li&gt;404 时说明白是哪一类搬不过去（「对方版本较旧，还不能同步终端服务器」），不再只丢一个状态码&lt;/li&gt;
+&lt;li&gt;服务器版升级一次，服务就变回开机不自启：rpm 的顺序是「新包 %post 先 enable，旧包 %preun 再 disable」，脚本不看参数一律 disable，刚 restart 起来的进程也被紧接着的 stop 掐掉。现在按参数分开：升级（deb 给 &lt;code&gt;upgrade &amp;lt;版本&amp;gt;&lt;/code&gt;，rpm 给 &lt;code&gt;1&lt;/code&gt;）什么都不做，只有真卸载才停服务、摘软链&lt;/li&gt;
+&lt;li&gt;升级时多喊一句「云栈节点已卸载」：dpkg / rpm 的升级流程里也会跑一遍 postremove，跟前面那句「已启动」前后脚出现，看着像装到一半失败了。现在升级直接跳过，卸载才说&lt;/li&gt;
+&lt;li&gt;&lt;code&gt;weft --version&lt;/code&gt; 在服务器版上回一句「这个构建没有界面，用 weft serve / status 这些命令」：只认 &lt;code&gt;version&lt;/code&gt; 子命令，&lt;code&gt;-v&lt;/code&gt; / &lt;code&gt;--version&lt;/code&gt; 掉进了界面分支。现在三个都答版本号&lt;/li&gt;
+&lt;li&gt;服务端连不上时 &lt;code&gt;weft status&lt;/code&gt; 写「隧道 已连接」：那只是 serve 进程把引擎拉起来了，100.x 地址还是空的，实际连自己都 ping 不通。现在地址没拿到之前写「正在连接」，拿到才写「已连接」；&lt;code&gt;weft up&lt;/code&gt; 也照这个改，不再打印「已连接：（空）」&lt;/li&gt;
+&lt;/ul&gt;
+&lt;h2&gt;下载&lt;/h2&gt;
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;
+&lt;th&gt;平台&lt;/th&gt;
+&lt;th&gt;文件&lt;/th&gt;
+&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;
+&lt;td&gt;macOS（Apple 芯片 + Intel）&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-macos-universal.dmg&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Windows x64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-windows-amd64-setup.exe&lt;/code&gt;（安装版）&lt;br&gt;&lt;code&gt;weft-*-windows-amd64.zip&lt;/code&gt;（便携版）&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Windows ARM64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-windows-arm64-setup.exe&lt;/code&gt;（安装版）&lt;br&gt;&lt;code&gt;weft-*-windows-arm64.zip&lt;/code&gt;（便携版）&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Linux x64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-linux-amd64.tar.gz&lt;/code&gt; / &lt;code&gt;weft_*_amd64.deb&lt;/code&gt; / &lt;code&gt;weft-*-linux-amd64.rpm&lt;/code&gt; / &lt;code&gt;weft-*-linux-amd64.AppImage&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;Linux ARM64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-*-linux-arm64.tar.gz&lt;/code&gt; / &lt;code&gt;weft_*_arm64.deb&lt;/code&gt; / &lt;code&gt;weft-*-linux-arm64.rpm&lt;/code&gt; / &lt;code&gt;weft-*-linux-arm64.AppImage&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;服务器 / 容器 x64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-node_*_amd64.deb&lt;/code&gt; / &lt;code&gt;weft-node-*-linux-amd64.rpm&lt;/code&gt; / &lt;code&gt;weft-*-linux-amd64-headless.tar.gz&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;tr&gt;
+&lt;td&gt;服务器 / 容器 ARM64&lt;/td&gt;
+&lt;td&gt;&lt;code&gt;weft-node_*_arm64.deb&lt;/code&gt; / &lt;code&gt;weft-node-*-linux-arm64.rpm&lt;/code&gt; / &lt;code&gt;weft-*-linux-arm64-headless.tar.gz&lt;/code&gt;&lt;/td&gt;
+&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+&lt;p&gt;桌面版的 deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。&lt;br&gt;
+装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。&lt;br&gt;
+发布里的 &lt;code&gt;*-update.zip&lt;/code&gt; / &lt;code&gt;*-macos-universal.zip&lt;/code&gt; 是自动更新专用的中间产物，手动安装不用管它们。&lt;/p&gt;
+&lt;h2&gt;服务器版&lt;/h2&gt;
+&lt;p&gt;&lt;code&gt;weft-node&lt;/code&gt; 是同一套代码的无界面构建，静态二进制，不依赖 GTK / WebKit，也不带桌面图标。&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;sudo apt install ./weft-node_1.0.0_amd64.deb     # 或 sudo dnf install ./weft-node-*.rpm
+sudo weft login --control https://你的服务端 --authkey &amp;lt;密钥&amp;gt;
+sudo systemctl start weft&quot;&gt;&lt;pre&gt;sudo apt install ./weft-node_1.0.0_amd64.deb     &lt;span class=&quot;pl-c&quot;&gt;&lt;span class=&quot;pl-c&quot;&gt;#&lt;/span&gt; 或 sudo dnf install ./weft-node-*.rpm&lt;/span&gt;
+sudo weft login --control https://你的服务端 --authkey &lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;密钥&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;
+sudo systemctl start weft&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;安装包已经把 &lt;code&gt;weft.service&lt;/code&gt; 放好并设成开机自启，装完只差一份配置。&lt;br&gt;
+没配置时服务不会启动（&lt;code&gt;ConditionPathExists&lt;/code&gt;），所以先装后配也不会刷错误日志。&lt;br&gt;
+&lt;code&gt;weft status&lt;/code&gt; 看隧道，&lt;code&gt;weft forward add&lt;/code&gt; 加端口转发，&lt;code&gt;weft send 设备名 文件&lt;/code&gt; 发文件。&lt;/p&gt;
+&lt;p&gt;&lt;code&gt;-headless.tar.gz&lt;/code&gt; 是不走包管理器的版本，解压出来只有一个 &lt;code&gt;weft&lt;/code&gt; 二进制：&lt;/p&gt;
+&lt;div class=&quot;highlight highlight-source-shell notranslate position-relative overflow-auto&quot; data-snippet-clipboard-copy-content=&quot;tar xzf weft-1.0.0-linux-amd64-headless.tar.gz
+./weft login --control https://你的服务端 --authkey &amp;lt;密钥&amp;gt;
+./weft serve&quot;&gt;&lt;pre&gt;tar xzf weft-1.0.0-linux-amd64-headless.tar.gz
+./weft login --control https://你的服务端 --authkey &lt;span class=&quot;pl-k&quot;&gt;&amp;lt;&lt;/span&gt;密钥&lt;span class=&quot;pl-k&quot;&gt;&amp;gt;&lt;/span&gt;
+./weft serve&lt;/pre&gt;&lt;/div&gt;
+&lt;p&gt;要开机自启再跑一次 &lt;code&gt;sudo ./weft service install&lt;/code&gt;（写 systemd unit）。&lt;/p&gt;
+&lt;p&gt;Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。&lt;/p&gt;</content>
+    <author>
+      <name>github-actions[bot]</name>
+    </author>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/in/15368?s=60&amp;v=4"/>
+  </entry></feed>

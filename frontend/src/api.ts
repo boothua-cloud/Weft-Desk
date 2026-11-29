@@ -447,6 +447,9 @@ export interface EgressView {
   candidates: EgressCandidate[]
   running: boolean
   note: string
+  // profile 是这些设置归属的服务端名字：出口地址和网段都只在各自的
+  // tailnet 里成立，换服务端各用各的
+  profile: string
 }
 
 export const api = {
@@ -495,7 +498,7 @@ export const api = {
   setDeviceTags: (id: string, tags: string) => WeftService.SetDeviceTags(id, tags),
   expireDevice: (id: string) => WeftService.ExpireDevice(id),
   disableDeviceExpiry: (id: string) => WeftService.DisableDeviceExpiry(id),
-  approveRoutes: (id: string, routes: string) => WeftService.ApproveRoutes(id, routes),
+  approveRoutes: (id: string, name: string, routes: string) => WeftService.ApproveRoutes(id, name, routes),
   // 出口节点与子网发布：本机怎么出去、本机对外提供什么
   egress: () => parse<EgressView>(WeftService.Egress()),
   setExitNode: (ip: string) => WeftService.SetExitNode(ip),

@@ -196,6 +196,20 @@ func (s *Store) GetConfig() (model.Config, error) {
 		c.ActiveID = c.Profiles[0].ID
 	}
 	c.ProfileID = c.ActiveID
+	// 出口节点和子网发布以前是全局的，换服务端会一起带过去。现在归各自
+	// 服务端：老配置把它们收进当时激活的那一项，其余项保持为空。
+	if c.ConfigVersion < 1 {
+		for i := range c.Profiles {
+			if c.Profiles[i].ID != c.ActiveID {
+				continue
+			}
+			c.Profiles[i].AdvertiseRoutes = append([]string{}, c.AdvertiseRoutes...)
+			c.Profiles[i].ExitNodeIP = c.ExitNodeIP
+			c.Profiles[i].ExitNodeServe = c.ExitNodeServe
+			break
+		}
+		c.ConfigVersion = model.ConfigVersion
+	}
 	// 离线预览已移除，旧配置里残留的 demo=true 一律忽略。
 	c.Demo = false
 	c.AuthKey = ""
@@ -211,6 +225,9 @@ func (s *Store) GetConfig() (model.Config, error) {
 func (s *Store) SaveConfig(c model.Config) error {
 	c.AuthKey = ""
 	c.Demo = false
+	// 落盘的配置一律标成当前结构版本：迁移只需要跑一次，之后各服务端的
+	// 出口与网段都各自成家，不该再被顶层的旧值覆盖。
+	c.ConfigVersion = model.ConfigVersion
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err
