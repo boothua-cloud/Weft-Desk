@@ -318,7 +318,11 @@ jobs:
         shell: pwsh
         run: |
           foreach ($arch in @("amd64","arm64")) {
-            Compress-Archive -Path "bin\weft-$arch.exe" -DestinationPath "dist\weft-$env:VER-windows-$arch-update.zip" -Force
+            # 替换逻辑要求包里只有一个顶层 weft.exe，所以先改名再压
+            $u = "upd-$arch"
+            New-Item -ItemType Directory -Force -Path $u | Out-Null
+            Copy-Item "bin\weft-$arch.exe" "$u\weft.exe"
+            Compress-Archive -Path "$u\weft.exe" -DestinationPath "dist\weft-$env:VER-windows-$arch-update.zip" -Force
           }
           Get-ChildItem dist | Select-Object Name, Length
 

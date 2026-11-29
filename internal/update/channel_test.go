@@ -88,3 +88,16 @@ func ghReleaseJSON(tag string, prerelease bool) string {
 	b, _ := json.Marshal(body)
 	return string(b)
 }
+
+// Linux 桌面版从 1.1.0 起发通用 tar.gz（名字里没有架构），更新时不能再去
+// 找 -linux-<arch>.tar.gz，否则有新版也只显示「需要手动下载」。
+func TestPickUpdateAssetFindsUniversalLinuxTar(t *testing.T) {
+	assets := []github.ReleaseAsset{
+		{Name: "weft-1.1.0-linux-amd64.AppImage"},
+		{Name: "weft-1.1.0-linux.tar.gz"},
+	}
+	req := updater.CheckRequest{Platform: "linux", Arch: "amd64"}
+	if got := pickUpdateAsset(req, assets); got != 1 {
+		t.Fatalf("应该挑通用 tar.gz（第 1 个），实际下标 %d", got)
+	}
+}

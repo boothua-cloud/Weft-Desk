@@ -233,11 +233,13 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 			}
 		}
 	case "linux":
-		// tar.gz 里只有一个 weft，正好符合「单顶层条目」的要求。
-		if i := pick(func(n string) bool {
-			return strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz")
-		}); i >= 0 {
-			return i
+		// 新版本是通用包：weft-<版本>-linux.tar.gz，里面是启动脚本加两份
+		// 二进制，下载后只是打开所在目录让用户自己解，不需要单顶层条目。
+		// 老发布按架构分，兜一下。
+		for _, suffix := range []string{"-linux.tar.gz", "-linux-" + archSuffix() + ".tar.gz"} {
+			if i := pick(func(n string) bool { return strings.HasSuffix(n, suffix) }); i >= 0 {
+				return i
+			}
 		}
 	}
 	// 找不到专用附件就返回 -1，让 Check 报「no asset」，走上面的兜底
@@ -611,6 +613,10 @@ func pickInstaller(assets []ghAsset) (ghAsset, error) {
 		n := strings.ToLower(name)
 		switch runtime.GOOS {
 		case "windows":
+			// 通用安装包一个文件含两种架构，名字里没有架构；老发布按架构分
+			if strings.HasSuffix(n, "-windows-setup.exe") {
+				return true
+			}
 			return strings.HasSuffix(n, "-windows-"+archSuffix()+"-setup.exe")
 		case "darwin":
 			// universal 的 dmg 两种芯片都能装；只有老发布才是单架构
@@ -619,6 +625,9 @@ func pickInstaller(assets []ghAsset) (ghAsset, error) {
 			}
 			return strings.HasSuffix(n, ".dmg") && strings.Contains(n, archSuffix())
 		default:
+			if strings.HasSuffix(n, "-linux.tar.gz") {
+				return true
+			}
 			return strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz")
 		}
 	}
