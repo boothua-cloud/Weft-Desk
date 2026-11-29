@@ -46,10 +46,13 @@ const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'forwards', label: '端口转发' },
   { key: 'diagnose', label: '连接诊断' },
   { key: 'audit', label: '操作记录' },
-  { key: 'settings', label: '设置' },
+  { key: 'general', label: '通用设置' },
+  { key: 'settings', label: '连接设置' },
   { key: 'shortcuts', label: '快捷键' },
   { key: 'about', label: '关于云栈' },
 ]
+// 这几项不是跳页面，是打开设置窗口的某一栏，副标题说实话
+const IN_WINDOW = new Set(['general', 'settings', 'shortcuts', 'about'])
 // state 还没到的时候按「有 Key」算，避免面板刚打开那一下页面少了一截
 const hasAPIKey = computed(() => (props.state ? !!props.state.hasApiKey : true))
 
@@ -61,7 +64,7 @@ const items = computed<Item[]>(() => {
       key: 'page:' + p.key,
       group: '页面',
       label: p.label,
-      sub: '打开这个页面',
+      sub: IN_WINDOW.has(p.key) ? '打开设置窗口的这一栏' : '打开这个页面',
       run: () => emit('navigate', p.key),
     })
   }

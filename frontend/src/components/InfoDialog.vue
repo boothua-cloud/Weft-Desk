@@ -458,7 +458,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <h4><span class="step">12</span>设置</h4>
               <p>
                 点左下角的<span class="hl">齿轮按钮</span>打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。
-                分<span class="hl">连接</span>、<span class="hl">快捷键</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>五栏，
+                分<span class="hl">通用</span>、<span class="hl">连接</span>、<span class="hl">快捷键</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>六栏，
                 按 esc 或点窗口外面关掉。
               </p>
               <p style="margin-top:8px">
@@ -467,25 +467,31 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               </p>
               <figure class="shot">
                 <img src="/help/settings.png" alt="设置" />
-                <figcaption>设置：服务端、系统助手、外观和启动项</figcaption>
+                <figcaption>设置 → 连接：服务端、系统助手、本地名字解析</figcaption>
               </figure>
-              <p style="margin-top:10px">「连接」里下面的分组：</p>
+              <p style="margin-top:10px">「连接」里剩下的两块：</p>
               <ul>
                 <li><b>系统助手</b>：装一次之后建虚拟网卡、改路由都不再弹管理员密码；不需要就点「移除」，之后恢复每次授权。</li>
                 <li><b>本地名字解析</b>：把设备名写进 /etc/hosts，终端里直接 ssh 设备名。</li>
-                <li><b>接收预览版本</b>：打开后检查更新也会提示预览版；装的是预览版时，这里能退回最近的正式版。</li>
+              </ul>
+              <p style="margin-top:10px">「通用」放的是跟服务端没关系的那几项：</p>
+              <ul>
                 <li><b>外观主题</b>：跟随系统 / 亮色 / 暗色，左下角那排按钮里的太阳/月亮也能切。</li>
+                <li><b>系统托盘显示图标</b>：关窗口不退出，只在托盘常驻。</li>
                 <li><b>开机自动连接</b>：登录后自动拉起并连上隧道。</li>
                 <li><b>断线自动重连</b>：网络恢复后自己重连，不用手动点。</li>
-                <li><b>系统托盘显示图标</b>：关窗口不退出，只在托盘常驻。</li>
               </ul>
+              <p style="margin-top:10px">
+                「关于」里有版本、开发者、许可、数据目录，底部是检查更新、生成诊断包和
+                <b>接收预览版本</b>：打开后检查更新也会提示预览版，装的是预览版时这里还能退回最近的正式版。
+              </p>
             </section>
 
             <section class="help-sec" id="help-s13">
               <h4><span class="step">13</span>左下角那组按钮与快捷键</h4>
               <p>
                 <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，剩下的都收在左下角
-                <span class="hl">齿轮按钮</span>打开的设置窗口里：连接、快捷键、连接诊断、操作记录、关于，
+                <span class="hl">齿轮按钮</span>打开的设置窗口里：通用、连接、快捷键、连接诊断、操作记录、关于，
                 左侧换栏、右侧看内容，不用来回跳页。
               </p>
               <p style="margin-top:8px">

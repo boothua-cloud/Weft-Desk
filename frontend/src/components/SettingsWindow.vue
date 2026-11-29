@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
-import { api, type State } from '../api'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api, type StableTarget, type State } from '../api'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
 import Audit from '../views/Audit.vue'
 import ShortcutsPane from './ShortcutsPane.vue'
+import GeneralPane from './GeneralPane.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
+import { useConfirm } from '../confirm'
 
 // 设置窗口：左边分栏，右边内容。
 // 原来这些都摊在「更多」菜单里，一列十项，既挡侧栏又不好找。
@@ -20,8 +23,9 @@ const emit = defineEmits<{
   (e: 'bundle'): void
 }>()
 
-type SecKey = 'conn' | 'keys' | 'diag' | 'audit' | 'about'
+type SecKey = 'general' | 'conn' | 'keys' | 'diag' | 'audit' | 'about'
 const SECS: { key: SecKey; label: string }[] = [
+  { key: 'general', label: '通用' },
   { key: 'conn', label: '连接' },
   { key: 'keys', label: '快捷键' },
   { key: 'diag', label: '连接诊断' },
@@ -62,6 +66,65 @@ function openPage() {
   api.openReleasePage().catch((e: any) => emit('notify', '打开失败：' + (e?.message ?? e)))
 }
 
+// ---------- 预览计划 ----------
+//
+// 属于「更新」，所以跟「检查更新」一起放在关于页。
+// 降级不能走自动更新（框架只会往上装），退正式版是下安装包手动盖。
+
+const previewChannel = ref(false)
+const stableTarget = ref<StableTarget | null>(null)
+const previewBusy = ref(false)
+const stableBusy = ref(false)
+const { confirmBox, askConfirm, closeConfirm } = useConfirm()
+
+async function loadPrefs() {
+  try { previewChannel.value = (await api.config()).previewChannel } catch { /* 读不到就先按关闭显示 */ }
+}
+
+// 只有当前装的是预览版才查：正式版用户没有「回退」这回事
+async function loadStable() {
+  if (!previewBuild.value) return
+  try { stableTarget.value = await api.stableRelease() } catch { /* 没网或没有正式版，不打扰 */ }
+}
+
+async function togglePreview() {
+  if (previewBusy.value) return
+  const next = !previewChannel.value
+  previewChannel.value = next
+  previewBusy.value = true
+  try {
+    const saved = await api.setUIPrefs({ previewChannel: next })
+    previewChannel.value = saved.previewChannel
+    emit('notify', next ? '已开启，检查更新时会提示预览版' : '已关闭，只接收正式版')
+    if (next) void loadStable()
+  } catch (err: any) {
+    previewChannel.value = !next
+    emit('notify', '设置保存失败：' + (err?.message ?? err))
+  } finally { previewBusy.value = false }
+}
+
+function backToStable() {
+  const t = stableTarget.value
+  if (!t?.version) return
+  askConfirm({
+    title: `回到正式版 v${t.version}？`,
+    desc: `会下载并打开 v${t.version} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。`,
+    ok: '下载并打开',
+    tone: 'primary',
+    action: async () => {
+      stableBusy.value = true
+      try {
+        const p = await api.downloadInstaller()
+        emit('notify', '安装包已打开：' + p)
+      } catch (err: any) {
+        emit('notify', '下载失败：' + (err?.message ?? err))
+      } finally { stableBusy.value = false }
+    },
+  })
+}
+
+watch(version, () => { void loadStable() })
+
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   // 里面还开着确认框、服务端编辑框时，Esc 先归它们
@@ -69,7 +132,11 @@ function onKey(e: KeyboardEvent) {
   e.preventDefault()
   emit('close')
 }
-onMounted(() => window.addEventListener('keydown', onKey))
+onMounted(() => {
+  window.addEventListener('keydown', onKey)
+  void loadPrefs()
+  void loadStable()
+})
 onUnmounted(() => window.removeEventListener('keydown', onKey))
 </script>
 
@@ -93,7 +160,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         </nav>
 
         <section class="set-pane" :class="{ tight: fixed }">
-          <Settings v-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
+          <GeneralPane v-if="sec === 'general'" @notify="(m: string) => emit('notify', m)" />
+          <Settings v-else-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
                     @notify="(m: string) => emit('notify', m)" />
           <ShortcutsPane v-else-if="sec === 'keys'" @notify="(m: string) => emit('notify', m)" />
           <Diagnose v-else-if="sec === 'diag'" :state="state"
@@ -152,6 +220,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
               <button class="btn sm" @click="copyInfo">复制版本信息</button>
             </div>
 
+            <div class="card tight">
+              <div class="spread">
+                <div>
+                  <span style="font-size:11.5px">接收预览版本</span>
+                  <div class="faint" style="font-size:10.5px;margin-top:3px">
+                    打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能
+                  </div>
+                </div>
+                <button class="switch" :class="{ on: previewChannel }" :disabled="previewBusy"
+                        @click="togglePreview"></button>
+              </div>
+              <div v-if="previewBuild" class="spread" style="margin-top:12px;gap:10px">
+                <div class="faint" style="font-size:10.5px">
+                  现在装的是 v{{ version }}（预览版）<template v-if="stableTarget?.version">，最近的正式版是 v{{ stableTarget.version }}</template>
+                </div>
+                <button class="btn ghost sm" style="flex:none" :disabled="stableBusy || !stableTarget?.version"
+                        @click="backToStable">
+                  {{ stableTarget?.rollback ? '回到正式版' : '换成正式版' }}
+                </button>
+              </div>
+            </div>
+
             <div class="ab-note">
               凭证只写系统钥匙串，不落数据库。隧道走 WireGuard，服务端是 Headscale。
               名字出自《蜀道难》的「天梯石栈相钩连」。
@@ -161,6 +251,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
         </section>
       </div>
     </div>
+    <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
   </div>
 </template>
 

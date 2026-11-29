@@ -163,6 +163,7 @@ function onGlobalKey(e: KeyboardEvent) {
 }
 function openPalette(key: string) {
   paletteOpen.value = false
+  if (key === 'general') { openSettings('general'); return }
   if (key === 'settings') { openSettings('conn'); return }
   if (key === 'shortcuts') { openSettings('keys'); return }
   if (key === 'about') { openSettings('about'); return }

@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import { api, type Config, type HelperStatus, type StableTarget, type State } from '../api'
+import { api, type Config, type HelperStatus, type State } from '../api'
 import { reloadTick } from '../bus'
-import { modeRef, setTheme, type ThemeMode } from '../theme'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -24,11 +23,6 @@ const authKey = ref('')
 const testResult = ref('')
 const busy = ref(false)
 const helper = ref<HelperStatus | null>(null)
-const themes: { value: ThemeMode; label: string }[] = [
-  { value: 'auto', label: '跟随系统' },
-  { value: 'light', label: '亮色' },
-  { value: 'dark', label: '暗色' },
-]
 const helperBusy = ref(false)
 
 // 服务端列表：多个 Headscale 之间切换
@@ -163,10 +157,7 @@ onMounted(async () => {
   loadProfiles()
   await loadCfg()
   loadHelper()
-  void loadStable()
 })
-// 状态比这一页晚到时补一次：预览版才需要查正式版目标
-watch(() => props.state?.appVersion, () => { void loadStable() })
 watch(reloadTick, () => { loadCfg(); loadHelper() })
 let helperTimer: number | undefined
 onMounted(() => { helperTimer = window.setInterval(loadHelper, 5000) })
@@ -199,28 +190,6 @@ async function test() {
   catch (err: any) { testResult.value = '连接失败：' + (err?.message ?? err) }
 }
 
-// 这几个开关与隧道无关，拨一下就直接落库，不用再点「保存配置」。
-// 之前只改本地状态，切页或刷新时会被后端值覆盖，看着就像「开了又自己关掉」。
-type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'devTools'
-const prefBusy = ref('')
-async function togglePref(key: PrefKey) {
-  if (prefBusy.value) return
-  const next = !cfg.value[key]
-  cfg.value[key] = next
-  prefBusy.value = key
-  try {
-    const patch: Partial<Config> = {}
-    patch[key] = next
-    const saved = await api.setUIPrefs(patch)
-    cfg.value[key] = saved[key]
-    if (key === 'devTools' && next) emit('notify', '已开启，重开应用后生效')
-    if (key === 'minimizeToTray') emit('notify', next ? '托盘图标已显示' : '托盘图标已隐藏')
-  } catch (err: any) {
-    cfg.value[key] = !next
-    emit('notify', '设置保存失败：' + (err?.message ?? err))
-  } finally { prefBusy.value = '' }
-}
-
 // 本地名字解析：开关一拨就真去写 /etc/hosts，失败要把原因说出来，
 // 不能只是把开关弹回去（用户会以为是软件坏了）
 const nameBusy = ref(false)
@@ -236,58 +205,6 @@ async function toggleNameSync() {
   } catch (err: any) {
     emit('notify', '设置失败：' + (err?.message ?? err))
   } finally { nameBusy.value = false }
-}
-
-// ---------- 预览计划 ----------
-//
-// 默认只收正式版。想先试新功能的人自己打开，遇到问题能退回来：
-// 降级不能走自动更新（框架只会往上装），所以退正式版是下安装包手动盖。
-
-const isPreviewBuild = computed(() => (props.state?.appVersion || '').includes('-'))
-const stableTarget = ref<StableTarget | null>(null)
-const previewBusy = ref(false)
-const stableBusy = ref(false)
-
-async function togglePreview() {
-  if (previewBusy.value) return
-  const next = !cfg.value.previewChannel
-  cfg.value.previewChannel = next
-  previewBusy.value = true
-  try {
-    const saved = await api.setUIPrefs({ previewChannel: next })
-    cfg.value.previewChannel = saved.previewChannel
-    emit('notify', next ? '已开启，检查更新时会提示预览版' : '已关闭，只接收正式版')
-    if (next) void loadStable()
-  } catch (err: any) {
-    cfg.value.previewChannel = !next
-    emit('notify', '设置保存失败：' + (err?.message ?? err))
-  } finally { previewBusy.value = false }
-}
-
-// 只有当前装的是预览版才查：正式版用户不需要「回退」
-async function loadStable() {
-  if (!isPreviewBuild.value) return
-  try { stableTarget.value = await api.stableRelease() } catch { /* 没正式版或没网，不打扰 */ }
-}
-
-function backToStable() {
-  const t = stableTarget.value
-  if (!t?.version) return
-  askConfirm({
-    title: `回到正式版 v${t.version}？`,
-    desc: `会下载并打开 v${t.version} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。`,
-    ok: '下载并打开',
-    tone: 'primary',
-    action: async () => {
-      stableBusy.value = true
-      try {
-        const p = await api.downloadInstaller()
-        emit('notify', '安装包已打开：' + p)
-      } catch (err: any) {
-        emit('notify', '下载失败：' + (err?.message ?? err))
-      } finally { stableBusy.value = false }
-    },
-  })
 }
 
 async function installHelper() {
@@ -398,51 +315,6 @@ async function uninstallHelper() {
       </div>
       <div v-if="props.state?.nameSyncErr" class="notice warn" style="margin-top:8px">
         {{ props.state?.nameSyncErr }}
-      </div>
-    </div>
-
-    <div class="card tight" style="margin-bottom:14px">
-      <div class="spread">
-        <div>
-          <span style="font-size:11.5px">接收预览版本</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">
-            打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能
-          </div>
-        </div>
-        <button class="switch" :class="{ on: cfg.previewChannel }" :disabled="previewBusy"
-                @click="togglePreview"></button>
-      </div>
-      <div v-if="isPreviewBuild" class="spread" style="margin-top:12px;gap:10px">
-        <div class="faint" style="font-size:10.5px">
-          现在装的是 v{{ state?.appVersion }}（预览版）<template v-if="stableTarget?.version">，最近的正式版是 v{{ stableTarget.version }}</template>
-        </div>
-        <button class="btn ghost sm" style="flex:none" :disabled="stableBusy || !stableTarget?.version"
-                @click="backToStable">
-          {{ stableTarget?.rollback ? '回到正式版' : '换成正式版' }}
-        </button>
-      </div>
-    </div>
-
-    <div class="card tight" style="margin-bottom:14px">
-      <div class="spread" style="margin-bottom:12px">
-        <div>
-          <span style="font-size:11.5px">外观主题</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">暗色适合夜间使用</div>
-        </div>
-        <div class="row" style="gap:6px">
-          <button v-for="t in themes" :key="t.value" class="btn sm"
-                  :class="{ primary: modeRef === t.value }"
-                  @click="setTheme(t.value)">{{ t.label }}</button>
-        </div>
-      </div>
-      <div class="spread" style="margin-bottom:10px"><span style="font-size:11.5px">开机自动连接</span><button class="switch" :class="{ on: cfg.autoConnect }" @click="togglePref('autoConnect')"></button></div>
-      <div class="spread" style="margin-bottom:10px"><span style="font-size:11.5px">断线自动重连</span><button class="switch" :class="{ on: cfg.autoReconnect }" @click="togglePref('autoReconnect')"></button></div>
-      <div class="spread" style="margin-bottom:10px">
-        <div>
-          <span style="font-size:11.5px">在系统托盘显示图标</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">关闭窗口不退出应用，⌘W 只是收起窗口</div>
-        </div>
-        <button class="switch" :class="{ on: cfg.minimizeToTray }" @click="togglePref('minimizeToTray')"></button>
       </div>
     </div>
 
