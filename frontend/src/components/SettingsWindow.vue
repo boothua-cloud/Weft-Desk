@@ -10,6 +10,7 @@ import ShortcutsPane from './ShortcutsPane.vue'
 import GeneralPane from './GeneralPane.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
+import { t } from '../i18n'
 
 // 设置窗口：左边分栏，右边内容。
 // 原来这些都摊在「更多」菜单里，一列十项，既挡侧栏又不好找。
@@ -57,7 +58,7 @@ const REPO = 'https://github.com/boothua-cloud/Weft-Desk'
 const AUTHOR = 'https://github.com/boothua-cloud'
 
 function openURL(url: string) {
-  api.openExternal(url).catch((e: any) => emit('notify', '打开失败：' + (e?.message ?? e)))
+  api.openExternal(url).catch((e: any) => emit('notify', t('打开失败：{e}', { e: e?.message ?? e })))
 }
 
 function copyInfo() {
@@ -67,12 +68,12 @@ function copyInfo() {
     'Go · Wails v3 · Vue 3',
   ].join('\n')
   api.clipboardWrite(text)
-    .then(() => emit('notify', '版本信息已复制'))
-    .catch((e: any) => emit('notify', '复制失败：' + (e?.message ?? e)))
+    .then(() => emit('notify', t('版本信息已复制')))
+    .catch((e: any) => emit('notify', t('复制失败：{e}', { e: e?.message ?? e })))
 }
 
 function openPage() {
-  api.openReleasePage().catch((e: any) => emit('notify', '打开失败：' + (e?.message ?? e)))
+  api.openReleasePage().catch((e: any) => emit('notify', t('打开失败：{e}', { e: e?.message ?? e })))
 }
 
 // ---------- 预览计划 ----------
@@ -104,29 +105,29 @@ async function togglePreview() {
   try {
     const saved = await api.setUIPrefs({ previewChannel: next })
     previewChannel.value = saved.previewChannel
-    emit('notify', next ? '已开启，检查更新时会提示预览版' : '已关闭，只接收正式版')
+    emit('notify', next ? t('已开启，检查更新时会提示预览版') : t('已关闭，只接收正式版'))
     if (next) void loadStable()
   } catch (err: any) {
     previewChannel.value = !next
-    emit('notify', '设置保存失败：' + (err?.message ?? err))
+    emit('notify', t('设置保存失败：{e}', { e: err?.message ?? err }))
   } finally { previewBusy.value = false }
 }
 
 function backToStable() {
-  const t = stableTarget.value
-  if (!t?.version) return
+  const t0 = stableTarget.value
+  if (!t0?.version) return
   askConfirm({
-    title: `回到正式版 v${t.version}？`,
-    desc: `会下载并打开 v${t.version} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。`,
-    ok: '下载并打开',
+    title: t('回到正式版 v{v}？', { v: t0.version }),
+    desc: t('会下载并打开 v{v} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。', { v: t0.version }),
+    ok: t('下载并打开'),
     tone: 'primary',
     action: async () => {
       stableBusy.value = true
       try {
         const p = await api.downloadInstaller()
-        emit('notify', '安装包已打开：' + p)
+        emit('notify', t('安装包已打开：{p}', { p }))
       } catch (err: any) {
-        emit('notify', '下载失败：' + (err?.message ?? err))
+        emit('notify', t('下载失败：{e}', { e: err?.message ?? err }))
       } finally { stableBusy.value = false }
     },
   })
@@ -147,9 +148,9 @@ onMounted(() => {
   <div ref="root" data-esc class="modal-mask set-mask" @click.self="emit('close')">
     <div class="set-win">
       <header class="set-head">
-        <b>设置</b>
+        <b>{{ t('设置') }}</b>
         <span class="set-ver mono">v{{ version || '—' }}</span>
-        <button class="set-x" title="关闭" @click="emit('close')">
+        <button class="set-x" :title="t('关闭')" @click="emit('close')">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
             <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
           </svg>
@@ -159,7 +160,7 @@ onMounted(() => {
       <div class="set-cols">
         <nav class="set-rail">
           <button v-for="s in secs" :key="s.key" class="set-nav" :class="{ on: sec === s.key }"
-                  @click="emit('update:section', s.key)">{{ s.label }}</button>
+                  @click="emit('update:section', s.key)">{{ t(s.label) }}</button>
         </nav>
 
         <section class="set-pane" :class="{ tight: fixed, fill }">
@@ -182,56 +183,56 @@ onMounted(() => {
                 <div class="ab-name">
                   云栈
                   <span class="ab-ver mono">v{{ version || '—' }}</span>
-                  <span v-if="previewBuild" class="tag amber" style="margin:0">预览版</span>
+                  <span v-if="previewBuild" class="tag amber" style="margin:0">{{ t('预览版') }}</span>
                 </div>
-                <div class="ab-sub">Headscale 桌面端 · 设备、隧道、终端在同一个窗口里</div>
+                <div class="ab-sub">{{ t('Headscale 桌面端 · 设备、隧道、终端在同一个窗口里') }}</div>
                 <div class="ab-links">
                   <button class="ab-link" @click="openURL(REPO)">
                     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path
                       d="M8 .8a7.2 7.2 0 0 0-2.3 14c.4.1.5-.2.5-.4v-1.4c-2 .4-2.4-.9-2.4-.9-.3-.8-.8-1-.8-1-.6-.5 0-.5 0-.5.7 0 1.1.7 1.1.7.6 1.1 1.6.8 2 .6 0-.5.2-.8.4-1-1.6-.2-3.3-.8-3.3-3.6 0-.8.3-1.5.7-2 0-.2-.3-1 .1-2 0 0 .6-.2 2 .8a6.9 6.9 0 0 1 3.6 0c1.4-1 2-.8 2-.8.4 1 .1 1.8.1 2 .4.5.7 1.2.7 2 0 2.8-1.7 3.4-3.3 3.6.3.2.5.7.5 1.4v2c0 .2.1.5.5.4A7.2 7.2 0 0 0 8 .8" /></svg>
-                    源码仓库
+                    {{ t('源码仓库') }}
                   </button>
-                  <button class="ab-link" @click="openPage">版本发布</button>
-                  <button class="ab-link" @click="emit('open-help')">帮助手册</button>
+                  <button class="ab-link" @click="openPage">{{ t('版本发布') }}</button>
+                  <button class="ab-link" @click="emit('open-help')">{{ t('帮助手册') }}</button>
                 </div>
               </div>
             </header>
 
             <div class="ab-grid">
               <div class="ab-cell">
-                <span>开发者</span>
+                <span>{{ t('开发者') }}</span>
                 <button class="ab-val link" @click="openURL(AUTHOR)">Joey</button>
               </div>
               <div class="ab-cell">
-                <span>许可</span>
+                <span>{{ t('许可') }}</span>
                 <b class="ab-val">MIT</b>
               </div>
               <div class="ab-cell">
-                <span>平台</span>
+                <span>{{ t('平台') }}</span>
                 <b class="ab-val">{{ platformName }}</b>
               </div>
               <div class="ab-cell">
-                <span>技术栈</span>
+                <span>{{ t('技术栈') }}</span>
                 <b class="ab-val">Go · Wails v3 · Vue 3</b>
               </div>
               <div class="ab-cell wide">
-                <span>数据目录</span>
+                <span>{{ t('数据目录') }}</span>
                 <b class="ab-val mono" :title="state?.dataDir || ''">{{ state?.dataDir || '—' }}</b>
               </div>
             </div>
 
             <div class="ab-acts">
-              <button class="btn sm primary" @click="emit('open-update')">检查更新</button>
-              <button class="btn sm" @click="emit('bundle')">生成诊断包</button>
-              <button class="btn sm" @click="copyInfo">复制版本信息</button>
+              <button class="btn sm primary" @click="emit('open-update')">{{ t('检查更新') }}</button>
+              <button class="btn sm" @click="emit('bundle')">{{ t('生成诊断包') }}</button>
+              <button class="btn sm" @click="copyInfo">{{ t('复制版本信息') }}</button>
             </div>
 
             <div class="card tight">
               <div class="spread">
                 <div>
-                  <span style="font-size:11.5px">接收预览版本</span>
+                  <span style="font-size:11.5px">{{ t('接收预览版本') }}</span>
                   <div class="faint" style="font-size:10.5px;margin-top:3px">
-                    打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能
+                    {{ t('打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能') }}
                   </div>
                 </div>
                 <button class="switch" :class="{ on: previewChannel }" :disabled="previewBusy"
@@ -239,20 +240,21 @@ onMounted(() => {
               </div>
               <div v-if="previewBuild" class="spread" style="margin-top:12px;gap:10px">
                 <div class="faint" style="font-size:10.5px">
-                  现在装的是 v{{ version }}（预览版）<template v-if="stableTarget?.version">，最近的正式版是 v{{ stableTarget.version }}</template>
+                  <template v-if="stableTarget?.version">{{ t('现在装的是 v{ver}（预览版），最近的正式版是 v{stable}', { ver: version, stable: stableTarget.version }) }}</template>
+                  <template v-else>{{ t('现在装的是 v{ver}（预览版）', { ver: version }) }}</template>
                 </div>
                 <button class="btn ghost sm" style="flex:none" :disabled="stableBusy || !stableTarget?.version"
                         @click="backToStable">
-                  {{ stableTarget?.rollback ? '回到正式版' : '换成正式版' }}
+                  {{ stableTarget?.rollback ? t('回到正式版') : t('换成正式版') }}
                 </button>
               </div>
             </div>
 
             <ul class="ab-note">
-              <li>节点跑在这个进程里：tsnet 的 WireGuard 端点不出应用，关掉窗口隧道也不断，不用另装后台服务。</li>
-              <li>凭证只进系统钥匙串：服务端 API Key、SSH 密码、同步码都不落配置，导出诊断包时按字段脱敏。</li>
-              <li>设备、路由、策略全部直连你自己部署的 Headscale，中间没有第三方服务器。</li>
-              <li>名字取自《蜀道难》的「天梯石栈相钩连」，说的是把几台机器接成一条路。</li>
+              <li>{{ t('节点跑在这个进程里：tsnet 的 WireGuard 端点不出应用，关掉窗口隧道也不断，不用另装后台服务。') }}</li>
+              <li>{{ t('凭证只进系统钥匙串：服务端 API Key、SSH 密码、同步码都不落配置，导出诊断包时按字段脱敏。') }}</li>
+              <li>{{ t('设备、路由、策略全部直连你自己部署的 Headscale，中间没有第三方服务器。') }}</li>
+              <li>{{ t('名字取自《蜀道难》的「天梯石栈相钩连」，说的是把几台机器接成一条路。') }}</li>
             </ul>
             <div class="ab-copy">© 2026 Joey · MIT License</div>
           </div>

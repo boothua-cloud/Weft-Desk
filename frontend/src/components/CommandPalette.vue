@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, type AppBookmark, type Device, type State } from '../api'
 import { pendingDeviceQuery } from '../bus'
 import { useEsc } from '../esc'
+import { t } from '../i18n'
 
 // ⌘K 面板：页面、动作、设备、应用都在一个框里找。
 // 只做「跳过去 / 做一下」这两类事，参数多的操作仍然回原页面，
@@ -66,15 +67,17 @@ const items = computed<Item[]>(() => {
     out.push({
       key: 'page:' + p.key,
       group: '页面',
-      label: p.label,
-      sub: IN_WINDOW.has(p.key) ? '打开设置窗口的这一栏' : '打开这个页面',
+      label: t(p.label),
+      sub: t(IN_WINDOW.has(p.key) ? '打开设置窗口的这一栏' : '打开这个页面'),
       run: () => emit('navigate', p.key),
     })
   }
 
   const connected = !!props.state?.connected
+  // 标签到这里才翻译：面板里的搜索是拿显示出来的字匹配的，
+  // 提前翻好才能用英文搜到
   const act = (name: string, label: string, sub: string, hint?: string) => {
-    out.push({ key: 'cmd:' + name, group: '动作', label, sub, hint, run: () => emit('command', name) })
+    out.push({ key: 'cmd:' + name, group: '动作', label: t(label), sub: t(sub), hint, run: () => emit('command', name) })
   }
   act('refresh', '刷新', '重新读隧道状态和各页列表', '⌘R')
   if (props.state?.connecting) {
@@ -82,7 +85,7 @@ const items = computed<Item[]>(() => {
   } else if (connected) {
     act('disconnect', '断开连接', '停掉隧道，本机不再占用 100.x')
   } else {
-    act('connect', '连接', '建立隧道，之后 ssh、mysql 能直连 100.x')
+    act('connect', '连接隧道', '建立隧道，之后 ssh、mysql 能直连 100.x')
   }
   act('theme', '切换主题', '浅色和深色之间换一下')
   act('bundle', '生成诊断包', '脱敏后打包成 zip，可以直接发给别人')
@@ -115,7 +118,7 @@ const items = computed<Item[]>(() => {
         try {
           await api.openApp(a.id)
         } catch (err: any) {
-          emit('notify', '打开失败：' + (err?.message ?? err))
+          emit('notify', t('打开失败：{e}', { e: err?.message ?? err }))
         }
       },
     })
@@ -210,14 +213,14 @@ onMounted(async () => {
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
              stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4 14 14"/></svg>
         <input ref="inputEl" v-model="q" class="cp-input" spellcheck="false"
-               placeholder="搜页面、设备、应用，或直接说做什么"
+               :placeholder="t('搜页面、设备、应用，或直接说做什么')"
                @compositionstart="onCompStart" @compositionend="onCompEnd" />
-        <button class="cp-x" title="关闭" @click="emit('close')">esc</button>
+        <button class="cp-x" :title="t('关闭')" @click="emit('close')">esc</button>
       </div>
 
       <div ref="listEl" class="cp-list">
         <template v-for="(it, i) in matched" :key="it.key">
-          <div v-if="i === 0 || matched[i - 1].group !== it.group" class="cp-group">{{ it.group }}</div>
+          <div v-if="i === 0 || matched[i - 1].group !== it.group" class="cp-group">{{ t(it.group) }}</div>
           <button type="button" class="cp-item" :class="{ on: i === active }"
                   @mouseenter="active = i" @click="run(it)">
             <span class="cp-label">{{ it.label }}</span>
@@ -227,17 +230,17 @@ onMounted(async () => {
         </template>
         <div v-if="!matched.length" class="cp-none">
           <template v-if="hasAPIKey">
-            没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。
+            {{ t('没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。') }}
           </template>
           <template v-else>
-            没有对上的东西。试试「连接」「诊断」「终端」，或者直接打设备名。<br />
-            服务端管理那几页要先填管理 API Key，去「设置 → 连接」里加。
+            {{ t('没有对上的东西。试试「连接」「诊断」「终端」，或者直接打设备名。') }}<br />
+            {{ t('服务端管理那几页要先填管理 API Key，去「设置 → 连接」里加。') }}
           </template>
         </div>
       </div>
 
       <div class="cp-foot">
-        <span><b>↑↓</b> 选</span><span><b>↵</b> 执行</span><span><b>esc</b> 关闭</span>
+        <span><b>↑↓</b> {{ t('选') }}</span><span><b>↵</b> {{ t('执行') }}</span><span><b>esc</b> {{ t('关闭') }}</span>
       </div>
     </div>
   </div>

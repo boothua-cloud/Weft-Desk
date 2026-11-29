@@ -18,6 +18,7 @@ import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
+import { t } from './i18n'
 
 const page = ref('overview')
 // 侧栏折叠：看矩阵这类宽表格时把左边那一条收起来。记在本地，下次打开还是收着的
@@ -94,8 +95,8 @@ function openServer(tab = 'devices') {
   if (state.value && !hasAPIKey.value) {
     const why = state.value?.apiKeyIssue
     notify(why
-      ? `管理 API Key 不可用：${why}`
-      : '这台服务端没配管理 API Key，设备、成员、密钥和 ACL 暂时看不了')
+      ? t('管理 API Key 不可用：{why}', { why })
+      : t('这台服务端没配管理 API Key，设备、成员、密钥和 ACL 暂时看不了'))
     openSettings('conn')
     return
   }
@@ -126,9 +127,9 @@ async function exportBundle() {
   closeMenus()
   try {
     const path = await api.exportDiag()
-    notify(path ? '诊断包已保存到 ' + path : '已取消')
+    notify(path ? t('诊断包已保存到 {p}', { p: path }) : t('已取消'))
   } catch (err: any) {
-    notify('生成诊断包失败：' + (err?.message ?? err))
+    notify(t('生成诊断包失败：{e}', { e: err?.message ?? err }))
   }
 }
 // ⌘K 面板：页面、动作、设备、应用都在里面找。面板自己渲染，
@@ -174,9 +175,9 @@ async function runAction(name: string) {
   if (name === 'connect' || name === 'disconnect') {
     try {
       state.value = name === 'connect' ? await api.connect() : await api.disconnect()
-      notify(name === 'connect' ? '正在建立连接…' : '已断开')
+      notify(name === 'connect' ? t('正在建立连接…') : t('已断开'))
     } catch (err: any) {
-      notify('操作失败：' + (err?.message ?? err))
+      notify(t('操作失败：{e}', { e: err?.message ?? err }))
     }
   }
 }
@@ -225,21 +226,22 @@ const hasAPIKey = computed(() => !!state.value?.hasApiKey)
 
 const nav = computed(() => {
   const groups: { label: string; items: { key: string; label: string }[] }[] = [
-    { label: '总览', items: [{ key: 'overview', label: '隧道总览' }] },
+    { label: t('总览'), items: [{ key: 'overview', label: t('隧道总览') }] },
   ]
   groups.push({
-    label: '工作台',
+    label: t('工作台'),
     items: [
-      { key: 'apps', label: '应用管理' },
-      { key: 'terminal', label: '终端工具' },
-      { key: 'forwards', label: '端口转发' },
-      { key: 'sync', label: '数据传输' },
-      { key: 'files', label: '文件互传' },
+      { key: 'apps', label: t('应用管理') },
+      { key: 'terminal', label: t('终端工具') },
+      { key: 'forwards', label: t('端口转发') },
+      { key: 'sync', label: t('数据传输') },
+      { key: 'files', label: t('文件互传') },
     ],
   })
   return groups
 })
-// 诊断、记录、快捷键、关于都收在设置窗口里，侧栏只剩一枚齿轮按钮
+// 诊断、记录、快捷键、关于都收在设置窗口里，侧栏只剩一枚齿轮按钮。
+// 这里存的是中文键，取的时候再过一遍 t()，换语言才跟着变
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
@@ -248,8 +250,8 @@ const meta: Record<string, [string, string]> = {
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
 const fixedLayout = computed(() => ['apps'].includes(page.value))
-const crumb = computed(() => meta[page.value]?.[0] ?? '总览')
-const title = computed(() => meta[page.value]?.[1] ?? '总览')
+const crumb = computed(() => t(meta[page.value]?.[0] ?? '总览'))
+const title = computed(() => t(meta[page.value]?.[1] ?? '总览'))
 // 服务端管理那一栏里正开着哪个页签（设备 / 路由 / …）
 const serverTab = ref('devices')
 // 密钥被删、换到没配 Key 的服务端、或者填的是 Auth Key：
@@ -282,9 +284,9 @@ async function pickProfile(p: Profile) {
     await refresh()
     // 换了服务端，列表缓存全是上家的，必须让当前页面重拉
     requestReload()
-    notify('已切换到 ' + p.name)
+    notify(t('已切换到 {name}', { name: p.name }))
   } catch (err: any) {
-    notify('切换失败：' + (err?.message ?? err))
+    notify(t('切换失败：{e}', { e: err?.message ?? err }))
   } finally {
     switching.value = ''
   }
@@ -296,12 +298,12 @@ function hostOf(url: string) {
   return url.replace(/^https?:\/\//, '').replace(/\/+$/, '')
 }
 const serverHost = computed(() => hostOf(state.value?.endpoint || ''))
-const serverName = computed(() => activeProfile.value?.name || serverHost.value || '未配置服务端')
+const serverName = computed(() => activeProfile.value?.name || serverHost.value || t('未配置服务端'))
 const statusText = computed(() => {
   const s = state.value
-  if (!s) return '正在读取…'
-  if (s.connecting) return '正在连接…'
-  return s.connected ? '隧道已连接' : '未连接'
+  if (!s) return t('正在读取…')
+  if (s.connecting) return t('正在连接…')
+  return s.connected ? t('隧道已连接') : t('未连接')
 })
 
 function notify(msg: string) {
@@ -337,7 +339,7 @@ async function refresh() {
     const prev = state.value
     state.value = next
     if (prev) announceNetwork(prev, next)
-  } catch (e: any) { notify('读取状态失败：' + (e?.message ?? e)) }
+  } catch (e: any) { notify(t('读取状态失败：{e}', { e: e?.message ?? e })) }
 }
 const spinning = ref(false)
 // 刷完之后打个勾。状态本来就每 3 秒轮询一次，点一下看不出区别，
@@ -390,9 +392,10 @@ async function answerSync(allow: boolean) {
   syncAskBusy.value = true
   try {
     await api.answerSyncRequest(req.id, allow)
-    notify(allow ? `已允许 ${req.host || req.ip} 同步` : `已拒绝 ${req.host || req.ip} 的同步请求`)
+    const who = req.host || req.ip
+    notify(allow ? t('已允许 {host} 同步', { host: who }) : t('已拒绝 {host} 的同步请求', { host: who }))
   } catch (err: any) {
-    notify('答复失败：' + (err?.message ?? err))
+    notify(t('答复失败：{e}', { e: err?.message ?? err }))
   } finally {
     syncAskBusy.value = false
     syncAsk.value = null
@@ -442,7 +445,9 @@ onMounted(async () => {
     offUpdate = Events.On('weft:update-available', (ev) => {
       const v = (ev?.data as any)?.latestVersion
       updateHint.value = true
-      notify(v ? `有新版本 v${v}，去「设置 → 关于」里更新` : '有新版本，去「设置 → 关于」里更新')
+      notify(v
+        ? t('有新版本 v{v}，去「设置 → 关于」里更新', { v })
+        : t('有新版本，去「设置 → 关于」里更新'))
     })
   } catch { /* 忽略 */ }
 
@@ -463,7 +468,7 @@ onMounted(async () => {
     offFileIn = Events.On('weft:file-in', (ev) => {
       const f = (ev?.data as any)?.data ?? ev?.data
       if (!f?.name) return
-      notify(`${f.peer || '对方'} 发来文件：${f.name}`)
+      notify(t('{peer} 发来文件：{name}', { peer: f.peer || t('对方'), name: f.name }))
     })
   } catch { /* 忽略 */ }
   syncTimer = window.setInterval(pollSyncInbox, 3000)
@@ -518,15 +523,15 @@ onUnmounted(() => {
     <aside class="side" :class="{ collapsed: sideCollapsed, gone: sideGone }">
       <div class="brand">
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
-        <div><b>云栈</b><small :title="`Headscale 桌面端 v${state?.appVersion || ''}`">Headscale 桌面端 v{{ state?.appVersion || '' }}</small></div>
+        <div><b>云栈</b><small :title="t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' })">{{ t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
       </div>
       <!-- 搜索摆在侧栏最上面当入口，键位跟着设置里的配置走。
            不做成真 input：点一下直接开面板，省得焦点在两边跳 -->
-      <button class="side-search" :class="{ on: paletteOpen }" :title="sideCollapsed ? '搜索' : undefined"
+      <button class="side-search" :class="{ on: paletteOpen }" :title="sideCollapsed ? t('搜索') : undefined"
               @click="paletteOpen = true">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
              stroke-linecap="round"><circle cx="7" cy="7" r="4.3" /><path d="M10.3 10.3 14 14" /></svg>
-        <span class="ss-text">搜索</span>
+        <span class="ss-text">{{ t('搜索') }}</span>
         <kbd class="ss-kbd">{{ formatChord(bindings.palette) }}</kbd>
       </button>
       <div class="side-nav">
@@ -546,7 +551,7 @@ onUnmounted(() => {
              点开是切换器；菜单朝上展开，才不会顶出窗口 -->
         <div class="menu-wrap up">
           <button class="profile-btn" :class="{ active: switchOpen }"
-                  :title="`${serverName} · ${statusText}（点击切换服务端）`"
+                  :title="t('{name} · {status}（点击切换服务端）', { name: serverName, status: statusText })"
                   @click.stop="loadProfiles(); toggleSwitch()">
             <span class="dot" :class="state?.connecting ? 'warn pulse' : (state?.connected ? 'ok' : 'off')"></span>
             <span class="profile-text">
@@ -558,18 +563,18 @@ onUnmounted(() => {
           </button>
           <template v-if="switchOpen">
             <div class="menu-panel">
-              <div class="menu-label">切换服务端</div>
+              <div class="menu-label">{{ t('切换服务端') }}</div>
               <button v-for="p in profiles" :key="p.id" class="menu-item profile-item"
                       :class="{ current: p.id === activeID }" @click="pickProfile(p)">
                 <span class="profile-item-text">
                   <b>{{ p.name }}</b>
-                  <small>{{ p.baseURL || '未填地址' }}</small>
+                  <small>{{ p.baseURL || t('未填地址') }}</small>
                 </span>
                 <span v-if="switching === p.id" class="spinner"></span>
               </button>
               <div class="menu-sep"></div>
               <button class="menu-item" @click="switchOpen = false; openSettings('conn')">
-                <span>管理服务端…</span>
+                <span>{{ t('管理服务端…') }}</span>
               </button>
             </div>
           </template>
@@ -577,7 +582,7 @@ onUnmounted(() => {
 
         <!-- 一排工具。侧栏收起时只剩设置那枚齿轮 -->
         <div class="side-tools">
-          <button class="icon-btn wide-only" :title="darkMode ? '切换到亮色' : '切换到暗色'" @click="toggleTheme">
+          <button class="icon-btn wide-only" :title="darkMode ? t('切换到亮色') : t('切换到暗色')" @click="toggleTheme">
             <svg v-if="darkMode" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
               <circle cx="8" cy="8" r="3.2" />
               <path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M12.8 3.2l-1.1 1.1M4.3 11.7l-1.1 1.1" />
@@ -587,7 +592,7 @@ onUnmounted(() => {
             </svg>
           </button>
           <button class="icon-btn wide-only" :class="{ spinning, done: refreshed }"
-                  :title="refreshed ? '已刷新' : '刷新'" @click="refreshAll">
+                  :title="refreshed ? t('已刷新') : t('刷新')" @click="refreshAll">
             <svg v-if="refreshed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9"
                  stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 6.5 11.7 12.8 4.6" /></svg>
             <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
@@ -597,7 +602,7 @@ onUnmounted(() => {
           </button>
           <!-- 直接开设置窗口，不再先弹一层只有一项的菜单 -->
           <button class="icon-btn set-btn" :class="{ active: settingsOpen }"
-                  :title="`设置（${formatChord(bindings.settings)}）`" @click="toggleSettings">
+                  :title="t('设置（{k}）', { k: formatChord(bindings.settings) })" @click="toggleSettings">
             <!-- 两个滑块的写法：齿轮缩到 15px 会变成一团，跟左边的太阳也容易混 -->
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
                  stroke-linecap="round" stroke-linejoin="round">
@@ -605,13 +610,13 @@ onUnmounted(() => {
               <circle cx="17" cy="17" r="3" />
               <circle cx="7" cy="7" r="3" />
             </svg>
-            <span class="set-btn-text">设置</span>
-            <i v-if="updateHint" class="set-dot" title="有新版本"></i>
+            <span class="set-btn-text">{{ t('设置') }}</span>
+            <i v-if="updateHint" class="set-dot" :title="t('有新版本')"></i>
           </button>
         </div>
       </div>
       <!-- 从面板右边缘长出来的把手：跟侧栏同材质，不是浮在面上的按钮 -->
-      <button class="side-toggle" :title="sideCollapsed ? '展开侧栏' : '收起侧栏'" @click="toggleSide">
+      <button class="side-toggle" :title="sideCollapsed ? t('展开侧栏') : t('收起侧栏')" @click="toggleSide">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 3.5 5 8l4.5 4.5" /></svg>
       </button>
