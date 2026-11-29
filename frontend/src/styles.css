@@ -406,7 +406,9 @@ html[data-theme="dark"] .chip { background: rgba(255, 255, 255, .02); }
   transition: background .15s, color .15s, border-color .15s;
 }
 .icon-btn:hover { background: var(--surface-3); color: var(--text); border-color: var(--line); }
-.icon-btn.spinning { animation: weft-spin .45s linear; }
+/* 只转图标本身：按钮有自己的圆角底和边框，跟着一起转会变成一块歪着的药丸，
+   连点击区域都是斜的。刷新可能要等一两秒，转一圈就停会看着像卡住，所以循环转 */
+.icon-btn.spinning svg { animation: weft-spin .9s linear infinite; }
 /* 刷新完成：勾一下再退回去，不然轮询本来就在跑，点了跟没点一样 */
 .icon-btn.done { color: var(--brand); background: var(--brand-soft); }
 .icon-btn.active { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }
