@@ -10,7 +10,7 @@
 name: "weft-node"
 arch: "${ARCH}"
 platform: "linux"
-version: "${VERSION}"
+version: "${PKG_VERSION}"
 section: "net"
 priority: "optional"
 maintainer: "Joey <boothua@boothua.cn>"

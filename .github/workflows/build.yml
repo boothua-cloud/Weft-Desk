@@ -110,6 +110,10 @@ jobs:
 
           export ARCH="${{ matrix.arch }}"
           export VERSION="$VER"
+          # 包的元数据里不能用连字符：deb 会把 1.1.0-rc1 写成 1.1.0.rc1，
+          # 而 1.1.0.rc1 比 1.1.0 大，正式版发出来就变成「降级」装不上。
+          # 用 Debian 的 ~ 约定，1.1.0~rc1 < 1.1.0，rpm 也认
+          export PKG_VERSION="${VER//-/~}"
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
           NFPM="$(go env GOPATH)/bin/nfpm"
           "$NFPM" package -f build/linux/nfpm/nfpm.yaml -p deb -t dist/
@@ -127,6 +131,7 @@ jobs:
         run: |
           export ARCH="${{ matrix.arch }}"
           export VERSION="$VER"
+          export PKG_VERSION="${VER//-/~}"
           NFPM="$(go env GOPATH)/bin/nfpm"
           "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p deb -t dist/
           "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p rpm -t dist/

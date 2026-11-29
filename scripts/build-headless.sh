@@ -67,8 +67,11 @@ for ARCH in $ARCHES; do
   fi
 
   if [ "$OS" = "linux" ] && [ -n "$NFPM" ]; then
-    ARCH="$ARCH" VERSION="$VER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p deb -t release/ >/dev/null
-    ARCH="$ARCH" VERSION="$VER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p rpm -t release/ >/dev/null
+    # 包里不能写连字符：deb 会把 1.1.0-rc1 转成 1.1.0.rc1，而它比 1.1.0 大，
+    # 正式版发出来就装不上（被当成降级）。用 Debian 的 ~：1.1.0~rc1 < 1.1.0，rpm 也认
+    PKGVER="${VER//-/~}"
+    ARCH="$ARCH" VERSION="$VER" PKG_VERSION="$PKGVER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p deb -t release/ >/dev/null
+    ARCH="$ARCH" VERSION="$VER" PKG_VERSION="$PKGVER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p rpm -t release/ >/dev/null
     # 多架构时这一轮会看到上一轮已经改过名的文件，跳过带 -linux- 的
     for f in release/weft-node-*.rpm; do
       [ -e "$f" ] || continue

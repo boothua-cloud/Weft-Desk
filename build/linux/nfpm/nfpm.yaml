@@ -12,7 +12,7 @@ name: "weft"
 arch: "${ARCH}"
 platform: "linux"
 # 由 CI 或手动打包时通过环境变量注入：VERSION=0.1.0 nfpm package ...
-version: "${VERSION}"
+version: "${PKG_VERSION}"
 section: "net"
 priority: "optional"
 maintainer: "Joey <boothua@boothua.cn>"

@@ -56,6 +56,9 @@ fi
 
 echo "==> 打 deb"
 mkdir -p release
+# 版本里的连字符要换成 ~：deb 会把 1.1.0-rc1 写成 1.1.0.rc1，比 1.1.0 还大，
+# 正式版发出来就成了「降级」。~ 排在正式版前面，apt 才认这是升级
+export PKG_VERSION="${VER//-/~}"
 wails3 tool package -name weft -format deb \
   -config ./build/linux/nfpm/nfpm.yaml -out release
 # wails3 只按 <name>.deb 命名，版本与架构自己补，否则下一个版本会覆盖同名文件
