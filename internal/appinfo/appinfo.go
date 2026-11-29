@@ -22,6 +22,11 @@ import (
 // 版本号不带 v 前缀，和 updater 的比较规则一致（tag 上的 v 会被剥掉）。
 var Version = "1.1.0-rc1"
 
+// Headless 表示这份二进制是无界面版（构建标签 headless）。
+// 由 main 包在启动时按构建标签设一次，CLI 里据此决定某些命令做不做：
+// 比如 `weft upgrade` 只该换服务器版，桌面版的更新走界面里那套。
+var Headless = false
+
 // DefaultSyncPort 是应用书签同步服务的默认端口。
 const DefaultSyncPort = 4160
 

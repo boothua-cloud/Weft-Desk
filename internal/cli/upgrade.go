@@ -1,0 +1,569 @@
+package cli
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/boothua/weft/internal/appinfo"
+)
+
+// `weft upgrade` 只给服务器版用：换的是 root 跑的那个二进制和服务。
+// 桌面版走界面里的「检查更新」，那条路会自己下载、自己重启，不经过这里。
+//
+// 三种装法分别处理，判断依据是「这份 weft 是谁装的」：
+//   - deb：包在 dpkg 数据库里 → 下同架构的 deb，交给 dpkg 装，postinst 会重启服务
+//   - rpm：包在 rpm 数据库里 → 同理，交给 rpm
+//   - 其余（tar.gz 解压、自己 cp 进 /usr/local/bin）→ 下 headless 包，原子替换二进制再重启
+
+type installKind int
+
+const (
+	kindBinary installKind = iota
+	kindDeb
+	kindRPM
+)
+
+const (
+	// upgradeAPI 可以覆盖，测试时指向本地起的假发布源
+	upgradeAPIEnv = "WEFT_UPGRADE_API"
+	githubAPIBase = "https://api.github.com"
+)
+
+type ghAsset struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	URL    string `json:"browser_download_url"`
+	Digest string `json:"digest"`
+}
+
+type ghRelease struct {
+	Tag        string    `json:"tag_name"`
+	Prerelease bool      `json:"prerelease"`
+	Draft      bool      `json:"draft"`
+	Assets     []ghAsset `json:"assets"`
+}
+
+func cmdUpgrade(args []string) error {
+	// 桌面版有自己的更新器（会自己下载、自己换 app 再重启），
+	// 这里再走一遍就等于把界面版换成无界面的二进制
+	if !appinfo.Headless {
+		return fmt.Errorf("桌面版在「设置 → 关于 → 检查更新」里升，这条命令只给服务器版用")
+	}
+	if runtimeOS() != "linux" {
+		return fmt.Errorf("只有 Linux 服务器版能自己升级，当前是 %s", runtimeOS())
+	}
+
+	var check, pre, force bool
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch a {
+		// 全局参数，别的命令都认；升级用不上配置，但别在这儿报「不认识的参数」
+		case "--config", "-c":
+			i++
+		case "--check", "-n":
+			check = true
+		case "--pre", "--prerelease":
+			pre = true
+		case "--force":
+			force = true
+		case "--help", "-h":
+			fmt.Fprint(out, `用法：weft upgrade [--check] [--pre] [--force]
+
+  --check   只看有没有新版，不装
+  --pre     连预览版一起看（默认只收正式版）
+  --force   版本一样也重装一遍
+`)
+			return nil
+		default:
+			return fmt.Errorf("不认识的参数：%s（试 weft upgrade --help）", a)
+		}
+	}
+
+	cur := parseSemver(appinfo.Version)
+	rel, err := latestRelease(pre)
+	if err != nil {
+		return err
+	}
+	want := parseSemver(rel.Tag)
+	if !want.ok {
+		return fmt.Errorf("发布里的版本号读不懂：%s", rel.Tag)
+	}
+
+	fmt.Fprintf(out, "当前 %s，最新 %s\n", appinfo.Version, strings.TrimPrefix(rel.Tag, "v"))
+	if cur.ok && want.cmp(cur) <= 0 && !force {
+		fmt.Fprintln(out, "已经是最新，不用装。想重装加 --force")
+		return nil
+	}
+	if check {
+		hint := "sudo weft upgrade"
+		if pre {
+			hint += " --pre"
+		}
+		fmt.Fprintf(out, "有新版本，装：%s\n", hint)
+		return nil
+	}
+
+	if os.Geteuid() != 0 {
+		return fmt.Errorf("要以 root 跑：sudo weft upgrade")
+	}
+
+	kind := detectInstallKind()
+	a, ok := pickAsset(rel.Assets, want, runtimeArch(), kind)
+	if !ok {
+		return fmt.Errorf("这次发布里没有适配 %s/%s 的包（%s）", runtimeArch(), kindName(kind), rel.Tag)
+	}
+
+	fmt.Fprintf(out, "下载 %s（%s）\n", a.Name, humanBytes(a.Size))
+	tmp, err := downloadAsset(a)
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(filepath.Dir(tmp))
+
+	switch kind {
+	case kindDeb:
+		return installPackage("dpkg", []string{"-i", tmp})
+	case kindRPM:
+		return installPackage("rpm", []string{"-U", "--replacepkgs", tmp})
+	default:
+		return replaceBinary(tmp)
+	}
+}
+
+func kindName(k installKind) string {
+	switch k {
+	case kindDeb:
+		return "deb"
+	case kindRPM:
+		return "rpm"
+	}
+	return "二进制"
+}
+
+// detectInstallKind 看这份二进制是谁装的：包管理器装过的会留数据库记录，
+// 只有裸装（tar.gz）才两边都查不到。
+func detectInstallKind() installKind {
+	if _, err := os.Stat("/var/lib/dpkg/status"); err == nil {
+		cmd := exec.Command("dpkg-query", "-W", "-f=${Status}", "weft-node")
+		if b, err := cmd.Output(); err == nil && strings.Contains(string(b), "install ok installed") {
+			return kindDeb
+		}
+	}
+	if _, err := os.Stat("/var/lib/rpm"); err == nil {
+		if err := exec.Command("rpm", "-q", "--quiet", "weft-node").Run(); err == nil {
+			return kindRPM
+		}
+	}
+	return kindBinary
+}
+
+func installPackage(name string, args []string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s 装包失败：%v", name, err)
+	}
+	// 包里的 postinstall 会 daemon-reload 并在有配置时重启，这里不用再动
+	fmt.Fprintf(out, "装好了。看状态：systemctl status weft，看版本：weft version\n")
+	return nil
+}
+
+// replaceBinary 对应裸装：包里只有一个 weft，替换掉正在跑的那份，
+// 再把服务重启起来。先写同目录的临时文件再 rename，避免「删到一半断电」
+// 留下一个不完整的可执行文件。
+func replaceBinary(tarPath string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if p, err := filepath.EvalSymlinks(self); err == nil {
+		self = p
+	}
+
+	src, err := extractWeft(tarPath)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(src)
+
+	dstTmp := self + ".new"
+	if err := copyFile(src, dstTmp); err != nil {
+		return err
+	}
+	if err := os.Chmod(dstTmp, 0o755); err != nil {
+		return err
+	}
+	old := self + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(self, old); err != nil {
+		return fmt.Errorf("替换 %s 失败：%v", self, err)
+	}
+	if err := os.Rename(dstTmp, self); err != nil {
+		// 换不回去就至少别把原来的删了
+		_ = os.Rename(old, self)
+		return fmt.Errorf("替换 %s 失败：%v", self, err)
+	}
+	_ = os.Remove(old)
+	fmt.Fprintf(out, "已替换 %s\n", self)
+
+	if systemdReady() && unitInstalled() {
+		if err := runSystemctl("restart", "weft"); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "服务已重启。看状态：systemctl status weft")
+		return nil
+	}
+	fmt.Fprintln(out, "没找到 weft 的 systemd 服务，正在跑的进程要自己重启：weft serve")
+	return nil
+}
+
+func extractWeft(tarPath string) (string, error) {
+	f, err := os.Open(tarPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	defer gz.Close()
+
+	dir := filepath.Dir(tarPath)
+	tr := tar.NewReader(gz)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if h.Typeflag != tar.TypeReg || filepath.Base(h.Name) != "weft" {
+			continue
+		}
+		dst := filepath.Join(dir, "weft.new.bin")
+		w, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+		if err != nil {
+			return "", err
+		}
+		if _, err := io.Copy(w, tr); err != nil {
+			w.Close()
+			return "", err
+		}
+		return dst, w.Close()
+	}
+	return "", fmt.Errorf("包里没找到 weft")
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	outf, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(outf, in); err != nil {
+		outf.Close()
+		return err
+	}
+	return outf.Close()
+}
+
+// ---------- 发布源 ----------
+
+func latestRelease(includePre bool) (ghRelease, error) {
+	if includePre {
+		var list []ghRelease
+		if err := getJSON(apiURL("/repos/"+appinfo.UpdateRepo+"/releases?per_page=30"), &list); err != nil {
+			return ghRelease{}, err
+		}
+		var best ghRelease
+		var bestV semver
+		for _, r := range list {
+			if r.Draft || len(r.Assets) == 0 {
+				continue
+			}
+			v := parseSemver(r.Tag)
+			if !v.ok {
+				continue
+			}
+			if !bestV.ok || v.cmp(bestV) > 0 {
+				best, bestV = r, v
+			}
+		}
+		if !bestV.ok {
+			return ghRelease{}, fmt.Errorf("发布列表是空的，稍后再试")
+		}
+		return best, nil
+	}
+	var r ghRelease
+	if err := getJSON(apiURL("/repos/"+appinfo.UpdateRepo+"/releases/latest"), &r); err != nil {
+		return ghRelease{}, err
+	}
+	if len(r.Assets) == 0 {
+		return ghRelease{}, fmt.Errorf("这次发布没有附件：%s", r.Tag)
+	}
+	return r, nil
+}
+
+func apiURL(path string) string {
+	base := strings.TrimSpace(os.Getenv(upgradeAPIEnv))
+	if base == "" {
+		base = githubAPIBase
+	}
+	return strings.TrimRight(base, "/") + path
+}
+
+func getJSON(url string, dst any) error {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "weft-node")
+	// 没登录的话一小时只有 60 次，一台机器偶尔查一次够用；
+	// 机房批量装机时设个 token 更稳
+	if tok := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	cl := &http.Client{Timeout: 20 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return fmt.Errorf("连不上发布源：%v", err)
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		return fmt.Errorf("发布源限流了，稍后再试，或设 GITHUB_TOKEN 再跑")
+	case http.StatusNotFound:
+		return fmt.Errorf("没有找到发布：%s", url)
+	default:
+		return fmt.Errorf("发布源返回 %s", resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(dst)
+}
+
+// pickAsset 按装法挑包：deb 机器上装 rpm 没用，裸装的机器要的是 tar.gz 里那个 weft。
+func pickAsset(assets []ghAsset, want semver, arch string, kind installKind) (ghAsset, bool) {
+	for _, a := range assets {
+		n := a.Name
+		switch kind {
+		case kindDeb:
+			if strings.HasPrefix(n, "weft-node_") && strings.HasSuffix(n, "_"+arch+".deb") {
+				return a, true
+			}
+		case kindRPM:
+			if strings.HasPrefix(n, "weft-node-") && strings.HasSuffix(n, "-linux-"+arch+".rpm") {
+				return a, true
+			}
+		default:
+			if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-"+arch+"-headless.tar.gz") {
+				return a, true
+			}
+		}
+	}
+	return ghAsset{}, false
+}
+
+// downloadAsset 下到临时目录，顺手按 API 给的摘要校验一遍：
+// 一个装到 root 下、开机自启的二进制，下坏了再装上去是最难查的那种故障。
+func downloadAsset(a ghAsset) (string, error) {
+	dir, err := os.MkdirTemp("", "weft-upgrade-")
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(dir, a.Name)
+
+	cl := &http.Client{Timeout: 10 * time.Minute}
+	resp, err := cl.Get(a.URL)
+	if err != nil {
+		return "", fmt.Errorf("下载失败：%v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("下载失败：%s", resp.Status)
+	}
+
+	f, err := os.OpenFile(dest, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(f, h), resp.Body); err != nil {
+		f.Close()
+		return "", fmt.Errorf("下载中断：%v", err)
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+
+	if want := strings.TrimPrefix(a.Digest, "sha256:"); want != "" && strings.HasPrefix(a.Digest, "sha256:") {
+		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
+			return "", fmt.Errorf("下载的文件校验不过（期望 %s，实际 %s），没装", want, got)
+		}
+	}
+	return dest, nil
+}
+
+// ---------- 版本比较 ----------
+
+// semver 只做够用的事：x.y.z 三段数字 + 可选预发布后缀（-rc1）。
+// 正式版比同号的预览版大，这是发预览版的意义所在。
+type semver struct {
+	nums [3]int
+	pre  string
+	ok   bool
+}
+
+func parseSemver(s string) semver {
+	var v semver
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "v")
+	if s == "" {
+		return v
+	}
+	// 构建元数据（+xxx）跟排序无关，先切掉
+	if i := strings.IndexByte(s, '+'); i >= 0 {
+		s = s[:i]
+	}
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		v.pre = s[i+1:]
+		s = s[:i]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) > 3 {
+		return v
+	}
+	for i := 0; i < 3; i++ {
+		if i >= len(parts) {
+			continue
+		}
+		n := 0
+		if parts[i] == "" {
+			return v
+		}
+		for _, c := range parts[i] {
+			if c < '0' || c > '9' {
+				return v
+			}
+			n = n*10 + int(c-'0')
+		}
+		v.nums[i] = n
+	}
+	v.ok = true
+	return v
+}
+
+func (a semver) cmp(b semver) int {
+	for i := 0; i < 3; i++ {
+		if a.nums[i] != b.nums[i] {
+			if a.nums[i] < b.nums[i] {
+				return -1
+			}
+			return 1
+		}
+	}
+	switch {
+	case a.pre == b.pre:
+		return 0
+	case a.pre == "":
+		return 1 // 正式版大
+	case b.pre == "":
+		return -1
+	}
+	return comparePre(a.pre, b.pre)
+}
+
+// comparePre 比 rc1 / rc2 / beta1 这种后缀：先按点分段，
+// 同段里数字按数值比（rc10 > rc9，字符串比会反过来）。
+func comparePre(a, b string) int {
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		if c := compareToken(as[i], bs[i]); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case len(as) < len(bs):
+		return -1
+	case len(as) > len(bs):
+		return 1
+	}
+	return 0
+}
+
+// compareToken 比 rc1 / rc10 / beta2 这种一段：短的整数段按数值比，
+// 直接按字符串比的话 rc10 会排在 rc9 前面（"1" < "9"）。
+func compareToken(x, y string) int {
+	xp, xn, xok := splitTrailingNum(x)
+	yp, yn, yok := splitTrailingNum(y)
+	if xp == yp && xok && yok {
+		switch {
+		case xn < yn:
+			return -1
+		case xn > yn:
+			return 1
+		}
+		return 0
+	}
+	switch {
+	case x < y:
+		return -1
+	case x > y:
+		return 1
+	}
+	return 0
+}
+
+// splitTrailingNum 把 "rc10" 拆成 ("rc", 10, true)，纯数字时前缀为空。
+func splitTrailingNum(s string) (string, int, bool) {
+	i := len(s)
+	for i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
+		i--
+	}
+	if i == len(s) {
+		return s, 0, false
+	}
+	n, ok := atoi(s[i:])
+	return s[:i], n, ok
+}
+
+func atoi(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	n := 0
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n, true
+}
+
+// unitInstalled 判断 weft 有没有 systemd 服务：包带的在 /usr/lib，手动装的在 /etc。
+func unitInstalled() bool {
+	for _, p := range []string{pkgUnitPath, unitPath} {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}

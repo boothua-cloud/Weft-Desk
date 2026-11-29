@@ -44,7 +44,13 @@ sudo systemctl edit weft
 
 ## 升级
 
-装新版本的包就行，覆盖安装，配置和服务状态都不动：
+```sh
+sudo weft upgrade           # 查最新版，装上，重启服务
+sudo weft upgrade --check   # 只看有没有新版，不动手
+sudo weft upgrade --pre     # 连预览版一起看（默认只收正式版）
+```
+
+它认得出这台机器是怎么装的：deb 装的就去下 deb 交给 dpkg，rpm 同理，tar.gz 解压出来的就直接换二进制。下载完按发布页给的 SHA-256 校验，对不上就不装。也可以关掉它、自己装包，效果一样：
 
 ```sh
 sudo apt install ./weft-node_新版本_amd64.deb     # Debian / Ubuntu

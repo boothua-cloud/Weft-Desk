@@ -36,7 +36,7 @@ func MaybeRun(args []string) (bool, int) {
 	cmd := args[1]
 	switch cmd {
 	case "serve", "status", "login", "up", "down", "forward", "send",
-		"received", "service", "version", "help", "-h", "--help",
+		"received", "service", "upgrade", "version", "help", "-h", "--help",
 		// --version 是顺手写的习惯用法，不给它开个口子的话，
 		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
 		"-v", "--version":
@@ -78,6 +78,8 @@ func run(cmd string, args []string) error {
 		return cmdSend(args)
 	case "service":
 		return cmdService(args)
+	case "upgrade":
+		return cmdUpgrade(args)
 	}
 	return fmt.Errorf("不认识的命令：%s", cmd)
 }
@@ -97,6 +99,7 @@ func usage() {
   service install       装成 systemd 服务（Linux）
   service uninstall     卸掉
   service status        看服务在不在跑
+  upgrade [--check]     升到最新版（服务器版；--pre 连预览版一起看）
   version               版本号
 
 所有命令都支持 --config <路径>，默认 root 是 /etc/weft/config.json，
