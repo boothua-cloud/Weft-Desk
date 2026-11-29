@@ -29,7 +29,7 @@
 | `secret` | 系统钥匙串（macOS Keychain / Windows 凭据管理器 / Linux Secret Service） |
 | `controlplane` | Headscale `/api/v1` 客户端与 TLS、地址校验 |
 | `sysproxy` | 读系统代理设置（平台各一份） |
-| `engine` | 隧道引擎（TUN + tsnet）、提权助手、本地反向代理、单实例、平台路由 |
+| `engine` | 隧道引擎（TUN + tsnet）、提权内核、本地反向代理、单实例、平台路由 |
 | `netio` | 端口转发与 SOCKS5 |
 | `appsync` | 应用书签同步 |
 | `desktop` | 桌面壳层：绑定入口、托盘、应用内窗口、终端诊断 |
@@ -82,11 +82,11 @@
 
 ## 网络接管方式
 
-真实 TUN + 系统路由：`100.64/10` 与已批准子网都走系统网络栈，`ssh`、`mysql`、`psql` 等外部工具直接填 `100.x` / 内网 IP 就能连，不需要任何代理。需要管理员权限（装过系统助手后只在首次）。
+真实 TUN + 系统路由：`100.64/10` 与已批准子网都走系统网络栈，`ssh`、`mysql`、`psql` 等外部工具直接填 `100.x` / 内网 IP 就能连，不需要任何代理。需要管理员权限（装过内核后只在首次）。
 
-流程：助手建 TUN → 句柄回传主进程 → 注入 `tsnet.Server{Tun: dev}` → 上线后配地址、装路由。子网路由自动接受（等价 `--accept-routes`）；**只有本机已存在完全相同前缀时才跳过**，其余按最长前缀匹配共存。不做默认路由、不做 Exit Node。
+流程：内核建 TUN → 句柄回传主进程 → 注入 `tsnet.Server{Tun: dev}` → 上线后配地址、装路由。子网路由自动接受（等价 `--accept-routes`）；**只有本机已存在完全相同前缀时才跳过**，其余按最长前缀匹配共存。不做默认路由、不做 Exit Node。
 
-## 系统助手（一次授权，之后免密）
+## 内核（一次授权，之后免密）
 
 | 平台 | 方式 | socket |
 |---|---|---|
@@ -94,7 +94,7 @@
 | Linux | systemd unit `weft-helper` + `/usr/local/lib/weft/weft` | `/var/run/weft.sock` |
 | Windows | 登录任务（最高权限）启动本体，进程内建卡 | 无 |
 
-设置页「系统助手」可安装/移除；未安装时 macOS/Linux 回退到一次性授权。
+设置页「内核」可安装/移除；未安装时 macOS/Linux 回退到一次性授权。
 
 ### Windows 的权限模型
 
@@ -104,13 +104,13 @@
 | 动作 | 发生什么 | 之后 |
 |---|---|---|
 | 点「连接」 | 弹一次系统授权（`ShellExecute runas`），授权后以管理员身份重启并自动连接 | 未装任务时每次点连接都要授权一次 |
-| 点「安装」系统助手 | 弹一次授权，由提权后的自己创建计划任务 `Weft`（登录时 · 最高权限） | 每次登录都由任务以管理员拉起，不再弹 UAC |
+| 点「安装」内核 | 弹一次授权，由提权后的自己创建计划任务 `Weft`（登录时 · 最高权限） | 每次登录都由任务以管理员拉起，不再弹 UAC |
 
 几点实现约束，改动前请先看：
 
 - 建卡与写路由都走 Windows IP Helper API（`winipcfg`），不用 `netsh`：`netsh` 在中文系统上输出无法解析，重复添加还会直接报「对象已存在」。
 - 适配器 GUID 必须显式指定。`tailscale.com/net/tstun` 的 `init()` 会把 `tun.WintunStaticRequestedGUID` 改成 Tailscale for Windows 的 `{37217669-…}`，本项目 import 了 tsnet 就继承了它 —— 结果建卡时在创建「和已安装的 Tailscale 同一个 GUID 的适配器」，SetupDi 直接 `ERROR_ALREADY_EXISTS`（0x800700B7）。详见 `systun_windows.go` 里的 `weftAdapterGUID`。
-- 控制台子进程（`schtasks`）带 `CreateNoWindow`，否则界面每 5 秒轮询助手状态会不停闪黑框。
+- 控制台子进程（`schtasks`）带 `CreateNoWindow`，否则界面每 5 秒轮询内核状态会不停闪黑框。
 - 同一时刻只允许一个实例（`Local\WeftDesk.SingleInstance` 命名互斥）：登录任务与手动双击会撞在一起，两个进程抢同一张网卡和同一个 SQLite。
 - 任务里记的 exe 路径会写在数据目录的 `helper-target.txt`；程序换过目录时设置页会提示「登录自启指向旧位置，请重新安装」。
 

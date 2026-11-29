@@ -22,7 +22,7 @@ import (
 )
 
 // Windows 没有 unix socket 传句柄这条路，WinTun 建卡与写系统路由都要求
-// 进程本身提权，所以这里的「系统助手」是「登录时以最高权限启动」的计划任务：
+// 进程本身提权，所以这里的「内核」是「登录时以最高权限启动」的计划任务：
 // 装一次，之后每次登录都由任务以管理员身份拉起，不再弹 UAC。
 const (
 	winTaskName = "Weft"
@@ -60,11 +60,11 @@ func HelperStatus() model.HelperStatus {
 	case st.Installed && st.Running:
 		st.Note = "已以管理员运行，连接无需再授权"
 	case st.Running:
-		st.Note = "当前已以管理员运行；装好登录自启后开机自动接管，不用每次确认 UAC"
+		st.Note = "当前已以管理员运行；装好内核后开机自动接管，不用每次确认 UAC"
 	default:
 		// exe 清单是 requireAdministrator，正常启动到这里 Running 都是 true，
 		// 只剩「被别的方式以普通权限拉起」这种异常情况。
-		st.Note = "当前不是管理员：每次打开都会请求一次 UAC，建议安装登录自启"
+		st.Note = "当前不是管理员：每次打开都会请求一次 UAC，建议装好内核"
 	}
 	return st
 }
@@ -103,11 +103,11 @@ func InstallHelper() error {
 		return lang.Errf("找不到 ProgramData 目录")
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return lang.Errf("创建助手目录失败：%w", err)
+		return lang.Errf("创建内核目录失败：%w", err)
 	}
 	if !samePath(exe, dst) {
 		if err := copyFileTo(exe, dst); err != nil {
-			return lang.Errf("复制助手到 ProgramData 失败：%w", err)
+			return lang.Errf("复制内核到 ProgramData 失败：%w", err)
 		}
 	}
 	// ProgramData 下默认允许 Users 建文件，这里收紧成只读执行
@@ -167,7 +167,7 @@ func RunPrivilegedAction() (bool, int) {
 	}
 	if err != nil {
 		log.Printf("[helper] %s 失败: %v", action, err)
-		showMessage("云栈 · 系统助手", err.Error(), windows.MB_ICONERROR)
+		showMessage("云栈 · 内核", err.Error(), windows.MB_ICONERROR)
 		return true, 1
 	}
 	return true, 0
@@ -320,7 +320,7 @@ func helperTarget() string {
 }
 
 // hiddenCommand 起一个不闪黑框的控制台子进程。
-// 界面每 5 秒轮询一次助手状态，不隐藏的话 schtasks 会不停在屏幕上闪窗。
+// 界面每 5 秒轮询一次内核状态，不隐藏的话 schtasks 会不停在屏幕上闪窗。
 func hiddenCommand(name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}

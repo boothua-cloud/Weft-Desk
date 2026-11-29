@@ -808,7 +808,7 @@ export const EN: Record<string, Translation> = {
   '已清掉 /etc/hosts 里的设备名': 'Removed the device names from /etc/hosts',
   '设备名已写进 /etc/hosts': 'Device names written to /etc/hosts',
   '已开启，连上隧道后自动写入': 'On. Names are written once the tunnel connects',
-  '系统助手已就绪': 'System helper is ready',
+  '内核已就绪': 'Kernel is ready',
   '安装失败：': 'Install failed: ',
   '已移除': 'Removed',
   '移除失败：': 'Could not remove: ',
@@ -820,13 +820,12 @@ export const EN: Record<string, Translation> = {
   '管理 API Key 不可用，「服务端管理」暂时不显示': 'The admin API key is not usable, so server management is hidden',
   '在上方服务端点「编辑」更换 Key；不需要管理功能则点「清空」。':
     'Click Edit on the server above to change the key, or Clear if you do not need admin features.',
-  '系统助手': 'System helper',
+  '内核': 'Kernel',
   '运行中': 'Running',
   '网络接管已就绪，不需要再操作': 'Network capture is ready, nothing else to do',
   '移除': 'Remove',
   '未安装': 'Not installed',
   '重新安装': 'Reinstall',
-  '安装登录自启': 'Install launch at login',
   '装好后开机自动启动并接管网络，不用每次确认 UAC': 'Starts at boot and takes over the network, no UAC prompt every time',
   '本地名字解析': 'Local name resolution',
   '把设备名写进 /etc/hosts，终端里直接 {cmd}，不用记 100.x':
@@ -1706,10 +1705,10 @@ export const EN: Record<string, Translation> = {
     '.',
   '填完点保存，回「总览」点':
     'Save, go back to Overview and click ',
-  'Windows 版启动时申请一次管理员权限（UAC），用来建虚拟网卡；不想每次弹窗，在连接设置里装一次「系统助手」。':
-    'On Windows the app asks for administrator rights (UAC) once at startup to create the virtual adapter. To stop the prompt, install the system helper once in Connection settings.',
-  '首次要输管理员密码建虚拟网卡（TUN），这是接管系统路由必须的权限，装一次系统助手之后不再问。':
-    'The first run asks for the admin password to create the TUN device; taking over system routes needs it. Install the system helper once and it stops asking.',
+  'Windows 版启动时申请一次管理员权限（UAC），用来建虚拟网卡；不想每次弹窗，在连接设置里装一次「内核」。':
+    'On Windows the app asks for administrator rights (UAC) once at startup to create the virtual adapter. To stop the prompt, install the kernel once in Connection settings.',
+  '首次要输管理员密码建虚拟网卡（TUN），这是接管系统路由必须的权限，装一次内核之后不再问。':
+    'The first run asks for the admin password to create the TUN device; taking over system routes needs it. Install the kernel once and it stops asking.',
   '总览：连接状态和本机信息':
     ' Overview: connection state and this machine',
   '最上面那张大卡片是当前状态：':
@@ -2052,8 +2051,8 @@ export const EN: Record<string, Translation> = {
     ' six in all; esc or a click outside closes it.',
   '「连接」里上半部分是服务端列表：可以放多个 Headscale，点「切换」切过去，也支持编辑、重命名、删除。 每个服务端有独立的节点身份和凭证，切换时断开隧道再重连，不会把上一个 tailnet 的登录态带过去。':
     'The top half of Connection is the server list: several Headscale servers can be saved, Switch moves between them, and edit, rename and delete all work. Each server has its own node identity and credentials, and switching drops the tunnel and reconnects, so a login from the previous tailnet never comes along.',
-  '设置 → 连接：服务端、系统助手、本地名字解析':
-    'Settings → Connection: servers, system helper, local name resolution',
+  '设置 → 连接：服务端、内核、本地名字解析':
+    'Settings → Connection: servers, kernel, local name resolution',
   '「连接」里剩下的两块：':
     'The other two blocks in Connection:',
   '：装一次之后建虚拟网卡、改路由都不再弹管理员密码；不需要就点「移除」，之后恢复每次授权。':
@@ -2217,8 +2216,8 @@ export const EN: Record<string, Translation> = {
   '批量取消到期': 'Clear expiry in bulk',
   '批量登出设备': 'Log out devices in bulk',
   '设备登出': 'Log out device',
-  '安装系统助手': 'Install system helper',
-  '移除系统助手': 'Remove system helper',
+  '安装内核': 'Install kernel',
+  '移除内核': 'Remove kernel',
   '导出文件': 'Export file',
   '手动续期管理密钥': 'Renew admin key manually',
   '自动续期管理密钥': 'Renew admin key automatically',

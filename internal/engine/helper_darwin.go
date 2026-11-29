@@ -26,7 +26,7 @@ func HelperStatus() model.HelperStatus {
 	st := model.HelperStatus{Socket: helperSocket}
 	st.Installed = fileExists(helperBinPath) && fileExists(helperPlistPath)
 	if st.Installed {
-		// 助手可能刚被 launchd 拉起或正在重建 socket，重试一次避免误判
+		// 内核可能刚被 launchd 拉起或正在重建 socket，重试一次避免误判
 		for i := 0; i < 2; i++ {
 			if v, err := pingDaemon(); err == nil {
 				st.Running, st.Version = true, v
@@ -38,12 +38,12 @@ func HelperStatus() model.HelperStatus {
 	if !st.Installed {
 		st.Note = "未安装：点下方按钮，输一次密码即可长期免密"
 	} else if !st.Running {
-		st.Note = "已安装但当前连接不上助手（socket 可能在重建），连接会回退到一次性授权"
+		st.Note = "已安装但当前连接不上内核（socket 可能在重建），连接会回退到一次性授权"
 		st.LogTail = helperLogTail()
 	} else if st.Version != helperVersion {
-		st.Note = "助手版本与当前程序不一致（" + st.Version + "），建议重新安装"
+		st.Note = "内核版本与当前程序不一致（" + st.Version + "），建议重新安装"
 	} else {
-		st.Note = "常驻助手已就绪：打开即可连接，不再请求管理员授权"
+		st.Note = "内核已就绪：打开即可连接，不再请求管理员授权"
 	}
 	return st
 }
@@ -78,7 +78,7 @@ func InstallHelper() error {
 	}
 	if _, err = io.Copy(tmpBin, src); err != nil {
 		_ = tmpBin.Close()
-		return lang.Errf("复制助手二进制失败: %w", err)
+		return lang.Errf("复制内核程序失败: %w", err)
 	}
 	_ = tmpBin.Chmod(0o755)
 	_ = tmpBin.Close()
@@ -115,7 +115,7 @@ func InstallHelper() error {
 
 	binSum, err := fileSHA256(tmpBin.Name())
 	if err != nil {
-		return lang.Errf("计算助手校验值失败: %w", err)
+		return lang.Errf("算不出内核程序的校验值: %w", err)
 	}
 	plistSum, err := fileSHA256(tmpPlist.Name())
 	if err != nil {
@@ -128,7 +128,7 @@ LABEL=%s
 BIN=%s
 PLIST=%s
 mkdir -p /Library/PrivilegedHelperTools
-[ "$(%s)" = %q ] || { echo '助手二进制校验失败，已中止' >&2; exit 1; }
+[ "$(%s)" = %q ] || { echo '内核程序校验失败，已中止' >&2; exit 1; }
 [ "$(%s)" = %q ] || { echo 'plist 校验失败，已中止' >&2; exit 1; }
 launchctl bootout system/$LABEL 2>/dev/null || true
 install -m 544 -o root -g wheel %s "$BIN"
@@ -152,10 +152,10 @@ launchctl bootstrap system "$PLIST"
 	}
 	tail := helperLogTail()
 	if tail == "" {
-		return lang.Errf("助手已安装但未就绪，且 /var/log/weft-helper.log 为空。" +
+		return lang.Errf("内核已安装但未就绪，且 /var/log/weft-helper.log 为空。" +
 			"常见原因：launchd 拒绝启动未签名的二进制，或 /Library/PrivilegedHelperTools 权限异常")
 	}
-	return lang.Errf("助手已安装但未就绪。日志尾部：\n%s", tail)
+	return lang.Errf("内核已安装但未就绪。日志尾部：\n%s", tail)
 }
 
 func UninstallHelper() error {
@@ -189,7 +189,7 @@ func runElevatedScript(script string) error {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return lang.Errf("安装系统助手失败（可能已取消授权）：%s", msg)
+		return lang.Errf("安装内核失败（可能已取消授权）：%s", msg)
 	}
 	return nil
 }

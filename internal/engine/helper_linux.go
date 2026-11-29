@@ -14,7 +14,7 @@ import (
 	"github.com/boothua/weft/internal/model"
 )
 
-// Linux 用 systemd 承载常驻助手：装一次、之后由 systemd 拉起，连接不再弹授权。
+// Linux 用 systemd 承载内核：装一次、之后由 systemd 拉起，连接不再弹授权。
 const (
 	linuxUnitPath = "/etc/systemd/system/weft-helper.service"
 	linuxBinPath  = "/usr/local/lib/weft/weft"
@@ -47,7 +47,7 @@ func HelperStatus() model.HelperStatus {
 	}
 	switch {
 	case !st.Installed:
-		st.Note = "未安装：点下方按钮安装常驻助手，之后连接不再请求授权"
+		st.Note = "未安装：点下方按钮安装内核，之后连接不再请求授权"
 	case !st.Running:
 		st.Note = "已安装但未运行：systemctl status weft-helper 查看原因"
 		st.LogTail = helperLogTail()
@@ -85,7 +85,7 @@ WantedBy=multi-user.target
 		"systemctl enable --now " + linuxUnitName + "\n"
 
 	if out, err := runElevatedScript(script, "weft-install-*.sh"); err != nil {
-		return lang.Errf("安装常驻助手失败：%s", strings.TrimSpace(out+" "+err.Error()))
+		return lang.Errf("安装内核失败：%s", strings.TrimSpace(out+" "+err.Error()))
 	}
 	for i := 0; i < 40; i++ {
 		if _, err := pingDaemon(); err == nil {
@@ -97,7 +97,7 @@ WantedBy=multi-user.target
 	if tail == "" {
 		tail = "（无日志）常见原因：/usr/local/lib/weft 无可执行权限，或 systemd 未运行"
 	}
-	return lang.Errf("助手已安装但未就绪。日志：\n%s", tail)
+	return lang.Errf("内核已安装但未就绪。日志：\n%s", tail)
 }
 
 func UninstallHelper() error {

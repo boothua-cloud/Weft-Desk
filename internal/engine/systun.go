@@ -37,7 +37,7 @@ const tailnetPrefix = "100.64.0.0/10"
 var ErrNeedElevation = lang.E("接管系统网络需要管理员权限")
 
 // osRouter 抽象「接管系统网络」的平台差异：创建 TUN、配接口地址、
-// 装路由、退出清理。macOS / Linux 需要 root，实现内部经提权助手完成；
+// 装路由、退出清理。macOS / Linux 需要 root，实现内部经提权内核完成；
 // Windows 要求进程本身已提权。
 type osRouter interface {
 	// Prepare 创建 TUN 并返回可注入 tsnet 的设备。
@@ -420,7 +420,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		// 「未连接」用户根本不知道差什么。权限不足再额外给一句怎么做。
 		msg := err.Error()
 		if errors.Is(err, ErrNeedElevation) {
-			msg = lang.T("需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装系统助手")
+			msg = lang.T("需要管理员授权才能创建虚拟网卡：点「连接」会请求一次系统授权，或在设置页安装内核")
 		}
 		e.mu.Lock()
 		e.lastErr = msg

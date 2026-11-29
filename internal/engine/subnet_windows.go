@@ -24,10 +24,10 @@ func (unsupportedSubnetRouter) Enable(routes []netip.Prefix) error {
 
 func (unsupportedSubnetRouter) Disable() {}
 
-// applyNAT 只在 macOS 的助手里有意义；别的平台上助手收到这个操作
+// applyNAT 只在 macOS 的内核里有意义；别的平台上内核收到这个操作
 // 说明调用方搞错了平台，直接说清楚。
 func applyNAT(bool, []string, string) error {
-	return lang.Errf("这个平台不支持由助手改 NAT")
+	return lang.Errf("这个平台还不能自动配 NAT")
 }
 
 // SubnetNote 在 Windows 上给一句实话：通告会发出去，转发和 NAT 得自己配。

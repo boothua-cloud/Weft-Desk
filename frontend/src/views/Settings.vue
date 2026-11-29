@@ -211,7 +211,7 @@ async function toggleNameSync() {
 
 async function installHelper() {
   helperBusy.value = true
-  try { helper.value = await api.installHelper(); emit('notify', t('系统助手已就绪')) }
+  try { helper.value = await api.installHelper(); emit('notify', t('内核已就绪')) }
   catch (err: any) { emit('notify', t('安装失败：') + (err?.message ?? err)) }
   finally { helperBusy.value = false }
 }
@@ -269,9 +269,9 @@ async function uninstallHelper() {
       </div>
     </div>
 
-    <!-- 助手在跑就只留一行状态；出问题（没装 / 装了没跑 / 指向旧路径）才展开整块 -->
+    <!-- 内核在跑就只留一行状态；出问题（没装 / 装了没跑 / 指向旧路径）才展开整块 -->
     <div v-if="helper?.running" class="card tight row" style="margin-bottom:14px">
-      <span style="font-size:11.5px">{{ t('系统助手') }}</span>
+      <span style="font-size:11.5px">{{ t('内核') }}</span>
       <span class="tag green">{{ t('运行中') }}</span>
       <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('网络接管已就绪，不需要再操作') }}</span>
       <button class="btn ghost sm" style="margin-left:auto" :disabled="helperBusy" @click="uninstallHelper">{{ t('移除') }}</button>
@@ -279,7 +279,7 @@ async function uninstallHelper() {
     <div v-else class="card tight" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:10px">
         <div>
-          <b style="font-size:12px">{{ t('系统助手') }}</b>
+          <b style="font-size:12px">{{ t('内核') }}</b>
           <div class="faint" style="font-size:10.5px;margin-top:3px">{{ helper?.note || t('读取中…') }}</div>
         </div>
         <span class="tag" :class="helper?.installed ? 'amber' : ''" style="flex:none">
@@ -289,7 +289,7 @@ async function uninstallHelper() {
       <pre v-if="helper?.logTail" class="mono" style="font-size:10px;line-height:1.5;background:var(--surface-2);padding:8px;border-radius:6px;margin:0 0 10px;white-space:pre-wrap;max-height:130px;overflow:auto">{{ helper.logTail }}</pre>
       <div class="row">
         <button id="btn-install-helper" class="btn" :disabled="helperBusy" @click="installHelper">
-          {{ helper?.installed ? t('重新安装') : t('安装登录自启') }}
+          {{ helper?.installed ? t('重新安装') : t('安装内核') }}
         </button>
         <span class="faint" style="font-size:10.5px">{{ t('装好后开机自动启动并接管网络，不用每次确认 UAC') }}</span>
       </div>

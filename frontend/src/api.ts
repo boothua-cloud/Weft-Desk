@@ -482,7 +482,7 @@ export const api = {
   pingPeer: (ip: string) => parse<PingSample>((WeftService as any).PingPeer(ip)),
   // 累计收发字节，给总览页的流量曲线做差分
   traffic: () => parse<TrafficTotals>((WeftService as any).Traffic()),
-  // 本地名字解析：开关会真的去改 /etc/hosts（要系统助手），失败会抛错
+  // 本地名字解析：开关会真的去改 /etc/hosts（要内核），失败会抛错
   setNameSync: (on: boolean): Promise<void> => (WeftService as any).SetNameSync(on),
 
   // 节点
@@ -698,7 +698,7 @@ export const api = {
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
 
-  // 助手
+  // 内核
   helperStatus: () => parse<HelperStatus>(WeftService.GetHelperStatus()),
   installHelper: () => parse<HelperStatus>(WeftService.InstallHelper()),
   uninstallHelper: () => parse<HelperStatus>(WeftService.UninstallHelper()),

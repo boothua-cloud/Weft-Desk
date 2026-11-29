@@ -112,8 +112,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <li><span class="hl">{{ t('管理密钥 API Key') }}</span>{{ t('：调管理接口用，设置里「服务端管理」的几页都依赖它。在服务端跑') }} <span class="mono">headscale apikeys create</span> {{ t('生成，格式是') }} <span class="mono">hskey-api-</span> {{ t('开头。') }}</li>
               </ul>
               <p style="margin-top:8px"> {{ t('填完点保存，回「总览」点') }}<span class="hl">{{ t('连接') }}</span>。
-                <template v-if="isWin"> {{ t('Windows 版启动时申请一次管理员权限（UAC），用来建虚拟网卡；不想每次弹窗，在连接设置里装一次「系统助手」。') }} </template>
-                <template v-else> {{ t('首次要输管理员密码建虚拟网卡（TUN），这是接管系统路由必须的权限，装一次系统助手之后不再问。') }} </template>
+                <template v-if="isWin"> {{ t('Windows 版启动时申请一次管理员权限（UAC），用来建虚拟网卡；不想每次弹窗，在连接设置里装一次「内核」。') }} </template>
+                <template v-else> {{ t('首次要输管理员密码建虚拟网卡（TUN），这是接管系统路由必须的权限，装一次内核之后不再问。') }} </template>
               </p>
             </section>
 
@@ -296,11 +296,11 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               <p style="margin-top:8px"> {{ t('「连接」里上半部分是服务端列表：可以放多个 Headscale，点「切换」切过去，也支持编辑、重命名、删除。 每个服务端有独立的节点身份和凭证，切换时断开隧道再重连，不会把上一个 tailnet 的登录态带过去。') }} </p>
               <figure class="shot">
                 <img src="/help/settings.png" alt="设置" />
-                <figcaption>{{ t('设置 → 连接：服务端、系统助手、本地名字解析') }}</figcaption>
+                <figcaption>{{ t('设置 → 连接：服务端、内核、本地名字解析') }}</figcaption>
               </figure>
               <p style="margin-top:10px">{{ t('「连接」里剩下的两块：') }}</p>
               <ul>
-                <li><b>{{ t('系统助手') }}</b>{{ t('：装一次之后建虚拟网卡、改路由都不再弹管理员密码；不需要就点「移除」，之后恢复每次授权。') }}</li>
+                <li><b>{{ t('内核') }}</b>{{ t('：装一次之后建虚拟网卡、改路由都不再弹管理员密码；不需要就点「移除」，之后恢复每次授权。') }}</li>
                 <li><b>{{ t('本地名字解析') }}</b>{{ t('：把设备名写进 /etc/hosts，终端里直接 ssh 设备名。') }}</li>
               </ul>
               <p style="margin-top:10px">{{ t('「通用」放的是跟服务端没关系的那几项：') }}</p>

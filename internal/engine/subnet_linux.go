@@ -136,9 +136,9 @@ func iptOK(args ...string) bool {
 }
 
 // applyNAT 在 Linux 上不用：转发和 NAT 由 linuxSubnetRouter 直接调 iptables，
-// 走不到助手这条路上。
+// 走不到内核这条路上。
 func applyNAT(bool, []string, string) error {
-	return lang.Errf("Linux 上不需要通过助手改 NAT")
+	return lang.Errf("Linux 自己配 NAT，不走内核")
 }
 
 // SubnetNote 在 Linux 上总是空：root 直接调 iptables，配不上时

@@ -24,7 +24,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// ---------- 提权助手协议 ----------
+// ---------- 提权内核协议 ----------
 
 const helperFlag = "--weft-helper"
 
@@ -33,7 +33,7 @@ type helperRequest struct {
 	IfName string   `json:"ifName"`
 	SelfIP string   `json:"selfIP"`
 	Routes []string `json:"routes"`
-	// hosts 操作：只传名字和地址，助手自己校验、自己拼标记区块。
+	// hosts 操作：只传名字和地址，内核自己校验、自己拼标记区块。
 	// 不传整份文件内容，免得这条通道变成「任意改 /etc/hosts」的后门。
 	Hosts      []HostEntry `json:"hosts,omitempty"`
 	ClearHosts bool        `json:"clearHosts,omitempty"`
@@ -52,8 +52,8 @@ type helperResponse struct {
 }
 
 // unixRouter 在 macOS / Linux 上工作。三条路径，优先级从高到低：
-//  1. 常驻助手（launchd 装的，一次授权长期有效，零弹窗）
-//  2. 一次性提权助手（没装常驻服务时的回退，会弹密码）
+//  1. 内核（launchd 装的，一次授权长期有效，零弹窗）
+//  2. 一次性提权（没装内核时的回退，会弹密码）
 //  3. 进程本身是 root（直接干）
 type unixRouter struct {
 	conn      *net.UnixConn
@@ -77,15 +77,15 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 		return dev, nil
 	}
 
-	// 首选常驻助手：装过之后每次打开都不会再弹授权
+	// 首选内核：装过之后每次打开都不会再弹授权
 	if dev, conn, ifName, err := dialDaemon(); err == nil {
 		r.conn, r.dev, r.ifName = conn, dev, ifName
-		log.Printf("[tunnel] 已通过常驻助手取得网卡 %s", ifName)
+		log.Printf("[tunnel] 已通过内核取得网卡 %s", ifName)
 		return dev, nil
 	} else {
 		st := HelperStatus()
-		log.Printf("[tunnel] 常驻助手不可用（已安装=%v 运行中=%v）：%v", st.Installed, st.Running, err)
-		log.Printf("[tunnel] 改用一次性管理员授权；装好常驻助手后不必再弹密码")
+		log.Printf("[tunnel] 内核不可用（已安装=%v 运行中=%v）：%v", st.Installed, st.Running, err)
+		log.Printf("[tunnel] 改用一次性管理员授权；装好内核后不必再弹密码")
 	}
 
 	sockPath := fmt.Sprintf("/tmp/weft-helper-%d.sock", os.Getuid())
@@ -112,14 +112,14 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 		_ = os.Remove(sockPath)
 		detail := readTail(elevateLogPath(), 900)
 		if detail == "" {
-			return nil, lang.Errf("没有等到管理员助手连回来（授权可能被取消）。可在设置页安装常驻助手，之后不再需要每次授权")
+			return nil, lang.Errf("没有等到内核连回来（授权可能被取消）。可在设置页安装内核，之后不再需要每次授权")
 		}
-		return nil, lang.Errf("助手启动失败，授权日志：\n%s", detail)
+		return nil, lang.Errf("内核启动失败，授权日志：\n%s", detail)
 	}
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, lang.Errf("助手通道类型异常")
+		return nil, lang.Errf("内核通道类型异常")
 	}
 	file, err := recvFD(uc)
 	if err != nil {
@@ -131,11 +131,11 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, lang.Errf("助手未能创建网卡: %s", resp.Error)
+		return nil, lang.Errf("内核没能创建虚拟网卡: %s", resp.Error)
 	}
 	_ = uc.SetDeadline(time.Time{})
 
-	// 非 root 设不了 MTU，助手创建时已经设过。具体怎么绕开各平台不一，
+	// 非 root 设不了 MTU，内核创建时已经设过。具体怎么绕开各平台不一，
 	// 见 deviceFromFD。
 	dev, err := deviceFromFD(file)
 	if err != nil {
@@ -147,7 +147,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	return dev, nil
 }
 
-// dialDaemon 连常驻助手并取回网卡。
+// dialDaemon 连内核并取回网卡。
 func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	conn, err := net.DialTimeout("unix", helperSocket, 3*time.Second)
 	if err != nil {
@@ -156,7 +156,7 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	uc, ok := conn.(*net.UnixConn)
 	if !ok {
 		_ = conn.Close()
-		return nil, nil, "", lang.Errf("助手通道类型异常")
+		return nil, nil, "", lang.Errf("内核通道类型异常")
 	}
 	_ = uc.SetDeadline(time.Now().Add(30 * time.Second))
 	if err := json.NewEncoder(uc).Encode(helperRequest{Op: "tun"}); err != nil {
@@ -172,7 +172,7 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, nil, "", lang.Errf("助手未能创建网卡: %s", resp.Error)
+		return nil, nil, "", lang.Errf("内核没能创建虚拟网卡: %s", resp.Error)
 	}
 	dev, err := deviceFromFD(file)
 	if err != nil {
@@ -243,17 +243,17 @@ func (r *unixRouter) roundTrip(req helperRequest) (helperResponse, error) {
 	var resp helperResponse
 	_ = r.conn.SetDeadline(time.Now().Add(20 * time.Second))
 	if err := json.NewEncoder(r.conn).Encode(req); err != nil {
-		return resp, lang.Errf("与管理员助手通信失败: %w", err)
+		return resp, lang.Errf("与内核通信失败: %w", err)
 	}
 	if err := json.NewDecoder(r.conn).Decode(&resp); err != nil {
-		return resp, lang.Errf("读取管理员助手响应失败: %w", err)
+		return resp, lang.Errf("读取内核响应失败: %w", err)
 	}
 	return resp, nil
 }
 
-// ---------- 助手进程 ----------
+// ---------- 内核进程 ----------
 
-// MaybeRunHelper 在 main 最前面调用；以助手身份启动时接管进程。
+// MaybeRunHelper 在 main 最前面调用；以内核身份启动时接管进程。
 func MaybeRunHelper() bool {
 	if len(os.Args) < 2 {
 		return false
@@ -287,7 +287,7 @@ func MaybeRunHelper() bool {
 	return true
 }
 
-// runHelper 是一次性助手：建 TUN、传 fd、处理配置，连接断开即退出并清理。
+// runHelper 是一次性内核：建 TUN、传 fd、处理配置，连接断开即退出并清理。
 func runHelper(sockPath string, uid int) error {
 	dev, err := createTUNDevice()
 	if err != nil {
@@ -399,7 +399,7 @@ func launchElevated(sockPath string) error {
 	uid := strconv.Itoa(os.Getuid())
 
 	if isDarwin() {
-		// 与安装助手同样的 TCC 问题：root 无法执行 ~/Documents 下的二进制，
+		// 与安装内核同样的 TCC 问题：root 无法执行 ~/Documents 下的二进制，
 		// 先复制到一个私有临时目录再执行，否则脚本会以 Operation not permitted 退出。
 		tmpDir, err := os.MkdirTemp("", "weft-elevate-")
 		if err != nil {
@@ -408,15 +408,15 @@ func launchElevated(sockPath string) error {
 		defer os.RemoveAll(tmpDir)
 		runSelf, err := copySelfToTemp(tmpDir)
 		if err != nil {
-			return lang.Errf("准备助手二进制失败: %w", err)
+			return lang.Errf("准备内核程序失败: %w", err)
 		}
 		// root 执行之前先对一遍 hash：从「文件写好」到「root 复制它」之间
 		// 有窗口期，光靠目录权限拦不住同用户的进程。
 		sum, err := fileSHA256(runSelf)
 		if err != nil {
-			return lang.Errf("计算助手校验值失败: %w", err)
+			return lang.Errf("算不出内核程序的校验值: %w", err)
 		}
-		script := fmt.Sprintf("#!/bin/sh\nset -e\n[ \"$(%s)\" = %q ] || { echo '助手二进制校验失败' >&2; exit 1; }\nexec %s %s --sock %s --uid %s\n",
+		script := fmt.Sprintf("#!/bin/sh\nset -e\n[ \"$(%s)\" = %q ] || { echo '内核程序校验失败' >&2; exit 1; }\nexec %s %s --sock %s --uid %s\n",
 			shasumCmd(shQuote(runSelf)), sum,
 			shQuote(runSelf), helperFlag, shQuote(sockPath), uid)
 		f, err := os.CreateTemp(tmpDir, "launch-*.sh")
@@ -444,7 +444,7 @@ func launchElevated(sockPath string) error {
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
-		// 助手是常驻的，osascript 会一直挂着。只有它很快退出才是授权失败。
+		// 内核是常驻的，osascript 会一直挂着。只有它很快退出才是授权失败。
 		select {
 		case <-done:
 			msg := strings.TrimSpace(buf.String())
@@ -547,7 +547,7 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// pingDaemon 确认常驻助手活着，并取回它的版本号。
+// pingDaemon 确认内核活着，并取回它的版本号。
 func pingDaemon() (string, error) {
 	conn, err := net.DialTimeout("unix", helperSocket, 2*time.Second)
 	if err != nil {

@@ -351,7 +351,7 @@ export function ImportConfig(path: string, password: string): $CancellablePromis
 }
 
 /**
- * InstallHelper 安装常驻助手：一次授权，之后连接零弹窗。
+ * InstallHelper 安装内核：一次授权，之后连接零弹窗。
  */
 export function InstallHelper(): $CancellablePromise<string> {
     return $Call.ByID(693549636);

@@ -80,7 +80,7 @@ func applyHosts(entries []HostEntry, clear bool) (HostsResult, error) {
 	if clear {
 		entries = nil
 	}
-	// 已经以 root 跑（开发时直接 sudo 启动）就不必绕助手
+	// 已经以 root 跑（开发时直接 sudo 启动）就不必绕内核
 	if os.Geteuid() == 0 {
 		applied, skipped, err := writeHostsBlock(entries)
 		res.Applied, res.Skipped = applied, skipped
@@ -95,26 +95,26 @@ func applyHosts(entries []HostEntry, clear bool) (HostsResult, error) {
 	return res, nil
 }
 
-// askDaemonHosts 交给常驻助手写。只传名字和地址，由助手自己校验、自己拼
-// 标记区块——助手不接收整份文件内容，免得这个通道变成「任意改 hosts」的后门。
+// askDaemonHosts 交给内核写。只传名字和地址，由内核自己校验、自己拼
+// 标记区块——内核不接收整份文件内容，免得这个通道变成「任意改 hosts」的后门。
 func askDaemonHosts(entries []HostEntry, clear bool) (helperResponse, error) {
 	var out helperResponse
 	conn, err := net.DialTimeout("unix", helperSocket, 3*time.Second)
 	if err != nil {
-		return out, lang.Errf("改 /etc/hosts 需要系统助手：先在上方装好系统助手再打开")
+		return out, lang.Errf("改 /etc/hosts 需要内核：先在上方装好内核再打开")
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	req := helperRequest{Op: "hosts", Hosts: entries, ClearHosts: clear}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return out, lang.Errf("连不上系统助手：%w", err)
+		return out, lang.Errf("连不上内核：%w", err)
 	}
 	if err := json.NewDecoder(conn).Decode(&out); err != nil {
-		return out, lang.Errf("系统助手没有回应：%w", err)
+		return out, lang.Errf("内核没有回应：%w", err)
 	}
 	if !out.OK {
 		if strings.Contains(out.Error, helperUnknownOp) {
-			return out, lang.Errf("系统助手版本较旧，到设置页点「重新安装」后再开启")
+			return out, lang.Errf("内核版本较旧，到设置页点「重新安装」后再开启")
 		}
 		return out, fmt.Errorf("%s", out.Error)
 	}
@@ -122,8 +122,8 @@ func askDaemonHosts(entries []HostEntry, clear bool) (helperResponse, error) {
 }
 
 // writeHostsBlock 读现有 hosts、替换区块、原子落盘。只有 root 会走到这里。
-// helperUnknownOp 是助手遇到不认识的请求时回的固定前缀。
-// 它走 JSON 协议，不算界面文案：客户端要靠它判断「助手版本旧了」，
+// helperUnknownOp 是内核遇到不认识的请求时回的固定前缀。
+// 它走 JSON 协议，不算界面文案：客户端要靠它判断「内核版本旧了」，
 // 一旦跟着语言变，判断就失效。
 const helperUnknownOp = "未知操作"
 

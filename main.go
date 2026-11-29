@@ -30,7 +30,7 @@ func main() {
 	setPlatformAppName("云栈")
 
 	// 提权子进程只做一件事（装/卸登录自启任务），做完即退，不建界面。
-	// 这样「装系统助手」点一下就能完成，不需要用户自己去右键以管理员运行。
+	// 这样「装内核」点一下就能完成，不需要用户自己去右键以管理员运行。
 	if handled, code := engine.RunPrivilegedAction(); handled {
 		os.Exit(code)
 	}
@@ -53,7 +53,7 @@ func main() {
 		return
 	}
 
-	// 以提权助手身份被拉起时，接管进程去建 TUN / 配路由，不进 GUI。
+	// 以提权内核身份被拉起时，接管进程去建 TUN / 配路由，不进 GUI。
 	if engine.MaybeRunHelper() {
 		return
 	}

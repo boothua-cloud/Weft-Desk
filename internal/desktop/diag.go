@@ -55,7 +55,7 @@ func RunDiag() {
 	start := time.Now()
 	if _, err := svc.Connect(); err != nil {
 		fmt.Printf("连接失败（%v）: %v\n", time.Since(start).Round(time.Millisecond), err)
-		fmt.Println("提示：如果 GUI 版正在运行并已连接，助手会拒绝第二个 TUN，请先退出 GUI。")
+		fmt.Println("提示：如果 GUI 版正在运行并已连接，内核会拒绝第二个 TUN，请先退出 GUI。")
 		return
 	}
 	fmt.Printf("引擎已拉起（%v），等节点上线…\n\n", time.Since(start).Round(time.Millisecond))

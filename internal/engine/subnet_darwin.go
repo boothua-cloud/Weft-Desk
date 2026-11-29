@@ -21,7 +21,7 @@ import (
 // 内核要开 ip forwarding，出内网或出公网时把源地址换成这台机器的地址，
 // 否则对方的回包没有路由，走不到 100.x。
 //
-// 转发和 NAT 都要 root，走常驻助手（装了就是零弹窗），没装就报一句
+// 转发和 NAT 都要 root，走内核（装了就是零弹窗），没装就报一句
 // 让人知道去装的话。规则放在 pf 的独立 anchor 里，卸载或断开时只撤
 // 自己那一段，不动系统和其他软件的规则。
 
@@ -70,7 +70,7 @@ func (r *darwinSubnetRouter) Disable() {
 	r.enabled = false
 }
 
-// callNAT 让助手（或自己，root 时）改 pf。
+// callNAT 让内核（或自己，root 时）改 pf。
 func callNAT(enable bool, routes []string, phys string) error {
 	if os.Geteuid() == 0 {
 		return applyNAT(enable, routes, phys)
@@ -78,20 +78,20 @@ func callNAT(enable bool, routes []string, phys string) error {
 	var out helperResponse
 	conn, err := net.DialTimeout("unix", helperSocket, 3*time.Second)
 	if err != nil {
-		return lang.Errf("配转发和 NAT 要系统助手：先在设置里装好系统助手再开子网发布")
+		return lang.Errf("配转发和 NAT 要内核：先在设置里装好内核再开子网发布")
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	req := helperRequest{Op: "nat", NAT: enable, Routes: routes, IfName: phys}
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
-		return lang.Errf("连不上系统助手：%w", err)
+		return lang.Errf("连不上内核：%w", err)
 	}
 	if err := json.NewDecoder(conn).Decode(&out); err != nil {
-		return lang.Errf("系统助手没有回应：%w", err)
+		return lang.Errf("内核没有回应：%w", err)
 	}
 	if !out.OK {
 		if strings.Contains(out.Error, helperUnknownOp) {
-			return lang.Errf("系统助手版本较旧，到设置页点「重新安装」后再开")
+			return lang.Errf("内核版本较旧，到设置页点「重新安装」后再开")
 		}
 		return fmt.Errorf("%s", out.Error)
 	}
@@ -226,11 +226,11 @@ func SubnetNote() string {
 	st := HelperStatus()
 	switch {
 	case !st.Installed:
-		return lang.T("转发和 NAT 要系统助手：先在设置里装一次助手")
+		return lang.T("转发和 NAT 要内核：先在设置里装一次内核")
 	case !st.Running:
-		return lang.T("系统助手没在跑，转发和 NAT 配不上，到设置里重新装一次")
+		return lang.T("内核没在跑，转发和 NAT 配不上，到设置里重新装一次")
 	case st.Version != helperVersion:
-		return lang.T("系统助手版本偏旧，到设置里点「重新安装」后再用")
+		return lang.T("内核版本偏旧，到设置里点「重新安装」后再用")
 	}
 	return ""
 }
