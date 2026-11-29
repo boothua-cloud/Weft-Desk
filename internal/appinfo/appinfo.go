@@ -20,7 +20,7 @@ import (
 //   - CI 可用 -ldflags "-X github.com/boothua/weft/internal/appinfo.Version=x.y.z" 覆盖
 //
 // 版本号不带 v 前缀，和 updater 的比较规则一致（tag 上的 v 会被剥掉）。
-var Version = "1.0.0-rc1"
+var Version = "1.0.0-rc2"
 
 // DefaultSyncPort 是应用书签同步服务的默认端口。
 const DefaultSyncPort = 4160

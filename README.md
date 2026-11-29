@@ -176,9 +176,9 @@ macOS 上 `⌘R` 刷新、`⌘W` 收起窗口、`⌘Q` 退出。Windows 走「�
 
 | 平台 | 文件 |
 |---|---|
-| macOS (Apple Silicon) | `weft-1.0.0-rc1-macos-arm64.dmg` |
-| Windows x64 | `weft-1.0.0-rc1-windows-amd64-setup.exe`（装到用户目录，安装不需要管理员权限）<br>`weft-1.0.0-rc1-windows-amd64.zip`（便携版，解压即用，内含 `wintun.dll`） |
-| Linux x64 | `weft_1.0.0-rc1-1_amd64.deb`（Ubuntu 24.04+）或 `weft-1.0.0-rc1-linux-amd64.tar.gz` |
+| macOS (Apple Silicon) | `weft-1.0.0-rc2-macos-arm64.dmg` |
+| Windows x64 | `weft-1.0.0-rc2-windows-amd64-setup.exe`（装到用户目录，安装不需要管理员权限）<br>`weft-1.0.0-rc2-windows-amd64.zip`（便携版，解压即用，内含 `wintun.dll`） |
+| Linux x64 | `weft_1.0.0-rc2-1_amd64.deb`（Ubuntu 24.04+）或 `weft-1.0.0-rc2-linux-amd64.tar.gz` |
 
 装好之后应用会自己查更新，有新版可以在「更多 → 检查更新」里下载并重启。发布页里两份 `*-update.zip` 是自动更新用的中间产物，手动安装不用管。
 

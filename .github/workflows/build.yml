@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.0.0-rc1
+  APP_VERSION: 1.0.0-rc2
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
@@ -194,7 +194,7 @@ jobs:
 
       - name: 打 NSIS 安装包
         # 装到 %LOCALAPPDATA%\Programs\Weft，per-user 免 UAC；
-        # NSIS 的 VIProductVersion 只认 x.y.z 四段数字，预览版 tag（v1.0.0-rc1）
+        # NSIS 的 VIProductVersion 只认 x.y.z 四段数字，预览版 tag（v1.0.0-rc2）
         # 带连字符就不注入版本，用 project.nsi 里的默认值
         shell: pwsh
         run: |
