@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import { api, type Config, type HelperStatus, type State } from '../api'
+import { api, type Config, type HelperStatus, type StableTarget, type State } from '../api'
 import { reloadTick } from '../bus'
 import { modeRef, setTheme, type ThemeMode } from '../theme'
 import ProfileDialog from '../components/ProfileDialog.vue'
@@ -17,7 +17,7 @@ const cfg = ref<Config>({
   allowInsecure: false, authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
-  nameSync: false,
+  nameSync: false, previewChannel: false,
 })
 const secret = ref('')
 const authKey = ref('')
@@ -163,7 +163,10 @@ onMounted(async () => {
   loadProfiles()
   await loadCfg()
   loadHelper()
+  void loadStable()
 })
+// 状态比这一页晚到时补一次：预览版才需要查正式版目标
+watch(() => props.state?.appVersion, () => { void loadStable() })
 watch(reloadTick, () => { loadCfg(); loadHelper() })
 let helperTimer: number | undefined
 onMounted(() => { helperTimer = window.setInterval(loadHelper, 5000) })
@@ -233,6 +236,58 @@ async function toggleNameSync() {
   } catch (err: any) {
     emit('notify', '设置失败：' + (err?.message ?? err))
   } finally { nameBusy.value = false }
+}
+
+// ---------- 预览计划 ----------
+//
+// 默认只收正式版。想先试新功能的人自己打开，遇到问题能退回来：
+// 降级不能走自动更新（框架只会往上装），所以退正式版是下安装包手动盖。
+
+const isPreviewBuild = computed(() => (props.state?.appVersion || '').includes('-'))
+const stableTarget = ref<StableTarget | null>(null)
+const previewBusy = ref(false)
+const stableBusy = ref(false)
+
+async function togglePreview() {
+  if (previewBusy.value) return
+  const next = !cfg.value.previewChannel
+  cfg.value.previewChannel = next
+  previewBusy.value = true
+  try {
+    const saved = await api.setUIPrefs({ previewChannel: next })
+    cfg.value.previewChannel = saved.previewChannel
+    emit('notify', next ? '已开启，检查更新时会提示预览版' : '已关闭，只接收正式版')
+    if (next) void loadStable()
+  } catch (err: any) {
+    cfg.value.previewChannel = !next
+    emit('notify', '设置保存失败：' + (err?.message ?? err))
+  } finally { previewBusy.value = false }
+}
+
+// 只有当前装的是预览版才查：正式版用户不需要「回退」
+async function loadStable() {
+  if (!isPreviewBuild.value) return
+  try { stableTarget.value = await api.stableRelease() } catch { /* 没正式版或没网，不打扰 */ }
+}
+
+function backToStable() {
+  const t = stableTarget.value
+  if (!t?.version) return
+  askConfirm({
+    title: `回到正式版 v${t.version}？`,
+    desc: `会下载并打开 v${t.version} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。`,
+    ok: '下载并打开',
+    tone: 'primary',
+    action: async () => {
+      stableBusy.value = true
+      try {
+        const p = await api.downloadInstaller()
+        emit('notify', '安装包已打开：' + p)
+      } catch (err: any) {
+        emit('notify', '下载失败：' + (err?.message ?? err))
+      } finally { stableBusy.value = false }
+    },
+  })
 }
 
 async function installHelper() {
@@ -343,6 +398,28 @@ async function uninstallHelper() {
       </div>
       <div v-if="props.state?.nameSyncErr" class="notice warn" style="margin-top:8px">
         {{ props.state?.nameSyncErr }}
+      </div>
+    </div>
+
+    <div class="card tight" style="margin-bottom:14px">
+      <div class="spread">
+        <div>
+          <span style="font-size:11.5px">接收预览版本</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">
+            打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能
+          </div>
+        </div>
+        <button class="switch" :class="{ on: cfg.previewChannel }" :disabled="previewBusy"
+                @click="togglePreview"></button>
+      </div>
+      <div v-if="isPreviewBuild" class="spread" style="margin-top:12px;gap:10px">
+        <div class="faint" style="font-size:10.5px">
+          现在装的是 v{{ state?.appVersion }}（预览版）<template v-if="stableTarget?.version">，最近的正式版是 v{{ stableTarget.version }}</template>
+        </div>
+        <button class="btn ghost sm" style="flex:none" :disabled="stableBusy || !stableTarget?.version"
+                @click="backToStable">
+          {{ stableTarget?.rollback ? '回到正式版' : '换成正式版' }}
+        </button>
       </div>
     </div>
 

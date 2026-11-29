@@ -56,6 +56,10 @@ type UpdateStatus struct {
 	// ready / manual / error。
 	State string `json:"state"`
 	Error string `json:"error"`
+
+	// Preview 表示这次是按「接收预览版本」查的，界面上标一句，
+	// 免得用户看到 -rc 以为装错了。
+	Preview bool `json:"preview"`
 }
 
 // updateState 把自动更新的运行态从 WeftService 里分出来，避免那个结构继续膨胀。
@@ -67,6 +71,9 @@ type Manager struct {
 	up      *updater.Updater
 	release *updater.Release
 	ready   bool
+	// preview 是「接收预览版本」开关。框架的 Updater 只允许初始化一次，
+	// 所以不能跟着开关重建，改由 channelProvider 每次检查时现选发布源。
+	preview bool
 }
 
 func (m *Manager) updater() *updater.Updater {
@@ -95,17 +102,28 @@ func (m *Manager) Init() {
 	if app == nil {
 		return
 	}
-	gh, err := github.New(github.Config{
+	matcher := pickUpdateAsset
+	stable, err := github.New(github.Config{
 		Repository:   appinfo.UpdateRepo,
-		AssetMatcher: pickUpdateAsset,
+		AssetMatcher: matcher,
 	})
 	if err != nil {
 		log.Printf("[update] 初始化发布源失败: %v", err)
 		return
 	}
+	// 预览源多一件事：/releases 列表里的预发布也算候选。
+	preview, err := github.New(github.Config{
+		Repository:   appinfo.UpdateRepo,
+		AssetMatcher: matcher,
+		Prerelease:   true,
+	})
+	if err != nil {
+		log.Printf("[update] 初始化预览发布源失败: %v", err)
+		return
+	}
 	err = app.Updater.Init(updater.Config{
 		CurrentVersion: appinfo.Version,
-		Providers:      []updater.Provider{gh},
+		Providers:      []updater.Provider{&channelProvider{stable: stable, preview: preview, want: m.PreviewEnabled}},
 		Window:         updater.WindowNone,
 	})
 	if err != nil {
@@ -131,6 +149,45 @@ func (m *Manager) Init() {
 		emitUpdateProgress(app, p.Written, p.Total, p.Rate)
 	})
 	log.Printf("[update] 更新器就绪，当前 v%s", appinfo.Version)
+}
+
+// channelProvider 按「接收预览版本」开关在两个发布源之间挑一个。
+//
+// 不用两套 Updater：框架的 Init 只允许跑一次，而开关是随时会拨的。
+// Download 统一走正式源——它只读 Release.Metadata 里的附件地址，
+// 跟是哪个源查出来的无关。
+type channelProvider struct {
+	stable  *github.Provider
+	preview *github.Provider
+	want    func() bool
+}
+
+func (p *channelProvider) Name() string { return "github" }
+
+func (p *channelProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
+	if p.want() {
+		return p.preview.Check(ctx, req)
+	}
+	return p.stable.Check(ctx, req)
+}
+
+func (p *channelProvider) Download(ctx context.Context, rel *updater.Release, dst io.Writer, onProgress func(written, total int64)) error {
+	return p.stable.Download(ctx, rel, dst, onProgress)
+}
+
+// SetPreview 拨开或关掉预览计划。下一次检查就按新口径走。
+func (m *Manager) SetPreview(on bool) {
+	m.mu.Lock()
+	m.preview = on
+	m.mu.Unlock()
+	log.Printf("[update] 预览计划：%v", on)
+}
+
+// PreviewEnabled 供 provider 判断该查哪个源。
+func (m *Manager) PreviewEnabled() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.preview
 }
 
 // pickUpdateAsset 决定每个平台下载哪个附件。
@@ -184,7 +241,7 @@ func (m *Manager) CheckUpdate() (string, error) {
 }
 
 func (m *Manager) checkUpdate() UpdateStatus {
-	st := UpdateStatus{CurrentVersion: appinfo.Version, State: "idle"}
+	st := UpdateStatus{CurrentVersion: appinfo.Version, State: "idle", Preview: m.PreviewEnabled()}
 	up := m.updater()
 	if up == nil {
 		st.State = "error"
@@ -282,6 +339,7 @@ func (m *Manager) statusSnapshot() UpdateStatus {
 		CurrentVersion: appinfo.Version,
 		State:          "idle",
 		CanAutoUpdate:  canReplaceSelf(),
+		Preview:        m.PreviewEnabled(),
 	}
 	if !st.CanAutoUpdate {
 		st.ManualReason = "permission"
@@ -322,6 +380,51 @@ func (m *Manager) OpenReleasePage() error {
 		}
 	}
 	return openURL(url)
+}
+
+// StableTarget 是「回到正式版」要落到哪个版本。
+type StableTarget struct {
+	Version     string `json:"version"`
+	PublishedAt string `json:"publishedAt"`
+	AssetName   string `json:"assetName"`
+	AssetSize   int64  `json:"assetSize"`
+	HTMLURL     string `json:"htmlURL"`
+	// Rollback 为 true 表示它比当前装的版本旧，是真的往回退；
+	// 当前是 -rc、它正是那个正式版时是 false，等于补一个正式版。
+	Rollback bool `json:"rollback"`
+}
+
+// StableRelease 查最近一个正式版。
+//
+// /releases/latest 本身就不含预发布，所以不用自己筛列表。
+// 这个查询只读，不下载：界面要先告诉用户会回到哪个版本，再决定装不装。
+func (m *Manager) StableRelease() (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	rel, err := fetchLatestRelease(ctx)
+	if err != nil {
+		return "", err
+	}
+	if rel == nil {
+		return "", errors.New("还没有正式版发布")
+	}
+	t := StableTarget{
+		Version:     strings.TrimPrefix(rel.TagName, "v"),
+		PublishedAt: shortDate(rel.PublishedAt),
+		HTMLURL:     rel.HTMLURL,
+	}
+	if a, err := pickInstaller(rel.Assets); err == nil {
+		t.AssetName = a.Name
+		t.AssetSize = a.Size
+	}
+	cur := semverTrim(appinfo.Version)
+	t.Rollback = cur != t.Version && !isNewer(rel.TagName, appinfo.Version)
+	return jsonString(t), nil
+}
+
+// semverTrim 只去掉 v 前缀，用来判断「是不是同一个版本」。
+func semverTrim(v string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
 }
 
 // DownloadInstaller 用于当前安装位置不可写的情况：把安装包下到下载目录

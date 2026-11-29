@@ -426,6 +426,16 @@ export function PushAppsTo(target: string, token: string): $CancellablePromise<s
     return $Call.ByID(220944048, target, token);
 }
 
+/**
+ * QuitApp 退出应用。
+ * 
+ * 手动装 dmg 时系统会拒绝替换正在运行的 .app（「因为正在使用」），
+ * 界面在打开安装包之后给一个明确的退出按钮，用户拖之前点一下就不会撞上。
+ */
+export function QuitApp(): $CancellablePromise<void> {
+    return $Call.ByID(984126153);
+}
+
 export function RegisterAuth(user: string, authID: string): $CancellablePromise<string> {
     return $Call.ByID(545760162, user, authID);
 }
@@ -771,6 +781,13 @@ export function SshUpload(sessionID: string, remoteDir: string, rawPaths: string
  */
 export function SshWrite(sessionID: string, data: string): $CancellablePromise<void> {
     return $Call.ByID(3557428628, sessionID, data);
+}
+
+/**
+ * StableRelease 查最近一个正式版，供「回到正式版」显示目标版本。
+ */
+export function StableRelease(): $CancellablePromise<string> {
+    return $Call.ByID(2621821763);
 }
 
 /**

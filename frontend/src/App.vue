@@ -449,7 +449,7 @@ onUnmounted(() => {
     <aside class="side" :class="{ collapsed: sideCollapsed, gone: sideGone }">
       <div class="brand">
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
-        <div><b>云栈</b><small>Headscale 桌面端 v{{ state?.appVersion || '' }}</small></div>
+        <div><b>云栈</b><small :title="`Headscale 桌面端 v${state?.appVersion || ''}`">Headscale 桌面端 v{{ state?.appVersion || '' }}</small></div>
       </div>
       <!-- ⌘K 藏在「更多」里没人会去找，摆到最上面当入口。
            不做成真 input：点一下直接开面板，省得焦点在两边跳 -->

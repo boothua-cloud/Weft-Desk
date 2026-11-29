@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { api, type SshHost } from '../api'
+import ConfirmDialog from './ConfirmDialog.vue'
+import { useConfirm } from '../confirm'
 
 // 添加/编辑一台服务器的配置。密码和私钥口令不在这里显示已有值：
 // 钥匙串里的密码不会再传出来，编辑时留空表示「不改」。
@@ -13,6 +15,8 @@ const emit = defineEmits<{
   // 带上存好的配置：从地址新建的那次，外面拿到 id 就直接连
   (e: 'saved', host: SshHost): void
   (e: 'notify', m: string): void
+  // 重新信任过：外面的主机清单要重读，指纹已经变了
+  (e: 'trusted'): void
 }>()
 
 const form = reactive({
@@ -37,6 +41,31 @@ const testing = ref<null | { state: 'busy' | 'ok' | 'bad'; text: string }>(null)
 const peerOpen = ref(false)
 const isEdit = computed(() => !!props.host?.id)
 const hasSavedPw = computed(() => !!props.host?.hasPassword)
+
+const { confirmBox, askConfirm, closeConfirm } = useConfirm()
+// 记下的指纹。重新信任之后本地这份也要清掉，不然弹窗还显示旧值，
+// 用户会以为没生效。
+const fingerprint = ref(props.host?.fingerprint || '')
+
+function retrust() {
+  const id = props.host?.id
+  if (!id) return
+  askConfirm({
+    title: `重新信任「${form.name || form.host}」？`,
+    desc: '下次连上会把新密钥记下来。\n只在确认这台机器确实是你自己的时候点。',
+    ok: '重新信任',
+    action: async () => {
+      try {
+        await api.sshTrustHost(id)
+        fingerprint.value = ''
+        emit('notify', '已重新信任，下次连接会记下新密钥')
+        emit('trusted')
+      } catch (e: any) {
+        emit('notify', '操作失败：' + (e?.message ?? e))
+      }
+    },
+  })
+}
 
 const peerList = computed(() => (props.peers || []).filter((p) => p.ip))
 
@@ -202,6 +231,14 @@ async function test() {
         </label>
       </div>
 
+      <div v-if="isEdit" class="hm-keyinfo">
+        <div>
+          <span>主机密钥</span>
+          <div class="mono">{{ fingerprint || '还没有记下，下次连上会自动记住' }}</div>
+        </div>
+        <button v-if="fingerprint" class="btn sm" style="flex:none" @click="retrust">重新信任</button>
+      </div>
+
       <div v-if="testing" class="hm-test" :class="testing.state">
         <span v-if="testing.state === 'busy'" class="spinner"></span>
         {{ testing.text }}
@@ -220,6 +257,8 @@ async function test() {
       </div>
     </div>
   </div>
+
+  <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
 </template>
 
 <style scoped>
@@ -241,6 +280,18 @@ async function test() {
 .hm-seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1, 0 1px 2px rgba(0,0,0,.06)); }
 .hm-seg.sm { margin: 0 0 0 0; }
 .hm-block { margin-bottom: 4px; }
+/* 已记下的主机密钥：长串指纹要能折行，不能把按钮挤出弹窗 */
+.hm-keyinfo {
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 12px; padding: 8px 11px; border-radius: 8px;
+  background: var(--line-soft);
+}
+.hm-keyinfo > div { flex: 1; min-width: 0; }
+.hm-keyinfo span { font-size: 10.5px; color: var(--faint); }
+.hm-keyinfo .mono {
+  margin-top: 3px; font-size: 10px; line-height: 1.5;
+  color: var(--muted); word-break: break-all;
+}
 .hm-key { margin-top: 8px; resize: vertical; font-size: 11px; line-height: 1.5; }
 .hm-test {
   display: flex; align-items: center; gap: 6px;

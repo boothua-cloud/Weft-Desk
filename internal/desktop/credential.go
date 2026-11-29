@@ -25,6 +25,9 @@ type uiPrefsPatch struct {
 	AutoReconnect  *bool `json:"autoReconnect"`
 	MinimizeToTray *bool `json:"minimizeToTray"`
 	DevTools       *bool `json:"devTools"`
+	// PreviewChannel 是预览计划开关。它不是纯界面偏好：更新源的选法跟着变，
+	// 所以下面要顺手通知更新模块，不能只落库。
+	PreviewChannel *bool `json:"previewChannel"`
 }
 
 // SetUIPrefs 只改偏好开关，不动 BaseURL / 引擎等需要重连的字段。
@@ -46,11 +49,19 @@ func (s *WeftService) SetUIPrefs(raw string) (string, error) {
 	if p.DevTools != nil {
 		s.cfg.DevTools = *p.DevTools
 	}
+	if p.PreviewChannel != nil {
+		s.cfg.PreviewChannel = *p.PreviewChannel
+	}
 	cfg, hook := s.cfg, s.prefsHook
+	upd, preview := s.upd, s.cfg.PreviewChannel
 	s.mu.Unlock()
 
 	if err := s.store.SaveConfig(cfg); err != nil {
 		return "", err
+	}
+	// 拨完就生效，不用等下次启动。
+	if p.PreviewChannel != nil && upd != nil {
+		upd.SetPreview(preview)
 	}
 	if hook != nil {
 		hook(cfg)

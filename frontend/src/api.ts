@@ -181,6 +181,8 @@ export interface UpdateStatus {
   readyToRestart: boolean
   state: 'idle' | 'latest' | 'available' | 'ready' | 'error'
   error: string
+  // 这次是按「接收预览版本」查的
+  preview: boolean
 }
 
 // 下载进度，来自 weft:update-progress 事件。
@@ -189,6 +191,17 @@ export interface UpdateProgress {
   total: number
   percent: number
   rate: number
+}
+
+// StableTarget 是「回到正式版」要落到哪个版本。
+export interface StableTarget {
+  version: string
+  publishedAt: string
+  assetName: string
+  assetSize: number
+  htmlURL: string
+  // true 表示比当前装的旧，是真的往回退；false 时等于补一个正式版
+  rollback: boolean
 }
 
 export interface Config {
@@ -205,6 +218,8 @@ export interface Config {
   autoReconnect: boolean
   minimizeToTray: boolean
   devTools: boolean
+  // 预览计划：检查更新时把预发布版也算候选
+  previewChannel: boolean
   socksEnabled: boolean
   socksPort: number
   autoForward: boolean
@@ -505,6 +520,10 @@ export const api = {
   updateInfo: () => parse<UpdateStatus>(WeftService.UpdateInfo()),
   downloadInstaller: () => WeftService.DownloadInstaller(),
   openReleasePage: () => WeftService.OpenReleasePage(),
+  // 最近一个正式版：给「回到正式版」显示会退到哪个版本
+  stableRelease: () => parse<StableTarget>((WeftService as any).StableRelease()),
+  // 手动装 dmg 前先退出：运行中的 .app 会被系统拒绝替换
+  quitApp: () => (WeftService as any).QuitApp(),
 
   // 内置终端
   sshHosts: () => parse<SshHost[]>((WeftService as any).SshHosts()),

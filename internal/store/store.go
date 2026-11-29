@@ -176,6 +176,11 @@ func (s *Store) GetConfig() (model.Config, error) {
 	// 离线预览已移除，旧配置里残留的 demo=true 一律忽略。
 	c.Demo = false
 	c.AuthKey = ""
+	// 没存过这个开关时按当前版本定：装的是预览版（版本号带 -rc）就默认
+	// 继续收预览，否则默认只收正式版。存过就听用户的。
+	if !strings.Contains(raw, `"previewChannel"`) {
+		c.PreviewChannel = strings.Contains(appinfo.Version, "-")
+	}
 	return c, nil
 }
 

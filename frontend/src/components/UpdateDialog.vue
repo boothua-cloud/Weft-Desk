@@ -112,6 +112,12 @@ function openPage() {
   api.openReleasePage().catch((e: any) => emit('notify', '打开失败：' + msg(e)))
 }
 
+// 手动装 dmg 时，正在运行的 .app 会被系统拒绝替换。给个明确的退出按钮，
+// 用户拖之前点一下就不会撞上「无法终止正在运行的程序」。
+function quitSelf() {
+  api.quitApp().catch(() => {})
+}
+
 onMounted(async () => {
   try {
     offProgress = Events.On('weft:update-progress', (ev: any) => {
@@ -137,7 +143,9 @@ onUnmounted(() => {
         <img src="/appicon.png" alt="云栈" class="upd-logo" draggable="false" />
         <div>
           <b class="upd-title">检查更新</b>
-          <div class="faint" style="font-size:11px;margin-top:3px">当前版本 v{{ current }}</div>
+          <div class="faint" style="font-size:11px;margin-top:3px">
+            当前版本 v{{ current }}<span v-if="st?.preview" class="upd-channel">预览计划</span>
+          </div>
         </div>
       </div>
 
@@ -186,7 +194,7 @@ onUnmounted(() => {
           <div v-if="!canAuto" class="upd-hint">
             <template v-if="st?.manualReason === 'permission'">
               安装位置没有写权限（{{ state?.platform === 'darwin' ? '通常在 /Applications' : '通常是系统目录' }}），
-              会下载安装包，按提示装完重新打开即可。
+              会下载安装包并打开。装之前先退出云栈，运行中替换会被系统拒绝。
             </template>
             <template v-else>
               这个版本没有提供自动更新包，会下载安装包手动安装。
@@ -226,13 +234,14 @@ onUnmounted(() => {
           <div>
             <b style="font-size:13px">安装包已下载并打开</b>
             <div class="faint" style="font-size:11px;margin-top:4px">
-              按安装程序的提示完成，然后重新打开云栈。
+              先把云栈退出，再把「云栈」拖进「应用程序」。运行中替换会被系统拒绝。
             </div>
           </div>
         </div>
         <div class="upd-foot">
           <button class="btn ghost sm" @click="openPage">发布页</button>
-          <button class="btn primary sm" @click="emit('close')">完成</button>
+          <button class="btn ghost sm" @click="quitSelf">退出云栈</button>
+          <button class="btn primary sm" @click="emit('close')">知道了</button>
         </div>
       </template>
 

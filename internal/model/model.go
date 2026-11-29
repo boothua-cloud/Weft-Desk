@@ -24,6 +24,8 @@ type Config struct {
 	AutoConnect     bool   `json:"autoConnect"`
 	AutoReconnect   bool   `json:"autoReconnect"`
 	MinimizeToTray  bool   `json:"minimizeToTray"`
+	// PreviewChannel 打开后，检查更新时把预发布版（含 -rc）也算候选。
+	PreviewChannel bool `json:"previewChannel"`
 	Demo            bool   `json:"demo"`            // 已移除，恒为 false，保留字段只为兼容旧配置
 	DevTools        bool   `json:"devTools"`        // 允许应用窗口调试（F12）
 	SocksEnabled    bool   `json:"socksEnabled"`    // 通用 SOCKS5 代理

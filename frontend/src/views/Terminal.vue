@@ -34,6 +34,9 @@ type Tab = {
   addr: string
   state: 'connecting' | 'open' | 'closed' | 'error'
   err: string
+  // 这台地址上的机器换了密钥。终端里写字说一遍，上面再挂一条能点重试的横幅：
+  // 提示写在终端里滚两屏就找不到了。
+  keyChanged?: boolean
 }
 
 const hosts = ref<SshHost[]>([])
@@ -81,6 +84,21 @@ function finishAsk(ok: boolean) {
 
 const activeTab = computed(() => tabs.value.find((t) => t.id === activeId.value) || null)
 const onlineIds = computed(() => new Set(tabs.value.filter((t) => t.state === 'open').map((t) => t.hostId)))
+
+// 这个地址对应的 tailnet 设备（按 IP 找）。隧道没连着时拿不到清单，返回 null。
+function peerAt(addr: string) {
+  const host = addr.split(':')[0]
+  return (props.state?.peers ?? []).find((p: any) => p.ip === host) || null
+}
+
+// 横幅上那句「这个地址现在归谁」：只有名字和配置里的不一样才说，
+// 同名的就是同一台机器，说了反而让人以为连错了。
+const keyPeerName = computed(() => {
+  const t = activeTab.value
+  if (!t?.keyChanged) return ''
+  const p = peerAt(t.addr)
+  return p && p.name && p.name !== t.name ? p.name : ''
+})
 
 // ---------- 选服务器的弹出面板 ----------
 //
@@ -420,6 +438,17 @@ watch(termDark, (d) => {
   for (const it of inst.values()) it.term.options.theme = termTheme(d)
 })
 
+// WebGL2 探一下再用：xterm 的 WebGL 渲染器在激活阶段才建上下文，
+// 不支持时抛的错抓不住（try/catch 包不到异步激活），连带着后面的
+// 连接结果处理一起中断，界面就停在「正在连」。先问一句最省事。
+function hasWebGL2(): boolean {
+  try {
+    return !!document.createElement('canvas').getContext('webgl2')
+  } catch {
+    return false
+  }
+}
+
 function makeTerm(tab: Tab) {
   const term = new Terminal({
     fontFamily: '"SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace',
@@ -437,9 +466,10 @@ function makeTerm(tab: Tab) {
   })
   const fit = new FitAddon()
   term.loadAddon(fit)
-  // WebGL 渲染在长行、大量滚动时明显更顺；不可用时（老 WebView）
-  // 自动退回 canvas 渲染，不影响功能
-  try { term.loadAddon(new WebglAddon()) } catch { /* 忽略 */ }
+  // WebGL 渲染在长行、大量滚动时明显更顺；WebGL2 不可用时留在 canvas 渲染
+  if (hasWebGL2()) {
+    try { term.loadAddon(new WebglAddon()) } catch { /* 忽略 */ }
+  }
   const uni = new Unicode11Addon()
   term.loadAddon(uni)
   term.unicode.activeVersion = '11'
@@ -548,7 +578,7 @@ async function connect(h: SshHost, password = '', force = false) {
 
   const tab: Tab = {
     id: 't' + ++seq, sessionId: '', hostId: h.id, name: h.name,
-    user: h.user, addr: `${h.host}:${h.port}`, state: 'connecting', err: '',
+    user: h.user, addr: `${h.host}:${h.port}`, state: 'connecting', err: '', keyChanged: false,
   }
   tabs.value.push(tab)
   activeId.value = tab.id
@@ -574,6 +604,7 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
     tab.sessionId = res.sessionId
     tab.state = 'open'
     tab.err = ''
+    tab.keyChanged = false
     // 服务端一上 shell 就把提示符吐出来了，那几帧往往比 sshOpen 返回到界面还早，
     // 事件到的时候标签还没绑 sessionId，按 id 找不到人收——表现为连上了但一片空白，
     // 非得敲个回车才刷出提示符。先把这些先到的字节补写进去。
@@ -608,15 +639,25 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
   if (res.code === 'hostkey-changed') {
     tab.state = 'error'
     tab.err = '主机密钥变了'
+    tab.keyChanged = true
     const h = hosts.value.find((x) => x.id === tab.hostId)
+    // 隧道地址是服务端分配的：设备掉线后重新入网会拿到新地址，旧地址
+    // 又被分给别的设备。这时候指纹当然对不上，不一定是被换了机器。
+    // 本机拿得到设备清单，就直接说出来这个地址现在归谁，别让用户猜。
+    const owner = peerAt(tab.addr)
+    const who = owner && owner.name && owner.name !== tab.name
+      ? `\r\n\x1b[38;5;245m这个地址现在对应设备「${owner.name}」，不是「${tab.name}」。\x1b[0m`
+      : ''
     it?.term.write(
-      `\r\n\x1b[31m⚠ 这台机器的主机密钥和上次记下的不一样。\x1b[0m\r\n` +
-      `\x1b[38;5;245m上次：${h?.fingerprint || '（没有记录）'}\r\n这次：${res.fingerprint}\x1b[0m\r\n\r\n` +
-      `\x1b[38;5;245m如果不是你自己重装过系统，先别连。确认没问题再到主机设置里点「重新信任」。\x1b[0m\r\n`,
+      `\r\n\x1b[31m⚠ ${tab.addr} 这次回的不是上次那台机器。\x1b[0m\r\n` +
+      `\x1b[38;5;245m上次：${h?.fingerprint || '（没有记录）'}\r\n这次：${res.fingerprint}\x1b[0m${who}\r\n\r\n` +
+      `\x1b[38;5;245m重装过系统，或者这个地址在隧道里被重新分配给了别的设备，都会这样。\r\n` +
+      `确认是你自己的机器，再点上面的「重新信任」。\x1b[0m\r\n`,
     )
     return
   }
 
+  tab.keyChanged = false
   tab.state = 'error'
   tab.err = res.message || '连接失败'
   it?.term.write(`\r\n\x1b[31m${res.message || '连接失败'}\x1b[0m\r\n`)
@@ -696,7 +737,7 @@ function trustHost(hostId: string) {
   if (!h) return
   asking.value = {
     title: `重新信任「${h.name}」的密钥？`,
-    desc: '只在你自己重装过这台机器时才该确认。\n确认后，它下次连上时用的新密钥会被记住。',
+    desc: '只在确认这台机器确实是你自己的时候点。\n确认后，它下次连上时用的新密钥会被记住。',
     ok: '重新信任',
     tone: 'danger',
     action: async () => {
@@ -706,6 +747,12 @@ function trustHost(hostId: string) {
       retryHost(hostId)
     },
   }
+}
+
+// 「先不连」只是收起横幅，终端里的指纹还留着，方便对照
+function dismissKeyChanged() {
+  const t = activeTab.value
+  if (t) t.keyChanged = false
 }
 
 // ---------- 标签 ----------
@@ -956,6 +1003,18 @@ function fmtSize(n: number): string {
         </div>
       </div>
 
+      <!-- 这台地址上的机器换了密钥：光在终端里写一行，滚两屏就找不到了，
+           所以在终端上方挂一条带按钮的横幅 -->
+      <div v-if="activeTab?.keyChanged" class="term-keybar">
+        <span class="tk-ico">!</span>
+        <div class="tk-text">
+          <b>{{ activeTab.addr }} 回的不是上次那台机器</b>
+          <span>重装过系统、或者这个地址被分给了别的设备，都会这样。<template v-if="keyPeerName">这个地址现在对应「{{ keyPeerName }}」。</template>确认是你的机器再重新信任。</span>
+        </div>
+        <button class="btn sm" @click="dismissKeyChanged">先不连</button>
+        <button class="btn sm primary" @click="activeTab && trustHost(activeTab.hostId)">重新信任</button>
+      </div>
+
       <div class="term-body">
         <div class="term-canvas" ref="canvas" @contextmenu="openMenu">
           <div v-if="!tabs.length" class="term-blank">
@@ -1091,7 +1150,8 @@ function fmtSize(n: number): string {
 
     <SshHostDialog v-if="dialogOpen" :host="dialogHost" :peers="props.state?.peers ?? []"
                    @close="dialogOpen = false"
-                   @saved="onHostSaved" @notify="(m: string) => emit('notify', m)" />
+                   @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
+                   @trusted="loadHosts()" />
 
     <SshAuthPrompt v-if="authAsk" :host="authAsk.host" :kind="authAsk.kind"
                    :message="authAsk.message"
@@ -1340,6 +1400,22 @@ function fmtSize(n: number): string {
 
 .term-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-canvas { flex: 1; min-width: 0; position: relative; }
+
+/* 主机密钥变了：横幅在标签栏下面，按钮直接可点 */
+.term-keybar {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  margin: 8px 10px 0; padding: 9px 12px; border-radius: 10px;
+  background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 32%, transparent);
+  color: var(--text);
+}
+.term-keybar .tk-ico {
+  flex: none; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--danger); color: #fff; font-size: 11px; font-weight: 700;
+}
+.term-keybar .tk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.term-keybar .tk-text b { font-size: 11.5px; font-weight: 600; }
+.term-keybar .tk-text span { font-size: 10.5px; color: var(--muted); }
 
 .term-blank {
   position: absolute; inset: 0; display: flex; flex-direction: column;
