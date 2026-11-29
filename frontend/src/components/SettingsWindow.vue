@@ -237,10 +237,12 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="ab-note">
-              凭证只写系统钥匙串，不落数据库。隧道走 WireGuard，服务端是 Headscale。
-              名字出自《蜀道难》的「天梯石栈相钩连」。
-            </div>
+            <ul class="ab-note">
+              <li>节点跑在这个进程里：tsnet 的 WireGuard 端点不出应用，关掉窗口隧道也不断，不用另装后台服务。</li>
+              <li>凭证只进系统钥匙串：服务端 API Key、SSH 密码、同步码都不落配置，导出诊断包时按字段脱敏。</li>
+              <li>设备、路由、策略全部直连你自己部署的 Headscale，中间没有第三方服务器。</li>
+              <li>名字取自《蜀道难》的「天梯石栈相钩连」，说的是把几台机器接成一条路。</li>
+            </ul>
             <div class="ab-copy">© 2026 Joey · MIT License</div>
           </div>
         </section>
@@ -377,6 +379,15 @@ onMounted(() => {
 
 .ab-acts { display: flex; gap: 8px; flex-wrap: wrap; }
 
-.ab-note { color: var(--muted); font-size: 10.5px; line-height: 1.9; }
-.ab-copy { color: var(--faint); font-size: 10px; letter-spacing: .03em; }
+.ab-note {
+  margin: 0; padding: 0; list-style: none;
+  color: var(--muted); font-size: 10.5px; line-height: 1.85;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.ab-note li { position: relative; padding-left: 11px; }
+.ab-note li::before {
+  content: ''; position: absolute; left: 2px; top: 7px;
+  width: 3px; height: 3px; border-radius: 50%; background: var(--faint);
+}
+.ab-copy { margin-top: 10px; color: var(--faint); font-size: 10px; letter-spacing: .03em; }
 </style>

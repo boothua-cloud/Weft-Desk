@@ -190,6 +190,15 @@ func (m *Manager) PreviewEnabled() bool {
 	return m.preview
 }
 
+// archSuffix 是本进程所在的 CPU 架构，产物文件名里带的就是这个（amd64 / arm64）。
+// 挑包时必须对上：给 arm64 机器下一个 amd64 的二进制，装完起不来。
+func archSuffix() string {
+	if runtime.GOARCH == "" {
+		return "amd64"
+	}
+	return runtime.GOARCH
+}
+
 // pickUpdateAsset 决定每个平台下载哪个附件。
 //
 // 不能用框架默认的匹配规则：它按文件名里有没有 goos 字样来挑，而我们的
@@ -207,23 +216,26 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 	}
 	switch req.Platform {
 	case "windows":
+		// 更新包里只有一个 weft.exe，架构必须对上：arm64 机器去下 amd64 的
+		// 二进制，装完直接起不来。
 		if i := pick(func(n string) bool {
-			return strings.HasSuffix(n, "-windows-amd64-update.zip")
+			return strings.HasSuffix(n, "-windows-"+archSuffix()+"-update.zip")
 		}); i >= 0 {
 			return i
 		}
 	case "darwin":
 		// dmg 是一层磁盘映像，框架不会挂载它；mac 的自动更新必须是
-		// 内含单个 .app 的 zip。
-		if i := pick(func(n string) bool {
-			return strings.HasSuffix(n, "-macos-arm64.zip")
-		}); i >= 0 {
-			return i
+		// 内含单个 .app 的 zip。mac 出的是 universal 包，一个文件两种芯片都能用，
+		// 老发布只有 arm64 的，兜一下。
+		for _, suffix := range []string{"-macos-universal.zip", "-macos-arm64.zip"} {
+			if i := pick(func(n string) bool { return strings.HasSuffix(n, suffix) }); i >= 0 {
+				return i
+			}
 		}
 	case "linux":
 		// tar.gz 里只有一个 weft，正好符合「单顶层条目」的要求。
 		if i := pick(func(n string) bool {
-			return strings.HasSuffix(n, "-linux-amd64.tar.gz")
+			return strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz")
 		}); i >= 0 {
 			return i
 		}
@@ -599,11 +611,15 @@ func pickInstaller(assets []ghAsset) (ghAsset, error) {
 		n := strings.ToLower(name)
 		switch runtime.GOOS {
 		case "windows":
-			return strings.HasSuffix(n, "-windows-amd64-setup.exe")
+			return strings.HasSuffix(n, "-windows-"+archSuffix()+"-setup.exe")
 		case "darwin":
-			return strings.HasSuffix(n, ".dmg") && strings.Contains(n, "arm64")
+			// universal 的 dmg 两种芯片都能装；只有老发布才是单架构
+			if strings.HasSuffix(n, ".dmg") && strings.Contains(n, "universal") {
+				return true
+			}
+			return strings.HasSuffix(n, ".dmg") && strings.Contains(n, archSuffix())
 		default:
-			return strings.HasSuffix(n, "-linux-amd64.tar.gz")
+			return strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz")
 		}
 	}
 	for _, a := range assets {

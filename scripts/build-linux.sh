@@ -11,12 +11,16 @@
 set -e
 cd "$(dirname "$0")/.."
 
-VER="${APP_VERSION:-1.0.0-rc2}"
+VER="${APP_VERSION:-1.0.0-rc3}"
 
 if ! command -v go >/dev/null 2>&1; then
   echo "需要先装 Go 1.27+：https://go.dev/dl/"
   exit 1
 fi
+
+# 包架构跟着本机走：Ubuntu ARM64 上装出来的就是 arm64 的包
+ARCH="${ARCH:-$(go env GOARCH)}"
+export ARCH
 
 echo "==> 安装系统依赖（需要 sudo）"
 sudo apt-get update
@@ -50,13 +54,13 @@ mkdir -p release
 wails3 tool package -name weft -format deb \
   -config ./build/linux/nfpm/nfpm.yaml -out release
 # wails3 只按 <name>.deb 命名，版本与架构自己补，否则下一个版本会覆盖同名文件
-mv release/weft.deb "release/weft_${VER}-1_amd64.deb"
+mv release/weft.deb "release/weft_${VER}-1_${ARCH}.deb"
 
 echo "==> 附一份 tar.gz（deb 装不上时可直接跑）"
-tar -C bin -czf "release/weft-${VER}-linux-amd64.tar.gz" weft
+tar -C bin -czf "release/weft-${VER}-linux-${ARCH}.tar.gz" weft
 
 ls -la release
 echo
-echo "安装：sudo dpkg -i release/weft_${VER}-1_amd64.deb && sudo apt-get -f install"
+echo "安装：sudo dpkg -i release/weft_${VER}-1_${ARCH}.deb && sudo apt-get -f install"
 echo "运行前确认运行时库："
 echo "  sudo apt install -y libgtk-3-0 libwebkit2gtk-4.1-0"

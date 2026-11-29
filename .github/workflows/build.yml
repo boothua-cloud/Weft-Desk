@@ -1,9 +1,9 @@
 name: build
 
 # GitHub Actions：三平台都在原生托管 runner 上构建。
-#   linux   → ubuntu-24.04 出 tar.gz
-#   windows → windows-latest 出 zip
-#   macos   → macos-14 (arm64) 出 dmg
+#   linux   → ubuntu-24.04 / ubuntu-24.04-arm，出 tar.gz、deb、rpm、AppImage
+#   windows → windows-latest，amd64 与 arm64 各出一套 zip / update.zip / setup.exe
+#   macos   → macos-14（arm64），两个架构分别编译再用 lipo 合成 universal 包
 #
 # 只在两种情况下跑，日常 push 不触发（省额度也省时间）：
 #   1. 打 tag（v1.0.0）→ 构建 + 挂到 Release
@@ -15,13 +15,24 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.0.0-rc2
+  APP_VERSION: 1.0.0-rc3
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
 jobs:
   linux:
-    runs-on: ubuntu-24.04
+    name: linux-${{ matrix.arch }}
+    # arm64 用 GitHub 官方的 arm64 runner：Linux 版要原生链 webkit2gtk，
+    # 交叉编译出来的二进制在真机上跑不起来。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,7 +60,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config \
+            build-essential pkg-config file \
             libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 
       - name: 安装 wails3
@@ -69,32 +80,64 @@ jobs:
           CGO_ENABLED=1 go build -tags "production gtk3" \
             -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft .
 
-      - name: 生成 .desktop
-        run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          wails3 generate .desktop -name "云栈" -exec weft -icon weft \
-            -outputfile build/linux/weft.desktop -categories "Network;Utility;"
-
-      - name: 打包 tar.gz 与 deb
+      - name: 打包 tar.gz、deb、rpm
+        # .desktop 用仓库里手写的那个，不要用 wails3 generate 覆盖：
+        # 生成出来的没有 StartupWMClass，GNOME 的 Dock 认不出应用。
+        # nfpm.yaml 里的 arch 读 $ARCH，deb 的包名按 amd64 / arm64 各自成立。
         run: |
           mkdir -p dist
-          tar -C bin -czf "dist/weft-${VER}-linux-amd64.tar.gz" weft
+          tar -C bin -czf "dist/weft-${VER}-linux-${{ matrix.arch }}.tar.gz" weft
 
-          # deb 用 nfpm 打，配置在 build/linux/nfpm/nfpm.yaml
+          export ARCH="${{ matrix.arch }}"
           export VERSION="$VER"
-          echo "deb 版本号: $VERSION"
-
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
-          "$(go env GOPATH)/bin/nfpm" package -f build/linux/nfpm/nfpm.yaml -p deb -t dist/
+          NFPM="$(go env GOPATH)/bin/nfpm"
+          "$NFPM" package -f build/linux/nfpm/nfpm.yaml -p deb -t dist/
+          "$NFPM" package -f build/linux/nfpm/nfpm.yaml -p rpm -t dist/
+          # rpm 的版本号会把连字符换成点（1.0.0-rc3 → 1.0.0.rc3），文件名统一一下
+          for f in dist/*.rpm; do
+            [ -e "$f" ] && mv "$f" "dist/weft-${VER}-linux-${{ matrix.arch }}.rpm"
+          done
+          ls -la dist/
+
+      - name: 打 AppImage
+        # linuxdeploy 会把 gtk 和 webkit 的库一起塞进包里，所以 AppImage
+        # 在没装 webkit2gtk 的发行版上也能直接双击运行。
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          # 图标文件名要跟 desktop 里的 Icon=weft 对上，否则 linuxdeploy 报找不到图标
+          cp build/appicon.png dist/weft.png
+          wails3 generate appimage \
+            -binary "$PWD/bin/weft" \
+            -icon "$PWD/dist/weft.png" \
+            -desktopfile "$PWD/build/linux/weft.desktop" \
+            -outputdir "$PWD/dist"
+          rm -f dist/weft.png
+          # wails3 按 <二进制名>-<x86_64|aarch64>.AppImage 命名，统一成发布用的名字
+          for f in dist/weft-*.AppImage; do
+            [ -e "$f" ] || continue
+            case "$f" in
+              *aarch64*) mv "$f" "dist/weft-${VER}-linux-arm64.AppImage" ;;
+              *) mv "$f" "dist/weft-${VER}-linux-amd64.AppImage" ;;
+            esac
+          done
           ls -la dist/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: linux-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
   windows:
+    name: windows-${{ matrix.arch }}
+    # windows-latest 是 x64，arm64 那份靠 GOARCH 交叉编译（Windows 侧不用 cgo）。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+          - arch: arm64
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,27 +182,27 @@ jobs:
         # wails3 的平台流程会先 generate syso，CI 走裸 go build 绕过了它。
         shell: bash
         run: |
-          wails3 generate syso -arch amd64 \
+          wails3 generate syso -arch ${{ matrix.arch }} \
             -icon build/windows/icon.ico \
             -manifest build/windows/wails.exe.manifest \
             -info build/windows/info.json \
-            -out wails_windows_amd64.syso
-          ls -l wails_windows_amd64.syso
+            -out wails_windows_${{ matrix.arch }}.syso
+          ls -l wails_windows_${{ matrix.arch }}.syso
 
       - name: 编译
         shell: bash
         run: |
           go mod download
           go generate ./... 2>/dev/null || true
-          CGO_ENABLED=0 go build -tags production \
+          CGO_ENABLED=0 GOARCH=${{ matrix.arch }} go build -tags production \
             -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/weft.exe .
-          rm -f wails_windows_amd64.syso
+          rm -f wails_windows_${{ matrix.arch }}.syso
 
       - name: 取 WinTun 运行库
         # 缺了 wintun.dll 的包点「连接」只会报 Unable to load library，
         # 与其发一个装好也连不上的包，不如这一步直接失败
         shell: bash
-        run: bash scripts/fetch-wintun.sh amd64
+        run: bash scripts/fetch-wintun.sh ${{ matrix.arch }}
 
       - name: 打包 zip（便携版）
         # Windows runner 上没有 zip 命令，用 PowerShell 自带的 Compress-Archive
@@ -169,7 +212,7 @@ jobs:
           Copy-Item bin\weft.exe out\
           Copy-Item bin\wintun.dll out\
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path out\* -DestinationPath "dist\weft-$env:VER-windows-amd64.zip" -Force
+          Compress-Archive -Path out\* -DestinationPath "dist\weft-$env:VER-windows-${{ matrix.arch }}.zip" -Force
 
       - name: 打包自动更新包
         # 自动更新走的是「替换文件」而不是「跑安装器」，框架要求压缩包里
@@ -177,7 +220,7 @@ jobs:
         # wintun.dll 不在里面：它首次安装时已经落盘，且极少变化。
         shell: pwsh
         run: |
-          Compress-Archive -Path out\weft.exe -DestinationPath "dist\weft-$env:VER-windows-amd64-update.zip" -Force
+          Compress-Archive -Path out\weft.exe -DestinationPath "dist\weft-$env:VER-windows-${{ matrix.arch }}-update.zip" -Force
           Get-ChildItem dist | Select-Object Name, Length
 
       - name: 安装 NSIS
@@ -194,12 +237,14 @@ jobs:
 
       - name: 打 NSIS 安装包
         # 装到 %LOCALAPPDATA%\Programs\Weft，per-user 免 UAC；
-        # NSIS 的 VIProductVersion 只认 x.y.z 四段数字，预览版 tag（v1.0.0-rc2）
-        # 带连字符就不注入版本，用 project.nsi 里的默认值
+        # NSIS 的 VIProductVersion 只认 x.y.z 四段数字，预览版 tag（v1.0.0-rc3）
+        # 带连字符就不注入版本，用 project.nsi 里的默认值。
+        # 架构靠 ARG_WAILS_<ARCH>_BINARY 告诉脚本，它据此写安装界面上的校验和 OutFile 名。
         shell: pwsh
         run: |
+          $arch = "${{ matrix.arch }}"
           $defines = @(
-            "/DARG_WAILS_AMD64_BINARY=$PWD\bin\weft.exe",
+            "/DARG_WAILS_$($arch.ToUpper())_BINARY=$PWD\bin\weft.exe",
             "/DWINTUN_DLL=$PWD\bin\wintun.dll",
             "/DWAILS_INSTALL_SCOPE=user",
             "/DREQUEST_EXECUTION_LEVEL=user"
@@ -210,16 +255,16 @@ jobs:
           $code = $LASTEXITCODE
           Pop-Location
           if ($code -ne 0) { throw "makensis 退出码 $code" }
-          Copy-Item bin\weft-amd64-installer.exe "dist\weft-$env:VER-windows-amd64-setup.exe"
+          Copy-Item "bin\weft-$arch-installer.exe" "dist\weft-$env:VER-windows-$arch-setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
   macos:
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
 
@@ -243,11 +288,25 @@ jobs:
           echo "VER=$V" >> $GITHUB_ENV
           echo "版本号: $V"
 
-      - name: 构建并打包
+      - name: 构建并合成 universal 包
+        # 两种芯片各编一份再 lipo 合起来，用户不用挑架构，自动更新也只管一个包。
+        # macOS SDK 本身是 universal 的，arm64 runner 上交叉编 x86_64 不需要额外工具链。
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
           export PATH="$(go env GOPATH)/bin:$PATH"
-          wails3 build -tags devtools
+
+          wails3 build ARCH=arm64 -tags devtools
+          cp "bin/云栈.app/Contents/MacOS/weft" /tmp/weft-arm64
+
+          wails3 build ARCH=amd64 -tags devtools
+          cp "bin/云栈.app/Contents/MacOS/weft" /tmp/weft-amd64
+
+          lipo -create /tmp/weft-arm64 /tmp/weft-amd64 -output bin/weft
+          # 合出来必须两种架构都在，不然发出去的包有一半人打不开
+          lipo -archs bin/weft
+          lipo -archs bin/weft | grep -q x86_64
+          lipo -archs bin/weft | grep -q arm64
+
           VERSION="$VER" ./scripts/make-dmg.sh
 
       - uses: actions/upload-artifact@v4
@@ -257,7 +316,7 @@ jobs:
           # 自动更新只认那个（框架不会挂载 dmg），漏了它 mac 就没法更新。
           path: |
             release/*.dmg
-            release/*-macos-arm64.zip
+            release/*-macos-universal.zip
           if-no-files-found: error
 
   release:
@@ -310,12 +369,15 @@ jobs:
 
           | 平台 | 文件 |
           |---|---|
-          | macOS (Apple Silicon) | `weft-*-macos-arm64.dmg` |
-          | Windows x64 | `weft-*-windows-amd64-setup.exe`（安装版，装到用户目录）<br>`weft-*-windows-amd64.zip`（便携版，解压即用） |
-          | Linux x64 | `weft-*-linux-amd64.tar.gz` / `weft_*_amd64.deb` |
+          | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg` |
+          | Windows x64 | `weft-*-windows-amd64-setup.exe`（安装版）<br>`weft-*-windows-amd64.zip`（便携版） |
+          | Windows ARM64 | `weft-*-windows-arm64-setup.exe`（安装版）<br>`weft-*-windows-arm64.zip`（便携版） |
+          | Linux x64 | `weft-*-linux-amd64.tar.gz` / `weft_*_amd64.deb` / `weft-*-linux-amd64.rpm` / `weft-*-linux-amd64.AppImage` |
+          | Linux ARM64 | `weft-*-linux-arm64.tar.gz` / `weft_*_arm64.deb` / `weft-*-linux-arm64.rpm` / `weft-*-linux-arm64.AppImage` |
 
-          装好之后应用会自己检查更新，在「更多 → 检查更新」里一键下载并重启即可。
-          发布里的 `*-update.zip` / `*-macos-arm64.zip` 是自动更新专用的中间产物，手动安装不用管它们。
+          deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。
+          装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。
+          发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新专用的中间产物，手动安装不用管它们。
 
           Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。
           EOF

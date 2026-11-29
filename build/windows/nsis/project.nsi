@@ -25,11 +25,11 @@
 !define INFO_PRODUCTNAME    "Weft"
 # 界面上露出来的名字统一用它：快捷方式、开始菜单、卸载列表、安装程序标题。
 !define INFO_DISPLAYNAME    "云栈"
-!define INFO_COMPANYNAME    "Boothua"
+!define INFO_COMPANYNAME    "Joey"
 !ifndef INFO_PRODUCTVERSION
 !define INFO_PRODUCTVERSION "1.0.0"
 !endif
-!define INFO_COPYRIGHT      "(c) 2026 Boothua"
+!define INFO_COPYRIGHT      "(c) 2026 Joey"
 ## !define INFO_COMPANYNAME    "My Company" # Default "My Company"
 ## !define INFO_PRODUCTNAME    "My Product Name" # Default "Weft"
 ## !define INFO_PRODUCTVERSION "1.0.0"     # Default "1.0.0"

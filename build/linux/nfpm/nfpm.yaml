@@ -6,9 +6,10 @@
 #   模板默认的 gtk4 / webkitgtk-6.0 与二进制实际链接的库不一致，装了也起不来
 # - 图标按真实尺寸落到 hicolor（32 到 1024 各一份）：桌面环境按格子查图标，
 #   只给 1024 一个目录时很多主题直接查不到，菜单里就是通用程序图标
-# - arch 写死 amd64：Linux 侧必须原生 CGO 编译，交叉出来的 arm64 包没意义
+# - arch 由 CI 注入（amd64 / arm64）：Linux 侧必须原生 CGO 编译，交叉出来的
+#   arm64 包没意义，所以两条流水线各跑各的
 name: "weft"
-arch: "amd64"
+arch: "${ARCH}"
 platform: "linux"
 # 由 CI 或手动打包时通过环境变量注入：VERSION=0.1.0 nfpm package ...
 version: "${VERSION}"

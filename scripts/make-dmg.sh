@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 APP="云栈"      # .app 的显示名，Finder / Dock 里看到的就是它
 PKG="weft"     # 产物文件名前缀，下载链接里别出现中文
 # CI 打 tag 时由 VERSION 环境变量传进来，本地不传就用默认值
-VER="${VERSION:-1.0.0-rc2}"
-OUT="release/${PKG}-${VER}-macos-arm64.dmg"
+VER="${VERSION:-1.0.0-rc3}"
+OUT="release/${PKG}-${VER}-macos-universal.dmg"
 RW="/tmp/weft-rw-$$.dmg"
 SRC="/tmp/weft-src-$$.dmg"
 
@@ -26,7 +26,7 @@ cp -R "bin/${APP}.app" release/
 
 # 自动更新只认 zip（且压缩包里必须恰好一个顶层条目，也就是整个 .app）。
 # dmg 是给用户手动拖的安装盘，框架不会去挂载它。
-ZIP="release/${PKG}-${VER}-macos-arm64.zip"
+ZIP="release/${PKG}-${VER}-macos-universal.zip"
 rm -f "$ZIP"
 # ZIP 是相对仓库根的路径；进了 release/ 之后只留文件名，
 # 否则 ../${ZIP} 会落到仓库根，产物凭空多出一份在错误的位置。
