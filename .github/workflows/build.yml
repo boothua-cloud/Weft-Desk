@@ -294,22 +294,12 @@ jobs:
 
       - name: 构建并合成 universal 包
         # 两种芯片各编一份再 lipo 合起来，用户不用挑架构，自动更新也只管一个包。
-        # macOS SDK 本身是 universal 的，arm64 runner 上交叉编 x86_64 不需要额外工具链。
+        # 具体的编法收在 scripts/build-mac-universal.sh 里，本地和 CI 用同一段：
+        # 架构参数必须是 GOARCH=（ARCH= 会被 wails3 追加的本机值顶掉），
+        # 第二次构建前要删 bin/weft（已经是 fat binary 时 go build 会报错）。
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
-          export PATH="$(go env GOPATH)/bin:$PATH"
-
-          wails3 build ARCH=arm64 -tags devtools
-          cp "bin/云栈.app/Contents/MacOS/weft" /tmp/weft-arm64
-
-          wails3 build ARCH=amd64 -tags devtools
-          cp "bin/云栈.app/Contents/MacOS/weft" /tmp/weft-amd64
-
-          lipo -create /tmp/weft-arm64 /tmp/weft-amd64 -output bin/weft
-          # 合出来必须两种架构都在，不然发出去的包有一半人打不开
-          lipo -archs bin/weft
-          lipo -archs bin/weft | grep -q x86_64
-          lipo -archs bin/weft | grep -q arm64
+          ./scripts/build-mac-universal.sh
 
           VERSION="$VER" ./scripts/make-dmg.sh
 

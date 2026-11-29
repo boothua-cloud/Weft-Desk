@@ -45,6 +45,7 @@
 - Linux 加 ARM64 通道，并补齐 rpm 和 AppImage：deb 之外再给三种格式，AppImage 已经把 GTK 和 WebKit 的库打进去，没装依赖的发行版也能直接跑
 - 更新器按本机架构挑安装包：以前写死 amd64，arm64 机器会下到跑不起来的二进制
 - macOS 构建机换成 macos-15：原来写的 macos-14 已从 GitHub 的支持列表里撤掉，标签对不上会让任务一直等机器，直到超时也等不到，整条发版就停在那儿
+- macOS universal 包编不出来：wails3 的架构参数得写 GOARCH，写 ARCH 会被它追加的本机架构顶掉，两份产物都是 arm64，lipo 直接报「architectures 相同」。编法收进 scripts/build-mac-universal.sh，本地和 CI 跑同一段，每份产物先验架构再合成
 
 ## [1.0.0-rc2] - 2026-11-29
 
