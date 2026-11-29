@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	wgtun "github.com/tailscale/wireguard-go/tun"
@@ -52,6 +53,7 @@ type systemTUNEngine struct {
 	srv      *tsnet.Server
 	dev      wgtun.Device
 	router   osRouter
+	subnet   subnetRouter
 	cancel   context.CancelFunc
 	running  bool
 	selfIP   string
@@ -394,7 +396,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 
 	host := c.Hostname
 	if host == "" {
-		host = "weft"
+		host = appinfo.DefaultHostname()
 	}
 	srv := &tsnet.Server{
 		Dir:       dir,
@@ -431,17 +433,23 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	ifName := ""
+	if n, nerr := dev.Name(); nerr == nil {
+		ifName = n
+	}
+	sn := newSubnetRouter(ifName)
 	e.mu.Lock()
 	if e.proxy != nil {
 		e.proxy.setInsecure(c.AllowInsecure)
 	}
 	e.srv, e.dev, e.router, e.cancel = srv, dev, router, cancel
+	e.subnet = sn
 	e.hostname, e.running, e.loginURL, e.lastErr = host, false, "", ""
 	e.since = time.Time{}
 	e.mu.Unlock()
 
 	go e.watchAuthURL(ctx, srv)
-	go e.waitUp(ctx, srv, dev, router)
+	go e.waitUp(ctx, srv, dev, router, sn)
 	return nil
 }
 
@@ -545,7 +553,7 @@ var connectBudget = 2 * time.Minute
 
 // waitUp 等节点 Running，拿到自身 IP 后再配地址和路由。
 // 顺序很重要：TUN 必须先于 Start 注入，但接口地址只有注册成功后才存在。
-func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, router osRouter) {
+func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, router osRouter, subnet subnetRouter) {
 	startedAt := time.Now()
 	for ctx.Err() == nil {
 		e.mu.Lock()
@@ -599,8 +607,28 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 		}
 		// 子网路由需要客户端显式接受（等价 --accept-routes），
 		// 否则引擎不会把通告的网段纳入转发，系统路由装了也只会
-		// 得到 no associated peer node。
-		acceptSubnetRoutes(ctx, srv)
+		// 得到 no associated peer node。自己当网关要通告的网段
+		// 也在这次 prefs 里一起报上去，省一次重下发。
+		advertise, advErr := model.ParseRoutes(e.cfg.AdvertiseRoutes)
+		if advErr != nil {
+			hlog("通告网段写得不对，先不管：%v", advErr)
+		}
+		applyPrefs(ctx, srv, advertise)
+		if len(advertise) > 0 {
+			// 通告只让对端知道路由怎么走，包还得本机转发并做 NAT。
+			// 配不上（没 iptables / 非 Linux）就写进 lastErr：
+			// 这时候对端能看到路由却连不通，不说明原因会查很久。
+			if err := subnet.Enable(advertise); err != nil {
+				hlog("子网路由转发没配上: %v", err)
+				e.mu.Lock()
+				if e.srv == srv {
+					e.lastErr = "子网路由已通告，但本机转发没配上：" + err.Error()
+				}
+				e.mu.Unlock()
+			} else {
+				hlog("已通告子网 %v，转发与 NAT 已配好", prefixStrings(advertise))
+			}
+		}
 		routes := collectRoutes(ctx, srv, dev)
 		if err := router.Configure(dev, ip, routes.keep); err != nil {
 			e.mu.Lock()
@@ -646,8 +674,10 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 func (e *systemTUNEngine) abandon(srv *tsnet.Server, router osRouter, msg string) {
 	e.mu.Lock()
 	cancel := e.cancel
+	var subnet subnetRouter
 	if e.srv == srv {
-		e.srv, e.dev, e.router, e.cancel = nil, nil, nil, nil
+		subnet = e.subnet
+		e.srv, e.dev, e.router, e.cancel, e.subnet = nil, nil, nil, nil, nil
 		e.running, e.selfIP, e.loginURL = false, "", ""
 		e.routes, e.skipped, e.since = nil, nil, time.Time{}
 		e.peerCache = nil
@@ -658,6 +688,9 @@ func (e *systemTUNEngine) abandon(srv *tsnet.Server, router osRouter, msg string
 	e.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if subnet != nil {
+		subnet.Disable()
 	}
 	if router != nil {
 		router.Cleanup() // 先撤路由再关网卡，别留下指向已消失接口的路由
@@ -725,26 +758,30 @@ func subnetRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
 	return out
 }
 
-// acceptSubnetRoutes 等价 tailscale up --accept-routes。
-// 不开的话引擎不接管通告的子网，系统路由装进去也只会得到
-// no associated peer node。
-func acceptSubnetRoutes(ctx context.Context, srv *tsnet.Server) {
+// applyPrefs 一次改两项偏好：
+//
+//   - RouteAll 等价 tailscale up --accept-routes。不开的话引擎不接管对端
+//     通告的子网，系统路由装进去也只会得到 no associated peer node。
+//   - AdvertiseRoutes 是反过来：把本机当网关的网段报给服务端。批准前对端
+//     拿不到，但不先报上去服务端就没得批。
+func applyPrefs(ctx context.Context, srv *tsnet.Server, advertise []netip.Prefix) {
 	lc, err := srv.LocalClient()
 	if err != nil {
-		hlog("开启子网路由失败: %v", err)
+		hlog("设置路由偏好失败: %v", err)
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	p, err := lc.EditPrefs(cctx, &ipn.MaskedPrefs{
-		Prefs:       ipn.Prefs{RouteAll: true},
-		RouteAllSet: true,
+		Prefs:              ipn.Prefs{RouteAll: true, AdvertiseRoutes: advertise},
+		RouteAllSet:        true,
+		AdvertiseRoutesSet: true,
 	})
 	if err != nil {
-		hlog("开启子网路由失败: %v", err)
+		hlog("设置路由偏好失败: %v", err)
 		return
 	}
-	hlog("子网路由已接受 accept-routes=%v", p.RouteAll)
+	hlog("路由偏好已下发 accept-routes=%v 通告=%v", p.RouteAll, p.AdvertiseRoutes)
 }
 
 func splitConflicts(routes []netip.Prefix, local []localRoute) routePlan {
@@ -829,8 +866,8 @@ func prefixStrings(ps []netip.Prefix) []string {
 
 func (e *systemTUNEngine) Down() error {
 	e.mu.Lock()
-	srv, router, cancel := e.srv, e.router, e.cancel
-	e.srv, e.dev, e.router, e.cancel = nil, nil, nil, nil
+	srv, router, cancel, subnet := e.srv, e.router, e.cancel, e.subnet
+	e.srv, e.dev, e.router, e.cancel, e.subnet = nil, nil, nil, nil, nil
 	e.running, e.selfIP, e.loginURL = false, "", ""
 	e.routes, e.skipped, e.since = nil, nil, time.Time{}
 	e.peerCache = nil
@@ -839,6 +876,9 @@ func (e *systemTUNEngine) Down() error {
 
 	if proxy != nil {
 		proxy.closeAll()
+	}
+	if subnet != nil {
+		subnet.Disable() // 先撤 NAT，再关网卡，别留指向已消失接口的规则
 	}
 	if router != nil {
 		router.Cleanup() // 先撤路由，再关网卡，避免残留指向已消失接口的路由

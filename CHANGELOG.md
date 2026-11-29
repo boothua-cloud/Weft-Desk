@@ -4,14 +4,17 @@
 
 1.0.0 走了 rc1 → rc3 三个预览版，正式版在 rc3 基础上只改版本号。tag 带连字符时 CI 标成预发布，不带的是正式版。
 
-## [未发布]
+## [1.1.0] - 2026-11-29
 
 ### 新增
 
 - 服务器版能自己升级了：`sudo weft upgrade` 查最新发布，按这台机器的装法挑包（deb 交给 dpkg、rpm 交给 rpm、tar.gz 解压的直接换二进制），下载后按发布页的 SHA-256 校验，装上再重启服务。`--check` 只看不动手，`--pre` 连预览版一起看，默认只收正式版。桌面版不掺和，仍在「设置 → 关于 → 检查更新」里升
+- 服务器版能当子网网关了：`sudo weft login … --advertise-routes 192.168.1.0/24` 把网段通告给服务端，在「子网路由」页批准后，tailnet 里的设备就能直接访问整个内网。Linux 上会自动开 `ip_forward`，给通告的网段装 NAT 和转发规则（放在自有链里，断开或卸载时撤掉），`weft status` 里能看到通告了哪些网段。之前只能接受别人通告的路由，自己不能通告
+- 安装包改成通用的：Linux 桌面版和服务端的 deb / rpm / tar.gz 都只发一个文件，里面同时有 amd64 和 arm64 两份二进制，安装时按 `uname -m` 挑；Windows 的 `setup.exe` 也合成一个，装的时候按本机架构选 exe 和 `wintun.dll`。不用再对着 `amd64` / `arm64` 猜自己是哪个，也不会下错架构。AppImage 的运行库本身分架构，仍按架构发
 
 ### 修复
 
+- **服务器版在设备列表里全叫 `weft`**：节点名以前没配就写死成 `weft`，几台服务器进去分不清谁是谁。现在默认用本机主机名（和在机器上跑 `hostname` 看到的一致），想另外起名用 `--hostname`；`weft status` 也会先显示将要用的名字，不用等连上
 - **用 `rz` 上传的文件可能到手就是坏的**：大小对、内容错，`apt install` 报 `internal gzip read error`。原因是发送时每个 ZMODEM 子包都单独发一个不等结果的写请求，9MB 就是一千多个请求同时压给运行时，字节落到通道上的先后没人保证；对端 CRC 校验不过，按错误偏移接着写，最后得到一个装不上的包。现在按顺序写，每块等写完再发下一块，写失败直接报「写不进远端通道」，不再静默交出一个坏文件
 - **服务器版不带 sudo 会直接报错，不再静默失败**：以前用普通用户跑 `weft login`，配置写到 `~/.config/weft/`，而 systemd 那份读的是 `/etc/weft/config.json`，服务照样起不来，看着像装坏了；`weft serve` 也是连不上还停不了。现在除 `version` / `help` 外一律要求 root，提示直接给出可以照抄的 `sudo weft …`
 - 对端把终端服务器推过来之后，重新打开终端页还是旧列表，看着像没传成功（端口转发、应用书签走状态轮询，所以是正常的）。现在收到数据就重拉，并提示一句「{对方} 传来了终端服务器」
@@ -20,10 +23,13 @@
 ### 文档
 
 - 发布页附 `SHA256SUMS`，说明里写清怎么核：`apt` 报 `internal gzip read error` 是文件没下全，不是包坏了
+- 安装表按「通用包」重写：deb 是 `_all`、rpm 是 `-universal`、tar.gz 不再带架构；AppImage 和 Windows 便携 zip 仍按架构分，说明里写明为什么
+- 服务端 README 补上「当子网网关」一节：怎么登录时带网段、去哪里批准、本机自动配了什么
 
 ### 注意
 
-- 装过 1.1.0-rc1 那批 deb / rpm 的，升正式版要带一句允许降级：`sudo apt install --allow-downgrades ./weft-node_1.1.0-1_amd64.deb`（rpm 用 `sudo rpm -U --oldpackage weft-node-1.1.0-*.rpm`）。那批包的版本号被写成了 `1.1.0.rc1`，比 `1.1.0` 大，包管理器会当成降级
+- 装过 1.1.0-rc1 那批 deb / rpm 的，升正式版要带一句允许降级：`sudo apt install --allow-downgrades ./weft-node_1.1.0-1_all.deb`（rpm 用 `sudo rpm -U --oldpackage weft-node-1.1.0-linux-universal.rpm`）。那批包的版本号被写成了 `1.1.0.rc1`，比 `1.1.0` 大，包管理器会当成降级
+- 这次起 deb / rpm 是通用包（`Architecture: all` / `noarch`），从按架构的旧包换过来是同一个包名升级，装完旧的 `/usr/bin/weft` 会被启动脚本替换，两份架构二进制落在 `/usr/lib/weft/`（桌面版是 `/usr/local/lib/weft/`）。卸载时一起清掉
 
 ## [1.1.0-rc1] - 2026-11-29
 

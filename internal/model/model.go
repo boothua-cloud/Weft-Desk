@@ -19,6 +19,9 @@ type Config struct {
 	APIStyle       string `json:"apiStyle"`      // auto | v1 | v2
 	TunnelEngine   string `json:"tunnelEngine"`  // 已固定为 system，保留字段只为兼容旧配置
 	Hostname       string `json:"hostname"`      // 内嵌节点在 tailnet 里的名字
+	// AdvertiseRoutes 是这台机器向外通告的子网（192.168.1.0/24 这种）。
+	// 通告出去只是让对端知道怎么走，本机还得开转发和 NAT 才真能通。
+	AdvertiseRoutes []string `json:"advertiseRoutes"`
 	AllowInsecure  bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
 	AuthKey        string `json:"authKey"`       // 隧道注册用，存钥匙串
 	AutoConnect    bool   `json:"autoConnect"`

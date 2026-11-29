@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/model"
 )
 
@@ -23,6 +24,9 @@ type Config struct {
 	AuthKey  string `json:"authKey,omitempty"`
 	APIKey   string `json:"apiKey,omitempty"`
 	Hostname string `json:"hostname,omitempty"`
+	// AdvertiseRoutes 是这台机器当子网网关时向外通告的网段。
+	// 服务器上常见：机器在内网里，把它接进 tailnet 后整段内网都能访问。
+	AdvertiseRoutes []string `json:"advertiseRoutes,omitempty"`
 	// AllowInsecure 跳过服务端证书校验；给了 CAPem 就只认它
 	AllowInsecure bool   `json:"allowInsecure,omitempty"`
 	CAPem         string `json:"caPem,omitempty"`
@@ -113,13 +117,24 @@ func (c *Config) Save(path string) error {
 	return os.Rename(tmp, path)
 }
 
+// NodeName 是这台机器在 tailnet 里的名字。没配就用本机主机名：
+// 服务器上多是 ssh 进去的一台机器，主机名大家本来就知道，
+// 写死成 weft 反而在设备列表里分不清谁是谁。
+func (c *Config) NodeName() string {
+	if h := strings.TrimSpace(c.Hostname); h != "" {
+		return h
+	}
+	return appinfo.DefaultHostname()
+}
+
 // ModelConfig 转成引擎认识的那份配置。服务器上没有钥匙串，
 // Auth Key 直接从文件里读，所以这里不碰 secret。
 func (c *Config) ModelConfig() model.Config {
 	return model.Config{
 		ControlPlane:    "headscale",
 		BaseURL:         strings.TrimRight(c.Control, "/"),
-		Hostname:        c.Hostname,
+		Hostname:        c.NodeName(),
+		AdvertiseRoutes: c.AdvertiseRoutes,
 		AuthKey:         c.AuthKey,
 		AllowInsecure:   c.AllowInsecure,
 		CACert:          c.CAPem,

@@ -4,7 +4,7 @@
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "1.1.0-rc1",
+			"ProductVersion": "1.1.0",
 			"CompanyName": "Joey",
 			"FileDescription": "云栈 - Tailscale / Headscale 桌面客户端",
 			"LegalCopyright": "(c) 2026 Joey",

@@ -212,12 +212,12 @@ ACL 一栏只在端口不通时出现，分放行、规则里没有、判不了�
 | 平台 | 文件 |
 |---|---|
 | macOS（Apple 芯片 / Intel） | `weft-<版本>-macos-universal.dmg`：一个包装两种芯片，不用挑 |
-| Windows x64 / ARM64 | `weft-<版本>-windows-amd64-setup.exe`、`-arm64-setup.exe`（装到用户目录，安装不需要管理员权限）<br>`weft-<版本>-windows-amd64.zip`、`-arm64.zip`（便携版，解压即用，内含 `wintun.dll`） |
-| Linux x64 / ARM64 | `weft_<版本>-1_amd64.deb`、`_arm64.deb`（Ubuntu 24.04+）<br>`weft-<版本>-linux-*.rpm`（Fedora、openSUSE 这类）<br>`weft-<版本>-linux-*.AppImage`（把 GTK 和 WebKit 打进去了，没装依赖也能双击运行）<br>`weft-<版本>-linux-*.tar.gz`（解压即用） |
+| Windows x64 / ARM64 | `weft-<版本>-windows-setup.exe`：一个安装包装两种架构，不用挑（装到用户目录，不需要管理员权限）<br>`weft-<版本>-windows-amd64.zip`、`-arm64.zip`（便携版，解压即用，内含 `wintun.dll`，按架构分） |
+| Linux x64 / ARM64 | `weft_<版本>-1_all.deb`（Ubuntu 24.04+）<br>`weft-<版本>-linux-universal.rpm`（Fedora、openSUSE 这类）<br>`weft-<版本>-linux.tar.gz`（解压即用）<br>以上三个都是通用包，一个文件含两种架构<br>`weft-<版本>-linux-amd64.AppImage`、`-arm64.AppImage`（把 GTK 和 WebKit 打进去了，没装依赖也能双击运行；AppImage 的运行库分架构，这个要按机器选） |
 
 表格里的 `<版本>` 是这次发的版本号，以发布页上的文件名为准。
 
-Windows 和 Linux 的包名里带 `amd64`（Intel / AMD）或 `arm64`（ARM 机器），按自己机器选；macOS 只有一份。
+macOS、Windows 安装包、Linux 的 deb / rpm / tar.gz 都是一份装两种架构，安装时按机器挑；只有 AppImage 和 Windows 便携 zip 按架构分，文件名里写着 `amd64`（Intel / AMD）或 `arm64`（ARM 机器）。
 
 装好之后应用会自己查更新，有新版可以在「设置 → 关于 → 检查更新」里下载并重启。默认只收正式版，想先试预览版就在同一栏打开「接收预览版本」，之后能退回来。发布页里两份 `*-update.zip` 是自动更新用的中间产物，手动安装不用管。
 
@@ -258,8 +258,8 @@ headscale apikeys create
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
-| 架构 | arm64 + x86_64（同一个包） | x64、ARM64 | x64、ARM64 |
-| 安装包 | dmg | setup.exe、zip | deb、rpm、AppImage、tar.gz |
+| 架构 | arm64 + x86_64（同一个包） | x64 + ARM64（安装包合一） | x64 + ARM64（deb / rpm / tar.gz 合一） |
+| 安装包 | dmg | setup.exe、zip（便携按架构） | deb、rpm、tar.gz（通用）、AppImage（按架构） |
 | 网络接口 | `utunN` | WinTun | `/dev/net/tun` |
 | 提权 | `osascript` | UAC | `pkexec` / `sudo` |
 | 路由 | `route` | IP Helper API | `ip route` |
@@ -267,7 +267,7 @@ headscale apikeys create
 
 macOS 和 Windows 在真机上跑过完整流程。
 
-Linux 的 deb / rpm 按 **Ubuntu 24.04 桌面版**验的依赖：编译时链的是 `webkit2gtk-4.1`，22.04 的仓库里只有 4.0，装 `.deb` 会提示依赖不满足，这两种包不做跨发行版兼容。要装在别的发行版上就用 AppImage，它把 GTK 和 WebKit 的库打进包里，系统没装这些依赖也能跑。ARM64 的包在 CI 里用 arm64 机器编出来，还需要更多实机验证。
+Linux 的 deb / rpm 按 **Ubuntu 24.04 桌面版**验的依赖：编译时链的是 `webkit2gtk-4.1`，22.04 的仓库里只有 4.0，装 `.deb` 会提示依赖不满足，这两种包不做跨发行版兼容。要装在别的发行版上就用 AppImage，它把 GTK 和 WebKit 的库打进包里，系统没装这些依赖也能跑。ARM64 的二进制在 CI 里用 arm64 机器编出来，再和 x64 一起打进同一个包，安装时按机器挑。
 
 装完菜单里图标不对的话，手动重建一次缓存：
 

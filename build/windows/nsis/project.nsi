@@ -108,16 +108,29 @@ Section
     # abort with "Bad text encoding".
     # WinTun runtime: required to create the virtual adapter, must sit next
     # to the exe, otherwise connecting fails with "Unable to load wintun.dll".
-    # Build fails loudly if it is missing, instead of shipping an installer
-    # that only breaks when the user clicks Connect.
-    !ifndef WINTUN_DLL
-        !define WINTUN_DLL "..\..\..\bin\wintun.dll"
+    # A dual-arch installer carries one dll per architecture and renames the
+    # matching one to wintun.dll after install.
+    !ifdef WINTUN_AMD64_DLL
+        File "/oname=wintun-amd64.dll" "${WINTUN_AMD64_DLL}"
     !endif
-    !if /FileExists "${WINTUN_DLL}"
+    !ifdef WINTUN_ARM64_DLL
+        File "/oname=wintun-arm64.dll" "${WINTUN_ARM64_DLL}"
+    !endif
+    !ifdef WINTUN_DLL
         File "/oname=wintun.dll" "${WINTUN_DLL}"
     !else
-        !error "wintun.dll not found: ${WINTUN_DLL} - run scripts/fetch-wintun.sh amd64 first"
+        !ifndef WINTUN_AMD64_DLL
+            !error "wintun.dll not found: pass /DWINTUN_AMD64_DLL and /DWINTUN_ARM64_DLL"
+        !endif
     !endif
+
+    ${If} ${IsNativeARM64}
+        Rename "$INSTDIR\wintun-arm64.dll" "$INSTDIR\wintun.dll"
+        Delete "$INSTDIR\wintun-amd64.dll"
+    ${Else}
+        Rename "$INSTDIR\wintun-amd64.dll" "$INSTDIR\wintun.dll"
+        Delete "$INSTDIR\wintun-arm64.dll"
+    ${EndIf}
 
     # 旧版本用英文名建过快捷方式，升级时留着会指向同一个 exe 却叫 Weft
     Delete "$SMPROGRAMS\${INFO_DISPLAYNAME}.lnk"

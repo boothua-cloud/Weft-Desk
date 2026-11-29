@@ -13,7 +13,7 @@ const emit = defineEmits(['refresh', 'notify'])
 
 const cfg = ref<Config>({
   controlPlane: 'headscale', baseURL: 'https://hs.example.com', tailnet: '-',
-  authMode: 'apikey', apiStyle: 'auto', tunnelEngine: 'system', hostname: 'weft',
+  authMode: 'apikey', apiStyle: 'auto', tunnelEngine: 'system', hostname: '',
   allowInsecure: false, authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,

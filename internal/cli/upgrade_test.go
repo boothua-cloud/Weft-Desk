@@ -1,6 +1,12 @@
 package cli
 
-import "testing"
+import (
+	"archive/tar"
+	"compress/gzip"
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 // 版本比较错了就会「明明有新版却提示已是最新」，或者反过来把预览版推给只要正式版的人。
 func TestSemverCompare(t *testing.T) {
@@ -38,13 +44,46 @@ func TestParseSemverRejectsGarbage(t *testing.T) {
 
 // 装法不同要拿不同的包：deb 机器上下载 rpm 装了没用，裸装机器要的是 tar.gz 里的 weft。
 func TestPickAssetFollowsInstallKind(t *testing.T) {
+	// 新版本：通用包，一个文件两种架构
 	assets := []ghAsset{
+		{Name: "weft-node_1.1.0-1_all.deb"},
+		{Name: "weft-node-1.1.0-linux-universal.rpm"},
+		{Name: "weft-1.1.0-linux-headless.tar.gz"},
+		{Name: "weft-1.1.0-linux.tar.gz"},
+		{Name: "weft-1.1.0-linux-amd64.AppImage"},
+		{Name: "weft-1.1.0-macos-universal.dmg"},
+	}
+	cases := []struct {
+		kind installKind
+		arch string
+		want string
+	}{
+		{kindDeb, "arm64", "weft-node_1.1.0-1_all.deb"},
+		{kindDeb, "amd64", "weft-node_1.1.0-1_all.deb"},
+		{kindRPM, "arm64", "weft-node-1.1.0-linux-universal.rpm"},
+		{kindBinary, "arm64", "weft-1.1.0-linux-headless.tar.gz"},
+		{kindBinary, "amd64", "weft-1.1.0-linux-headless.tar.gz"},
+	}
+	for _, c := range cases {
+		got, ok := pickAsset(assets, parseSemver("1.1.0"), c.arch, c.kind)
+		if !ok || got.Name != c.want {
+			t.Errorf("%s/%s 挑到 %q（ok=%v），期望 %q", kindName(c.kind), c.arch, got.Name, ok, c.want)
+		}
+	}
+	// 桌面版的包不能被当成服务器版的更新包
+	if got, ok := pickAsset(assets, parseSemver("1.1.0"), "arm64", kindBinary); ok && got.Name != "weft-1.1.0-linux-headless.tar.gz" {
+		t.Fatalf("挑到了桌面版的包：%s", got.Name)
+	}
+}
+
+// 从 1.1.0-rc1 这种按架构发货的版本升上来，还得认旧命名。
+func TestPickAssetFallsBackToPerArchNames(t *testing.T) {
+	old := []ghAsset{
 		{Name: "weft-node_1.1.0-1_amd64.deb"},
 		{Name: "weft-node_1.1.0-1_arm64.deb"},
 		{Name: "weft-node-1.1.0-linux-amd64.rpm"},
 		{Name: "weft-node-1.1.0-linux-arm64.rpm"},
 		{Name: "weft-1.1.0-linux-arm64-headless.tar.gz"},
-		{Name: "weft-1.1.0-macos-universal.dmg"},
 	}
 	cases := []struct {
 		kind installKind
@@ -57,16 +96,70 @@ func TestPickAssetFollowsInstallKind(t *testing.T) {
 		{kindBinary, "arm64", "weft-1.1.0-linux-arm64-headless.tar.gz"},
 	}
 	for _, c := range cases {
-		got, ok := pickAsset(assets, parseSemver("1.1.0"), c.arch, c.kind)
+		got, ok := pickAsset(old, parseSemver("1.1.0"), c.arch, c.kind)
 		if !ok || got.Name != c.want {
 			t.Errorf("%s/%s 挑到 %q（ok=%v），期望 %q", kindName(c.kind), c.arch, got.Name, ok, c.want)
 		}
 	}
-	if _, ok := pickAsset(assets, parseSemver("1.1.0"), "arm64", kindDeb); !ok {
-		t.Fatal("arm64 的 deb 应该能挑到")
+}
+
+// 通用包里是「启动脚本 + 两份二进制」，都要解出来；旧版只有一个 weft。
+func TestExtractArchiveHandlesUniversalLayout(t *testing.T) {
+	dir := t.TempDir()
+	tarPath := filepath.Join(dir, "weft-1.1.0-linux-headless.tar.gz")
+	f, err := os.Create(tarPath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 桌面版的包不能被当成服务器版的更新包
-	if got, ok := pickAsset(assets, parseSemver("1.1.0"), "arm64", kindBinary); ok && got.Name == "weft-1.1.0-macos-universal.dmg" {
-		t.Fatal("挑到了桌面版的 dmg")
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for name, body := range map[string]string{
+		"weft":       "#!/bin/sh\nexec ./weft-amd64 \"$@\"\n",
+		"weft-amd64": "amd64-binary",
+		"weft-arm64": "arm64-binary",
+		"../escape":  "should-not-be-written",
+	} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.Close()
+	gz.Close()
+	f.Close()
+
+	outDir := t.TempDir()
+	files, err := extractArchive(tarPath, outDir)
+	if err != nil {
+		t.Fatalf("解包失败：%v", err)
+	}
+	for _, name := range []string{"weft", "weft-amd64", "weft-arm64"} {
+		if files[name] == "" {
+			t.Fatalf("没解出 %s", name)
+		}
+		if b, err := os.ReadFile(files[name]); err != nil || len(b) == 0 {
+			t.Fatalf("%s 内容不对：%v", name, err)
+		}
+	}
+	if len(files) != 3 {
+		t.Fatalf("不该认识别的条目，实际 %v", files)
+	}
+}
+
+// 通用包通过启动脚本拉起进程时，os.Executable() 是 weft-arm64，
+// 替换的目标得是旁边的 weft 脚本，不能把脚本写到二进制上。
+func TestLauncherPathFor(t *testing.T) {
+	cases := map[string]string{
+		"/usr/local/bin/weft":       "/usr/local/bin/weft",
+		"/usr/local/bin/weft-arm64": "/usr/local/bin/weft",
+		"/usr/local/bin/weft-amd64": "/usr/local/bin/weft",
+		"/opt/weft/weft-arm64":      "/opt/weft/weft",
+	}
+	for in, want := range cases {
+		if got := launcherPathFor(in); got != want {
+			t.Errorf("%s 的启动脚本应该是 %s，实际 %s", in, want, got)
+		}
 	}
 }

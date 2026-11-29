@@ -34,7 +34,7 @@ func TestWaitUpGivesUpWhenUnreachable(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		e.waitUp(context.Background(), srv, nil, nil)
+		e.waitUp(context.Background(), srv, nil, nil, newSubnetRouter(""))
 		close(done)
 	}()
 	select {

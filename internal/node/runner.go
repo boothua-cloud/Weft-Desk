@@ -40,6 +40,7 @@ type Status struct {
 	Running    bool                `json:"running"`
 	SelfIP     string              `json:"selfIP"`
 	Hostname   string              `json:"hostname"`
+	Advertise  []string            `json:"advertiseRoutes,omitempty"`
 	Started    string              `json:"started,omitempty"`
 	UptimeSec  int64               `json:"uptimeSec,omitempty"`
 	Control    string              `json:"control"`
@@ -226,11 +227,16 @@ func (r *Runner) Status() Status {
 	r.mu.RUnlock()
 
 	_, ip, host := r.eng.Status()
+	if host == "" {
+		// 还没连上时也把将要用的名字报出来，`weft status` 才有东西可看
+		host = r.cfg.NodeName()
+	}
 	st := Status{
 		Version:    appinfo.Version,
 		Running:    running,
 		SelfIP:     ip,
 		Hostname:   host,
+		Advertise:  append([]string(nil), r.cfg.AdvertiseRoutes...),
 		Control:    r.cfg.Control,
 		Listen:     r.cfg.listen(),
 		ConfigPath: r.cfgPath,

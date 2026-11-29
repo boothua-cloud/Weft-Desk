@@ -1,0 +1,55 @@
+package model
+
+import (
+	"fmt"
+	"net/netip"
+	"strings"
+)
+
+// tailnetPrefix 是云栈自己用的地址段，子网路由不该和它重叠。
+const tailnetPrefix = "100.64.0.0/10"
+
+// ParseRoutes 解析 "192.168.1.0/24, 10.0.0.0/8" 这种写法。
+//
+// 只收 IPv4 网段：出口节点（0.0.0.0/0）要另外一套处理，这里不办；
+// 尾端带主机位的写法（192.168.1.5/24）按网段收，省得用户自己算。
+func ParseRoutes(in []string) ([]netip.Prefix, error) {
+	tailnet := netip.MustParsePrefix(tailnetPrefix)
+	seen := map[netip.Prefix]bool{}
+	out := make([]netip.Prefix, 0, len(in))
+	for _, chunk := range in {
+		for _, s := range strings.FieldsFunc(chunk, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == ';' || r == '\n'
+		}) {
+			p, err := netip.ParsePrefix(s)
+			if err != nil {
+				return nil, fmt.Errorf("%q 不是网段，写成 192.168.1.0/24 这样", s)
+			}
+			p = p.Masked()
+			if !p.Addr().Is4() {
+				return nil, fmt.Errorf("%s 是 IPv6 网段，暂时只支持 IPv4", s)
+			}
+			if p.Bits() == 0 {
+				return nil, fmt.Errorf("0.0.0.0/0 是出口节点，云栈还不支持")
+			}
+			if p.Overlaps(tailnet) {
+				return nil, fmt.Errorf("%s 和云栈自己的 %s 重叠", s, tailnetPrefix)
+			}
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// RouteStrings 是 ParseRoutes 的反向：网段列表转成可以落盘的字符串。
+func RouteStrings(ps []netip.Prefix) []string {
+	out := make([]string, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, p.String())
+	}
+	return out
+}

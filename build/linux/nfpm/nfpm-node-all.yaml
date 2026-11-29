@@ -1,0 +1,61 @@
+# nfpm 配置：服务器版（无界面）的通用 deb / rpm —— 一个包同时带 amd64 与 arm64。
+#
+# 和 nfpm-node.yaml（单架构，本地开发用）的区别：arch 是 all / noarch，
+# 包里放两份静态二进制，/usr/bin/weft 是挑架构的启动脚本。
+#
+# 目录布局：
+#   /usr/bin/weft                  启动脚本（systemd unit 直接跑它）
+#   /usr/lib/weft/weft-amd64
+#   /usr/lib/weft/weft-arm64
+name: "weft-node"
+arch: "all"
+platform: "linux"
+version: "${PKG_VERSION}"
+section: "net"
+priority: "optional"
+maintainer: "Joey <boothua@boothua.cn>"
+description: |-
+  云栈 无界面节点（服务器用，amd64 + arm64 通用包）。
+  不带界面、不依赖 GTK / WebKit，解压即可运行；装包后已配好 systemd 服务。
+  weft serve 在后台维护隧道，status / forward / send 等命令通过本机控制接口操作。
+vendor: "Joey"
+homepage: "https://github.com/boothua-cloud/Weft-Desk"
+release: "1"
+
+conflicts:
+  - weft
+
+contents:
+  - src: "./build/linux/weft-launcher.sh"
+    dst: "/usr/bin/weft"
+    file_info:
+      mode: 0755
+  - src: "./.pkg/weft-amd64"
+    dst: "/usr/lib/weft/weft-amd64"
+    file_info:
+      mode: 0755
+  - src: "./.pkg/weft-arm64"
+    dst: "/usr/lib/weft/weft-arm64"
+    file_info:
+      mode: 0755
+  - src: "./build/linux/systemd/weft.service"
+    dst: "/usr/lib/systemd/system/weft.service"
+    file_info:
+      mode: 0644
+  - src: "./build/linux/nfpm/node-README.md"
+    dst: "/usr/share/doc/weft-node/README.md"
+    file_info:
+      mode: 0644
+
+depends:
+  - ca-certificates
+
+overrides:
+  rpm:
+    depends:
+      - ca-certificates
+
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/node-postinstall.sh"
+  preremove: "./build/linux/nfpm/scripts/node-preremove.sh"
+  postremove: "./build/linux/nfpm/scripts/node-postremove.sh"

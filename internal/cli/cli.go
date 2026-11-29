@@ -124,6 +124,7 @@ func usage() {
   serve [--no-connect]  前台跑节点（systemd 用这个）
   status [--json]       看隧道、设备、转发
   login --control URL   写配置：服务地址，可选 --authkey / --apikey / --hostname / --insecure
+                        当子网网关再加 --advertise-routes 192.168.1.0/24
   up / down             连上 / 断开
   forward list          列出端口转发
   forward add --target IP --port N [--local N] [--name 名字]
@@ -139,6 +140,7 @@ func usage() {
 服务器版要用 root 跑（sudo weft …）：建虚拟网卡、改路由、写 /etc/weft
 都只有 root 能做，普通用户跑会静默失败。配置默认 /etc/weft/config.json，
 所有命令都支持 --config <路径> 换一个。
+节点名默认用本机主机名，要改就 login --hostname 名字。
 `)
 }
 
@@ -276,6 +278,13 @@ func cmdLogin(args []string) error {
 	if v, ok := fs["hostname"]; ok {
 		cfg.Hostname = v
 	}
+	if v, ok := fs["advertise-routes"]; ok {
+		ps, err := model.ParseRoutes([]string{v})
+		if err != nil {
+			return err
+		}
+		cfg.AdvertiseRoutes = model.RouteStrings(ps)
+	}
 	if fs["insecure"] == "true" {
 		cfg.AllowInsecure = true
 	}
@@ -290,8 +299,13 @@ func cmdLogin(args []string) error {
 		return fmt.Errorf("写不进 %s：%v", g.config, err)
 	}
 	fmt.Fprintf(out, "已写入 %s\n服务端：%s\n", g.config, cfg.Control)
-	if cfg.Hostname != "" {
-		fmt.Fprintf(out, "节点名：%s\n", cfg.Hostname)
+	if cfg.Hostname == "" {
+		fmt.Fprintf(out, "节点名：%s（默认用本机主机名，想改用 --hostname）\n", cfg.NodeName())
+	} else {
+		fmt.Fprintf(out, "节点名：%s\n", cfg.NodeName())
+	}
+	if len(cfg.AdvertiseRoutes) > 0 {
+		fmt.Fprintf(out, "通告网段：%s（服务端批准后对端才能用）\n", strings.Join(cfg.AdvertiseRoutes, "、"))
 	}
 	if cfg.AuthKey == "" {
 		fmt.Fprintln(out, "没有 Auth Key，首次连接会需要交互式授权（headscale 上生成一把再 --authkey 更省事）")
@@ -401,6 +415,9 @@ func printStatus(st node.Status) {
 		fmt.Fprintf(out, "  错误    %s\n", st.Error)
 	}
 	fmt.Fprintf(out, "  服务端  %s\n", st.Control)
+	if len(st.Advertise) > 0 {
+		fmt.Fprintf(out, "  通告    %s\n", strings.Join(st.Advertise, "、"))
+	}
 	online := 0
 	for _, p := range st.Peers {
 		if p.Online {

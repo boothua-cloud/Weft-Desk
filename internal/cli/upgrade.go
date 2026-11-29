@@ -179,9 +179,9 @@ func installPackage(name string, args []string) error {
 	return nil
 }
 
-// replaceBinary 对应裸装：包里只有一个 weft，替换掉正在跑的那份，
-// 再把服务重启起来。先写同目录的临时文件再 rename，避免「删到一半断电」
-// 留下一个不完整的可执行文件。
+// replaceBinary 对应裸装：包里是启动脚本加两份二进制（通用包），
+// 或者旧版的单个 weft。都要替换掉正在跑的那份，再把服务重启起来。
+// 先写同目录的临时文件再 rename，避免「删到一半断电」留下一个不完整的可执行文件。
 func replaceBinary(tarPath string) error {
 	self, err := os.Executable()
 	if err != nil {
@@ -190,32 +190,42 @@ func replaceBinary(tarPath string) error {
 	if p, err := filepath.EvalSymlinks(self); err == nil {
 		self = p
 	}
+	dir := filepath.Dir(self)
 
-	src, err := extractWeft(tarPath)
+	// 通用包装好之后，进程是通过 /usr/local/bin/weft 这个启动脚本拉起来的，
+	// os.Executable() 可能是 weft-amd64 / weft-arm64。此时要替换的是脚本，
+	// 不能把脚本写到二进制的位置上，否则下次启动直接错乱。
+	launcherPath := launcherPathFor(self)
+
+	tmpDir, err := os.MkdirTemp(dir, "weft-upgrade-")
+	if err != nil {
+		return fmt.Errorf("建临时目录失败：%v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	files, err := extractArchive(tarPath, tmpDir)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(src)
+	launcher := files["weft"]
+	if launcher == "" {
+		return fmt.Errorf("包里没找到 weft")
+	}
 
-	dstTmp := self + ".new"
-	if err := copyFile(src, dstTmp); err != nil {
+	// 通用包：两份架构二进制和启动脚本一起装，启运脚本按 uname -m 挑。
+	// 少装一份不影响本机，但下次换架构（迁移机器）就得重装。
+	for _, name := range []string{"weft-amd64", "weft-arm64"} {
+		if p := files[name]; p != "" {
+			if err := installFile(p, filepath.Join(dir, name)); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := installFile(launcher, launcherPath); err != nil {
 		return err
 	}
-	if err := os.Chmod(dstTmp, 0o755); err != nil {
-		return err
-	}
-	old := self + ".old"
-	_ = os.Remove(old)
-	if err := os.Rename(self, old); err != nil {
-		return fmt.Errorf("替换 %s 失败：%v", self, err)
-	}
-	if err := os.Rename(dstTmp, self); err != nil {
-		// 换不回去就至少别把原来的删了
-		_ = os.Rename(old, self)
-		return fmt.Errorf("替换 %s 失败：%v", self, err)
-	}
-	_ = os.Remove(old)
-	fmt.Fprintf(out, "已替换 %s\n", self)
+	fmt.Fprintf(out, "已替换 %s\n", launcherPath)
 
 	if systemdReady() && unitInstalled() {
 		if err := runSystemctl("restart", "weft"); err != nil {
@@ -228,19 +238,55 @@ func replaceBinary(tarPath string) error {
 	return nil
 }
 
-func extractWeft(tarPath string) (string, error) {
+// launcherPathFor 找出「启动脚本该写到哪」。
+// 直接跑 weft 时就是自己；通过通用包的启动脚本跑起来时，自己是
+// weft-amd64 / weft-arm64，脚本在旁边、同样叫 weft。
+func launcherPathFor(self string) string {
+	if filepath.Base(self) == "weft" {
+		return self
+	}
+	return filepath.Join(filepath.Dir(self), "weft")
+}
+
+// installFile 原子替换：先写同目录临时文件，再 rename。
+func installFile(src, dst string) error {
+	tmp := dst + ".new"
+	if err := copyFile(src, tmp); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o755); err != nil {
+		return err
+	}
+	old := dst + ".old"
+	_ = os.Remove(old)
+	if err := os.Rename(dst, old); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("替换 %s 失败：%v", dst, err)
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		// 换不回去就至少别把原来的删了
+		_ = os.Rename(old, dst)
+		return fmt.Errorf("替换 %s 失败：%v", dst, err)
+	}
+	_ = os.Remove(old)
+	return nil
+}
+
+// extractArchive 取出包里我们认识的几个文件（weft、weft-amd64、weft-arm64），
+// 返回文件名对应的临时路径。只认这几个名字，包里的别的条目一概不看。
+func extractArchive(tarPath, dir string) (map[string]string, error) {
 	f, err := os.Open(tarPath)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
 	gz, err := gzip.NewReader(f)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer gz.Close()
 
-	dir := filepath.Dir(tarPath)
+	want := map[string]bool{"weft": true, "weft-amd64": true, "weft-arm64": true}
+	files := map[string]string{}
 	tr := tar.NewReader(gz)
 	for {
 		h, err := tr.Next()
@@ -248,23 +294,27 @@ func extractWeft(tarPath string) (string, error) {
 			break
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if h.Typeflag != tar.TypeReg || filepath.Base(h.Name) != "weft" {
+		name := filepath.Base(h.Name)
+		if h.Typeflag != tar.TypeReg || !want[name] {
 			continue
 		}
-		dst := filepath.Join(dir, "weft.new.bin")
+		dst := filepath.Join(dir, name)
 		w, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if _, err := io.Copy(w, tr); err != nil {
 			w.Close()
-			return "", err
+			return nil, err
 		}
-		return dst, w.Close()
+		if err := w.Close(); err != nil {
+			return nil, err
+		}
+		files[name] = dst
 	}
-	return "", fmt.Errorf("包里没找到 weft")
+	return files, nil
 }
 
 func copyFile(src, dst string) error {
@@ -360,21 +410,46 @@ func getJSON(url string, dst any) error {
 }
 
 // pickAsset 按装法挑包：deb 机器上装 rpm 没用，裸装的机器要的是 tar.gz 里那个 weft。
+//
+// 新版本发的是通用包（一个文件里同时有 amd64 和 arm64），旧版本按架构分开。
+// 先找通用包，找不到再回退到旧命名：从旧版本升上来的机器也要能用。
 func pickAsset(assets []ghAsset, want semver, arch string, kind installKind) (ghAsset, bool) {
-	for _, a := range assets {
-		n := a.Name
-		switch kind {
-		case kindDeb:
-			if strings.HasPrefix(n, "weft-node_") && strings.HasSuffix(n, "_"+arch+".deb") {
-				return a, true
-			}
-		case kindRPM:
-			if strings.HasPrefix(n, "weft-node-") && strings.HasSuffix(n, "-linux-"+arch+".rpm") {
-				return a, true
-			}
-		default:
-			if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-"+arch+"-headless.tar.gz") {
-				return a, true
+	for pass := 0; pass < 2; pass++ {
+		for _, a := range assets {
+			n := a.Name
+			switch kind {
+			case kindDeb:
+				if !strings.HasPrefix(n, "weft-node_") {
+					continue
+				}
+				if pass == 0 && strings.HasSuffix(n, "_all.deb") {
+					return a, true
+				}
+				if pass == 1 && strings.HasSuffix(n, "_"+arch+".deb") {
+					return a, true
+				}
+			case kindRPM:
+				if !strings.HasPrefix(n, "weft-node-") {
+					continue
+				}
+				if pass == 0 && strings.HasSuffix(n, "-linux-universal.rpm") {
+					return a, true
+				}
+				if pass == 1 && strings.HasSuffix(n, "-linux-"+arch+".rpm") {
+					return a, true
+				}
+			default:
+				if !strings.HasPrefix(n, "weft-") {
+					continue
+				}
+				// 通用包名里没有架构：weft-<版本>-linux-headless.tar.gz
+				if pass == 0 && strings.HasSuffix(n, "-linux-headless.tar.gz") &&
+					!strings.Contains(n, "-linux-amd64") && !strings.Contains(n, "-linux-arm64") {
+					return a, true
+				}
+				if pass == 1 && strings.HasSuffix(n, "-linux-"+arch+"-headless.tar.gz") {
+					return a, true
+				}
 			}
 		}
 	}
