@@ -18,6 +18,13 @@ import * as time$0 from "../../../../../time/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+/**
+ * AnswerSyncRequest 本机点同意或拒绝。同意后对方立刻拿到通行证继续同步。
+ */
+export function AnswerSyncRequest(id: string, allow: boolean): $CancellablePromise<string> {
+    return $Call.ByID(1307681381, id, allow);
+}
+
 export function ApplyUpdate(): $CancellablePromise<void> {
     return $Call.ByID(4066642766);
 }
@@ -406,6 +413,13 @@ export function PingPeer(ip: string): $CancellablePromise<string> {
 }
 
 /**
+ * PreviewAppsFrom 只看对方有哪些书签，两边都不改，用来挑这次要同步哪些。
+ */
+export function PreviewAppsFrom(target: string, token: string): $CancellablePromise<string> {
+    return $Call.ByID(620448019, target, token);
+}
+
+/**
  * ProfilesView 返回服务端列表和当前激活项，前端用来做切换器。
  */
 export function ProfilesView(): $CancellablePromise<string> {
@@ -414,16 +428,17 @@ export function ProfilesView(): $CancellablePromise<string> {
 
 /**
  * PullAppsFrom 从另一台设备拉取书签并合并进本机。
+ * keys 是被挑中的地址，留空表示这个数据项全要。
  */
-export function PullAppsFrom(target: string, token: string): $CancellablePromise<string> {
-    return $Call.ByID(2223915530, target, token);
+export function PullAppsFrom(target: string, token: string, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(2223915530, target, token, keys);
 }
 
 /**
- * PushAppsTo 把本机书签推到另一台，由对方合并。
+ * PushAppsTo 把本机书签推到另一台，由对方合并。keys 同上。
  */
-export function PushAppsTo(target: string, token: string): $CancellablePromise<string> {
-    return $Call.ByID(220944048, target, token);
+export function PushAppsTo(target: string, token: string, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(220944048, target, token, keys);
 }
 
 /**
@@ -479,6 +494,22 @@ export function RenewAPIKey(days: number): $CancellablePromise<void> {
  */
 export function ReorderApps(raw: string): $CancellablePromise<void> {
     return $Call.ByID(1451773484, raw);
+}
+
+/**
+ * RequestPreviewApps 同样走请求同意，但只取清单：对方点头后把清单和
+ * 通行证一起给回来，界面挑完条目直接用通行证拉取，不用再问一遍。
+ */
+export function RequestPreviewApps(target: string): $CancellablePromise<string> {
+    return $Call.ByID(1439364598, target);
+}
+
+/**
+ * RequestSync 不靠同步码：向对方发一条请求，等对方在界面上点同意，
+ * 通过后自动完成这次同步。kind 是 pull（拉过来）或 push（推过去）。
+ */
+export function RequestSync(target: string, kind: string, keys: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(1595457293, target, kind, keys);
 }
 
 /**
@@ -808,6 +839,13 @@ export function StableRelease(): $CancellablePromise<string> {
  */
 export function SwitchProfile(id: string): $CancellablePromise<void> {
     return $Call.ByID(3572193470, id);
+}
+
+/**
+ * SyncInbox 列出等本机点头的请求。界面轮询它来弹确认框。
+ */
+export function SyncInbox(): $CancellablePromise<string> {
+    return $Call.ByID(101168806);
 }
 
 export function TagDevices(ids: string[] | null, tags: string, add: boolean): $CancellablePromise<string> {

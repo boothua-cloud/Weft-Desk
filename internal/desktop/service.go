@@ -133,6 +133,19 @@ func New(store *store.Store) *WeftService {
 	// cap 必须给个初值：零值里 CanCreateUser=false，前端会把写操作按钮全禁掉
 	s := &WeftService{store: store, cfg: cfg, cap: defaultCapabilities()}
 	s.syncSrv = appsync.New(store, func() string { return s.syncToken(false) }, s.selfPlace, s.listenTailnet)
+	// 有设备来请求同步时先记一笔：界面靠轮询 Inbox 弹确认，
+	// 万一那个窗口没开着，日志里也能看出「谁在什么时候敲过门」
+	s.syncSrv.Notify(func(req model.SyncRequest) {
+		log.Printf("[sync] %s 请求同步（%s，%d 条）", req.Host, req.Kind, len(req.Keys))
+		// 界面收到这条就弹确认。窗口还没起来时事件会丢，
+		// 那边还有 3 秒一次的轮询兜底，不必在这里重试
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Event.Emit("weft:sync-request", req)
+		}
+	})
 	s.reload()
 	s.mu.Lock()
 	s.fw = netio.New(s.engine.Dialer())

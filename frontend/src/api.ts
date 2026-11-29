@@ -341,7 +341,20 @@ export interface SyncInfo {
   count: number
   error: string
 }
-export interface SyncResult { peer: string; added: number; updated: number; skipped: number; total: number }
+export interface SyncResult { peer: string; scope: string; added: number; updated: number; skipped: number; total: number }
+// SyncPreview 是对方设备上的清单，用来挑这次同步哪些。
+// ticket 只在「请求对方确认」这条路上有值：对方点头后发的临时通行证
+export interface SyncPreview { peer: string; scope: string; apps: AppBookmark[]; ticket?: string }
+// SyncRequest 是别的设备发来的同步请求，等本机点同意
+export interface SyncRequest {
+  id: string
+  kind: 'pull' | 'push' | string
+  scope: string
+  host: string
+  ip: string
+  keys: string[]
+  at: string
+}
 // IconFailure 是某一个应用没抓到的原因
 export interface IconFailure { id: string; name: string; reason: string }
 // IconFillResult 是批量抓取的汇总。scope 为 all 表示连已有图标的也重抓了
@@ -493,8 +506,17 @@ export const api = {
   syncInfo: () => parse<SyncInfo>(WeftService.GetSync()),
   setSync: (enabled: boolean, port: number) => parse<SyncInfo>(WeftService.SetSync(enabled, port)),
   rotateSyncToken: () => parse<SyncInfo>(WeftService.RotateSyncToken()),
-  pullApps: (target: string, token: string) => parse<SyncResult>(WeftService.PullAppsFrom(target, token)),
-  pushApps: (target: string, token: string) => parse<SyncResult>(WeftService.PushAppsTo(target, token)),
+  // 方式一：同步码。keys 为空表示这一类数据全要
+  previewApps: (target: string, token: string) => parse<SyncPreview>(WeftService.PreviewAppsFrom(target, token)),
+  pullApps: (target: string, token: string, keys: string[]) => parse<SyncResult>(WeftService.PullAppsFrom(target, token, keys)),
+  pushApps: (target: string, token: string, keys: string[]) => parse<SyncResult>(WeftService.PushAppsTo(target, token, keys)),
+  // 方式二：请求对方确认。阻塞到对方点了同意或拒绝
+  requestSync: (target: string, kind: 'pull' | 'push', keys: string[]) => parse<SyncResult>(WeftService.RequestSync(target, kind, keys)),
+  // 请求模式下只看清单：对方同意后连通行证一起回来，接着拉取不用再问
+  requestPreview: (target: string) => parse<SyncPreview>(WeftService.RequestPreviewApps(target)),
+  // 本机作为接收方：谁在敲门、点同意或拒绝
+  syncInbox: () => parse<SyncRequest[]>(WeftService.SyncInbox()),
+  answerSyncRequest: (id: string, allow: boolean) => parse<SyncRequest>(WeftService.AnswerSyncRequest(id, allow)),
 
   // 端口转发
   forwards: () => parse<ForwardView>(WeftService.ListForwards()),

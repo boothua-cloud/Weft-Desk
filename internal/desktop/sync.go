@@ -115,28 +115,119 @@ func (s *WeftService) stopSyncServer() {
 	}
 }
 
-// PullAppsFrom 从另一台设备拉取书签并合并进本机。
-func (s *WeftService) PullAppsFrom(target, token string) (string, error) {
-	if s.syncSrv == nil {
+// PreviewAppsFrom 只看对方有哪些书签，两边都不改，用来挑这次要同步哪些。
+func (s *WeftService) PreviewAppsFrom(target, token string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	res, err := s.syncSrv.Pull(target, token)
+	p, err := ss.Preview(target, token)
+	if err != nil {
+		return "", err
+	}
+	if p.Apps == nil {
+		p.Apps = []model.AppBookmark{}
+	}
+	return toJSON(p)
+}
+
+// PullAppsFrom 从另一台设备拉取书签并合并进本机。
+// keys 是被挑中的地址，留空表示这个数据项全要。
+func (s *WeftService) PullAppsFrom(target, token string, keys []string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("同步还没准备好")
+	}
+	res, err := ss.Pull(target, token, keys)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(res)
 }
 
-// PushAppsTo 把本机书签推到另一台，由对方合并。
-func (s *WeftService) PushAppsTo(target, token string) (string, error) {
-	if s.syncSrv == nil {
+// PushAppsTo 把本机书签推到另一台，由对方合并。keys 同上。
+func (s *WeftService) PushAppsTo(target, token string, keys []string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
 		return "", fmt.Errorf("同步还没准备好")
 	}
-	res, err := s.syncSrv.Push(target, token)
+	res, err := ss.Push(target, token, keys)
 	if err != nil {
 		return "", err
 	}
 	return toJSON(res)
+}
+
+// RequestSync 不靠同步码：向对方发一条请求，等对方在界面上点同意，
+// 通过后自动完成这次同步。kind 是 pull（拉过来）或 push（推过去）。
+func (s *WeftService) RequestSync(target, kind string, keys []string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("同步还没准备好")
+	}
+	res, err := ss.Request(target, kind, keys)
+	if err != nil {
+		return "", err
+	}
+	return toJSON(res)
+}
+
+// RequestPreviewApps 同样走请求同意，但只取清单：对方点头后把清单和
+// 通行证一起给回来，界面挑完条目直接用通行证拉取，不用再问一遍。
+func (s *WeftService) RequestPreviewApps(target string) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("同步还没准备好")
+	}
+	p, err := ss.RequestPreview(target)
+	if err != nil {
+		return "", err
+	}
+	if p.Apps == nil {
+		p.Apps = []model.AppBookmark{}
+	}
+	return toJSON(p)
+}
+
+// SyncInbox 列出等本机点头的请求。界面轮询它来弹确认框。
+func (s *WeftService) SyncInbox() (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return toJSON([]model.SyncRequest{})
+	}
+	list := ss.Inbox()
+	if list == nil {
+		list = []model.SyncRequest{}
+	}
+	return toJSON(list)
+}
+
+// AnswerSyncRequest 本机点同意或拒绝。同意后对方立刻拿到通行证继续同步。
+func (s *WeftService) AnswerSyncRequest(id string, allow bool) (string, error) {
+	ss := s.syncServer()
+	if ss == nil {
+		return "", fmt.Errorf("同步还没准备好")
+	}
+	req, err := ss.Answer(id, allow)
+	if err != nil {
+		return "", err
+	}
+	verb := "拒绝了"
+	if allow {
+		verb = "同意了"
+	}
+	kind := "拉取本机应用"
+	if req.Kind == "push" {
+		kind = "往本机推送应用"
+	}
+	s.store.AddAudit("", "确认同步请求", fmt.Sprintf("%s来自 %s 的%s", verb, req.Host, kind), nil)
+	return toJSON(req)
+}
+
+func (s *WeftService) syncServer() *appsync.Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.syncSrv
 }
 
 // selfPlace 取本机在 tailnet 里的地址和名字。引擎没起来时返回空，不报错。

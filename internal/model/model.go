@@ -244,10 +244,37 @@ type SyncInfo struct {
 // SyncResult 是一次拉取或推送的结果。
 type SyncResult struct {
 	Peer    string `json:"peer"`
+	Scope   string `json:"scope"`
 	Added   int    `json:"added"`
 	Updated int    `json:"updated"`
 	Skipped int    `json:"skipped"`
-	Total   int    `json:"total"`
+	Total   int    `json:"total"` // 本机这一类数据的总条数，不是这次传的条数
+}
+
+// SyncRequest 是另一台设备发来的同步请求，等本机点同意或拒绝。
+//
+// 只活在内存里，重启就没了：一次请求说的就是「现在这一次」，
+// 攒下来的旧请求重启后再弹出来，用户根本不知道当时在做什么。
+type SyncRequest struct {
+	ID string `json:"id"`
+	// Kind：pull 是对方要读本机，push 是对方要往本机写
+	Kind string `json:"kind"`
+	// Scope 是数据项，目前只有 apps；以后终端配置等按同一套流程加
+	Scope string   `json:"scope"`
+	Host  string   `json:"host"` // 发起方的设备名
+	IP    string   `json:"ip"`   // 发起方在 tailnet 里的地址
+	Keys  []string `json:"keys"` // 选中的条目；空表示这一类全部
+	At    string   `json:"at"`
+}
+
+// SyncPreview 是对方设备上的数据清单，用来让人挑这次要同步哪些。
+type SyncPreview struct {
+	Peer  string        `json:"peer"`
+	Scope string        `json:"scope"`
+	Apps  []AppBookmark `json:"apps"`
+	// Ticket 只在「请求对方同意」这条路上有值：对方点头后发的临时通行证。
+	// 界面拿它接着做这次拉取，不用再让对面点一次。只在本机界面出现。
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // ForwardRule 一条固定本地端口映射。LocalPort 持久化，重启 App 不变，

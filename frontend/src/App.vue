@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import { api, type State } from './api'
+import { api, type State, type SyncRequest } from './api'
 import { requestReload } from './bus'
 import { diffNetwork } from './netchange'
 import { darkMode, setTheme } from './theme'
@@ -17,6 +17,7 @@ import InfoDialog from './components/InfoDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
+import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
 
 const page = ref('overview')
@@ -354,6 +355,39 @@ let pollTimer: number | undefined
 let offNavigate: (() => void) | undefined
 let offUpdate: (() => void) | undefined
 let offRefresh: (() => void) | undefined
+let offSyncAsk: (() => void) | undefined
+
+// ---------- 同步请求 ----------
+// 别的设备点「请求同步」时，本机得当场给个答复。事件到了就弹；
+// 万一事件没送到（窗口还没起来之类），3 秒一次的轮询也会把它捞回来。
+const syncAsk = ref<SyncRequest | null>(null)
+const syncAskBusy = ref(false)
+let syncTimer: number | undefined
+
+async function pollSyncInbox() {
+  if (syncAsk.value) return
+  try {
+    const list = await api.syncInbox()
+    if (list.length) syncAsk.value = list[0]
+  } catch { /* 隧道没起来时读不到，下一轮再说 */ }
+}
+
+async function answerSync(allow: boolean) {
+  const req = syncAsk.value
+  if (!req || syncAskBusy.value) return
+  syncAskBusy.value = true
+  try {
+    await api.answerSyncRequest(req.id, allow)
+    notify(allow ? `已允许 ${req.host || req.ip} 同步` : `已拒绝 ${req.host || req.ip} 的同步请求`)
+  } catch (err: any) {
+    notify('答复失败：' + (err?.message ?? err))
+  } finally {
+    syncAskBusy.value = false
+    syncAsk.value = null
+    // 一次只问一条：前面那条答完，排队里的下一条接着问
+    window.setTimeout(pollSyncInbox, 600)
+  }
+}
 // 启动遮罩写在 index.html 里，这里等界面首帧真正绘制完再淡出，
 // 否则会出现「遮罩撤了、页面还没画」的一瞬间空白。
 function dismissBoot() {
@@ -413,6 +447,14 @@ onMounted(async () => {
     offRefresh = Events.On('weft:refresh', () => { refreshAll() })
   } catch { /* 忽略 */ }
 
+  try {
+    offSyncAsk = Events.On('weft:sync-request', (ev) => {
+      const req = ev?.data as SyncRequest | undefined
+      if (req?.id && !syncAsk.value) syncAsk.value = req
+    })
+  } catch { /* 忽略 */ }
+  syncTimer = window.setInterval(pollSyncInbox, 3000)
+
   // 窗口此刻还是隐藏的：先把窗口叫出来，#boot 已在 DOM 里，第一帧就是启动动画，
   // 用户看不到 WebView 加载期间那块没有任何内容的底色。
   const revealedAt = Date.now()
@@ -449,7 +491,9 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKey)
   try { offUpdate?.() } catch { /* 忽略 */ }
   try { offRefresh?.() } catch { /* 忽略 */ }
+  try { offSyncAsk?.() } catch { /* 忽略 */ }
   window.clearInterval(pollTimer)
+  window.clearInterval(syncTimer)
   window.clearTimeout(refreshFlash)
   offNavigate?.()
 })
@@ -602,6 +646,8 @@ onUnmounted(() => {
     <CommandPalette v-if="paletteOpen" :state="state" @close="paletteOpen = false"
                     @navigate="openPalette" @command="paletteCommand" @notify="notify" />
     <SetupWizard v-if="setupOpen" :state="state" @close="setupDone" @done="setupDone" @notify="notify" />
+    <SyncRequestDialog v-if="syncAsk" :req="syncAsk" :busy="syncAskBusy"
+                       @answer="answerSync" @close="answerSync(false)" />
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
