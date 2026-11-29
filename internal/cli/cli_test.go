@@ -98,3 +98,22 @@ func TestPrintStatusDistinguishesConnecting(t *testing.T) {
 		}
 	}
 }
+
+// 服务器版只放行「看帮助、看版本」，其余一律要 root：
+// 普通用户跑 login 会写到 ~/.config/weft/，而 systemd 读 /etc/weft，
+// 服务起不来又不报错，最后都变成「装坏了」的疑问。
+func TestNeedsRoot(t *testing.T) {
+	for _, c := range []string{"version", "-v", "--version", "help", "-h", "--help"} {
+		if needsRoot(c) {
+			t.Errorf("%s 不该要 root", c)
+		}
+	}
+	for _, c := range []string{"serve", "status", "login", "up", "down", "forward", "send", "received", "service", "upgrade"} {
+		if !needsRoot(c) {
+			t.Errorf("%s 应该要 root", c)
+		}
+	}
+	if !strings.Contains(rootHint("login"), "sudo weft login") {
+		t.Errorf("提示里应给出可以直接复制的命令，实际：%s", rootHint("login"))
+	}
+}

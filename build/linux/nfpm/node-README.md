@@ -24,20 +24,23 @@ sha256sum -c --ignore-missing SHA256SUMS
 ## 看状态
 
 ```sh
-weft status              # 隧道、本机 100.x 地址、在线设备、转发、收文件
-weft status --json       # 给脚本用
+sudo weft status         # 隧道、本机 100.x 地址、在线设备、转发、收文件
+sudo weft status --json  # 给脚本用
 systemctl status weft
 journalctl -u weft -f    # 实时日志
 ```
 
+所有命令都要 root：建虚拟网卡、改路由、写 `/etc/weft` 都不是普通用户能做的，
+不加 sudo 会直接报错，不会假装在跑。
+
 ## 常用命令
 
 ```sh
-weft up / weft down                       连上 / 断开隧道
-weft forward add --target 192.168.1.10 --port 3306 --name 测试库
-weft forward list
-weft send 笔记本名 ~/backup.tar.gz        发给 tailnet 里另一台设备
-weft received                             看收到过哪些文件
+sudo weft up / sudo weft down             连上 / 断开隧道
+sudo weft forward add --target 192.168.1.10 --port 3306 --name 测试库
+sudo weft forward list
+sudo weft send 笔记本名 ~/backup.tar.gz   发给 tailnet 里另一台设备
+sudo weft received                        看收到过哪些文件
 ```
 
 收到的文件落在 `/var/lib/weft/inbox`。

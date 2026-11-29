@@ -31,6 +31,12 @@ import (
 // MaybeRun 在 main 最前面调用。不是命令行子命令时返回 false，交给界面。
 func MaybeRun(args []string) (bool, int) {
 	if len(args) < 2 {
+		// 什么都不带时，服务器版直接给命令表。掉进界面分支只会回一句
+		// 「这个构建没有界面」，等于什么都没说
+		if appinfo.Headless {
+			_ = run("help", nil)
+			return true, 0
+		}
 		return false, 0
 	}
 	cmd := args[1]
@@ -43,11 +49,39 @@ func MaybeRun(args []string) (bool, int) {
 	default:
 		return false, 0
 	}
+	// 服务器版一律要 root。普通用户跑 login 会静默写到 ~/.config/weft/，
+	// 而 systemd 那份读的是 /etc/weft/config.json，服务照样起不来；
+	// serve 建虚拟网卡、改路由也都没权限。这些都不报错，只表现为「没反应」，
+	// 看着像程序坏了。这里直接把路堵死，让人一眼知道该加 sudo。
+	if needsRoot(cmd) && os.Geteuid() != 0 {
+		// 提示里带上子命令（service status、forward add），照着敲一遍就行
+		usage := cmd
+		if len(args) > 2 && !strings.HasPrefix(args[2], "-") {
+			usage += " " + args[2]
+		}
+		fmt.Fprintf(os.Stderr, "出错：%s\n", rootHint(usage))
+		return true, 1
+	}
 	if err := run(cmd, args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "出错："+err.Error())
 		return true, 1
 	}
 	return true, 0
+}
+
+// needsRoot 判断这条命令要不要 root。只有看版本和看帮助不必，
+// 其余都会碰网卡、路由、/etc/weft 或者 systemd。
+func needsRoot(cmd string) bool {
+	switch cmd {
+	case "version", "-v", "--version", "help", "-h", "--help":
+		return false
+	}
+	return true
+}
+
+func rootHint(cmd string) string {
+	return fmt.Sprintf("服务器版要用 root 跑：sudo weft %s。"+
+		"普通用户跑，隧道连不上也放不到后台，建网卡、改路由、写 /etc/weft 都要权限", cmd)
 }
 
 var out = os.Stdout
@@ -102,8 +136,9 @@ func usage() {
   upgrade [--check]     升到最新版（服务器版；--pre 连预览版一起看）
   version               版本号
 
-所有命令都支持 --config <路径>，默认 root 是 /etc/weft/config.json，
-普通用户是 ~/.config/weft/config.json。
+服务器版要用 root 跑（sudo weft …）：建虚拟网卡、改路由、写 /etc/weft
+都只有 root 能做，普通用户跑会静默失败。配置默认 /etc/weft/config.json，
+所有命令都支持 --config <路径> 换一个。
 `)
 }
 
