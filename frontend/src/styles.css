@@ -68,6 +68,15 @@
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, "Weft Mono", "DejaVu Sans Mono", Consolas, monospace;
 }
 
+/* Linux 和 Windows 上没有 SF Mono / Menlo，`ui-monospace` 会先一步命中系统
+   的等宽字体（fontconfig 的 DejaVu、Windows 的 Consolas），随包带的这份就
+   永远轮不到。这两个平台把它提到最前，字形和字宽才跟 macOS 一致。
+   macOS 保持上面的顺序不变。 */
+html[data-os="linux"],
+html[data-os="win32"] {
+  --mono: "Weft Mono", "DejaVu Sans Mono", Consolas, ui-monospace, monospace;
+}
+
 html[data-theme="dark"] {
   color-scheme: dark;
 

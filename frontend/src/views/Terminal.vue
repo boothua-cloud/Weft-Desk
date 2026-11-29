@@ -450,12 +450,21 @@ function hasWebGL2(): boolean {
   }
 }
 
+// 终端字体：Mac 上保持系统自带的那两个，其余平台用随包带的 JetBrains Mono。
+// 平台由 main.ts 写在 <html data-os>，与 styles.css 里的 --mono 同一套判断。
+function monoStack(): string {
+  if (document.documentElement.dataset.os === 'darwin') {
+    return '"SF Mono", Menlo, "Weft Mono", "DejaVu Sans Mono", Consolas, monospace'
+  }
+  return '"Weft Mono", "DejaVu Sans Mono", Consolas, ui-monospace, monospace'
+}
+
 function makeTerm(tab: Tab) {
   const term = new Terminal({
-    // Menlo 之后的 "Weft Mono" 是随包带的那份：Windows 和 Linux 上没有
-    // SF Mono / Menlo，会一路落到各自系统里的等宽字体，字形和字宽都不一样，
-    // 同一条命令在两台机器上看过去像两种字体
-    fontFamily: '"SF Mono", Menlo, "Weft Mono", "DejaVu Sans Mono", Consolas, monospace',
+    // Mac 上优先系统自带的 SF Mono / Menlo；另外两个平台直接用手边这份
+    // （随包带的 JetBrains Mono）。顺序写在 styles.css 的 --mono 里，这里
+    // 只能传字符串，所以要按平台各拼一份，不能直接把 CSS 变量塞进来。
+    fontFamily: monoStack(),
     fontSize: fontSize.value,
     lineHeight: 1.34,
     letterSpacing: 0,
@@ -538,6 +547,15 @@ function makeTerm(tab: Tab) {
   canvas.value?.appendChild(pane)
   term.open(pane)
   inst.set(tab.id, { term, fit, pane, zm })
+  // 兜底：字体如果晚于这一步才就绪，字符图集已经按回退字形算死了。
+  // 字体加载完成后重排一次，把列宽和图集都换回正确的那份。
+  // （正常情况下 main.ts 已经在挂载前就把字体加载好了，这里是保险。）
+  if (document.fonts?.status !== 'loaded') {
+    void document.fonts.ready.then(() => {
+      try { fit.fit() } catch { /* 面板可能已经拆了 */ }
+      try { term.refresh(0, term.rows - 1) } catch { /* 同上 */ }
+    })
+  }
 }
 
 async function openLink(uri: string) {
