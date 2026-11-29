@@ -12,6 +12,9 @@
 #   bash scripts/build-headless.sh darwin arm64        # macOS 上也能跑（用 launchd 那套自启）
 #   bash scripts/build-headless.sh windows amd64       # 出 weft.exe
 #
+# Linux 目标如果本机有 nfpm，会顺手打出 weft-node 的 .deb / .rpm
+# （包内自带 systemd unit，装完即开机自启）。没有就只出 tar.gz。
+#
 # 在 macOS / Linux 上都能跑（交叉编译不依赖 CGO），产物在 release/。
 set -e
 cd "$(dirname "$0")/.."
@@ -27,6 +30,11 @@ fi
 
 mkdir -p release bin
 
+NFPM=""
+if command -v nfpm >/dev/null 2>&1; then
+  NFPM="$(command -v nfpm)"
+fi
+
 for ARCH in $ARCHES; do
   EXT=""
   [ "$OS" = "windows" ] && EXT=".exe"
@@ -37,8 +45,9 @@ for ARCH in $ARCHES; do
     go build -tags headless -trimpath -buildvcs=false \
     -ldflags="-w -s" -o "$OUT" .
 
-  # 留一份在 bin/ 下，方便本机直接跑（macOS 上 ./bin/weft-headless status 之类的）
-  if [ "$OS" = "$(go env GOOS)" ] && [ "$ARCH" = "$(go env GOARCH)" ]; then
+  # bin/weft-headless 是 nfpm 的源文件，也是本机直接跑的那份：
+  # 交叉编 arch64 时也要覆盖成这一份，不然打出来的包是上一个架构的二进制
+  if [ "$OS" = "linux" ] || { [ "$OS" = "$(go env GOOS)" ] && [ "$ARCH" = "$(go env GOARCH)" ]; }; then
     cp "$OUT" "bin/weft-headless"
   fi
 
@@ -56,9 +65,32 @@ for ARCH in $ARCHES; do
     rm -f "$OUT"
     echo "    $PKG"
   fi
+
+  if [ "$OS" = "linux" ] && [ -n "$NFPM" ]; then
+    ARCH="$ARCH" VERSION="$VER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p deb -t release/ >/dev/null
+    ARCH="$ARCH" VERSION="$VER" "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p rpm -t release/ >/dev/null
+    # 多架构时这一轮会看到上一轮已经改过名的文件，跳过带 -linux- 的
+    for f in release/weft-node-*.rpm; do
+      [ -e "$f" ] || continue
+      case "$f" in *-linux-*) continue ;; esac
+      mv "$f" "release/weft-node-${VER}-linux-${ARCH}.rpm"
+    done
+    # deb 的版本号里带 revision（1.0.0-1），文件名跟打包时给的不完全一样，
+    # 这里按实际产物报，别让提示里的路径点不到文件
+    for f in release/weft-node_*_"${ARCH}".deb; do
+      [ -e "$f" ] || continue
+      echo "    $f"
+    done
+    echo "    release/weft-node-${VER}-linux-${ARCH}.rpm"
+  fi
 done
 
 echo
-echo "服务器上："
-echo "  tar xzf weft-${VER}-${OS}-*.tar.gz && ./weft login --authkey <密钥> && ./weft serve"
+echo "服务器上（deb / rpm，装完即开机自启）："
+echo "  sudo apt install ./release/weft-node_*_amd64.deb"
+echo "  sudo weft login --control https://你的服务端 --authkey <密钥>"
+echo "  sudo systemctl start weft"
+echo
+echo "或者直接用 tar.gz："
+echo "  tar xzf release/weft-${VER}-linux-*.tar.gz && ./weft login --authkey <密钥> && ./weft serve"
 echo "  要开机自启：sudo ./weft service install"

@@ -358,9 +358,23 @@ https://github.com/boothua-cloud/Weft-Desk/releases/tag/v0.1.5
     - 目标端口 <1024 时本地端口整体 +10000（22 → 10022），否则非 root 绑不上；
     - 未连隧道时 `status` 不说「收文件 开」而说「开（4161，未监听）」，靠 `XferListen`；
     - 节点没跑时 `status` 提示「先执行 weft serve，或 systemctl start weft」，不再只报读不到 token。
-  - 打包：CI 的 Linux job 多编一份 headless，单独出 `weft-<ver>-linux-<arch>-headless.tar.gz`，
-    不进 deb/rpm（那两个依赖 gtk3 + webkit，装服务器上是白拖）；包内二进制改回叫 `weft`，
-    跟 CLI 提示语、systemd unit 对齐。本机可用 `scripts/build-headless.sh [os] [arch...]` 交叉编。
+  - 打包：CI 的 Linux job 多编一份 headless，出 `weft-<ver>-linux-<arch>-headless.tar.gz`；
+    包内二进制改回叫 `weft`，跟 CLI 提示语、systemd unit 对齐。
+    本机可用 `scripts/build-headless.sh [os] [arch...]` 交叉编。
+  - 服务器版有自己的 deb / rpm（`build/linux/nfpm/nfpm-node.yaml`，包名 `weft-node`）：
+    静态二进制零运行时依赖，只 `Depends: ca-certificates`；桌面版那两份配置依赖
+    gtk3 + webkit，装服务器上是白拖，所以一直分两套。两者 `Conflicts: weft`，
+    同一台机器只能留一个，否则两个节点抢同一张网卡。
+  - 装完不用再手动 `service install`：unit 随包落在 `/usr/lib/systemd/system/weft.service`，
+    postinstall 做 `daemon-reload` + `enable`，配置已存在就顺手 `restart`。
+    unit 带 `ConditionPathExists=/etc/weft/config.json`，没配置时开机直接跳过，
+    不会每 3 秒重启一次刷满 journal；`weft login` 写完配置再 `systemctl start weft`。
+    prerm 里 stop + disable（此时 unit 还在，`systemctl disable` 才认得出这个名字），
+    postrm 只 `daemon-reload` + `reset-failed`，不动 `/etc/weft` 和 `/var/lib/weft`。
+  - 迁移坑：旧版手动 `service install` 留下的 `/etc/systemd/system/weft.service`
+    优先级高于包里的这份，postinstall 检测到会提示删掉，否则以后改包里的 unit 不生效。
+  - `weft service install` 检测到包内 unit 时不再往 `/etc/systemd/system` 写一份，
+    只负责 enable，避免两份 unit 越走越远。
   - 验：`version` / `help` / `login`（落盘 0600）/ `status` / `status --json` /
     `forward add`（真在 127.0.0.1:10022 监听）/ `received` 全通；
     macOS 上跑 `service install` 正确拒绝并说明只支持 Linux systemd；

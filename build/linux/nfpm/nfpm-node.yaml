@@ -1,0 +1,58 @@
+# nfpm 配置：打「无界面节点」的 .deb / .rpm（服务器用）
+#
+# 和 nfpm.yaml（桌面版）是两份配置，不要合并：
+# - 桌面版依赖 gtk3 + webkit2gtk，装到服务器上是白拖几百兆
+# - 服务器版二进制是 CGO_ENABLED=0 + -tags headless 的静态文件，零运行时依赖
+# - 包名用 weft-node，与桌面版 weft 冲突（同一台机器上两个节点会抢同一张网卡）
+#
+# 装完不用再手动 weft service install：unit 就在包里，postinstall 负责
+# daemon-reload + enable。配置还没写时 unit 靠 ConditionPathExists 静默待命。
+name: "weft-node"
+arch: "${ARCH}"
+platform: "linux"
+version: "${VERSION}"
+section: "net"
+priority: "optional"
+maintainer: "Joey <boothua@boothua.cn>"
+description: |-
+  云栈 无界面节点（服务器用）。
+  不带界面、不依赖 GTK / WebKit，解压即可运行；装包后已配好 systemd 服务。
+  weft serve 在后台维护隧道，status / forward / send 等命令通过本机控制接口操作。
+vendor: "Joey"
+homepage: "https://github.com/boothua-cloud/Weft-Desk"
+release: "1"
+
+# 桌面版已经占了这个名字，两者不能共存：都会接管 TUN，互相踩路由
+conflicts:
+  - weft
+
+contents:
+  # 包里叫 weft-headless，装到系统上必须叫 weft：
+  # CLI 提示语、unit 的 ExecStart、文档里的命令全按 weft 写的
+  - src: "./bin/weft-headless"
+    dst: "/usr/bin/weft"
+    file_info:
+      mode: 0755
+  # unit 放 /usr/lib/systemd/system，Debian（usrmerge 之后）和 RHEL 都认这个位置
+  - src: "./build/linux/systemd/weft.service"
+    dst: "/usr/lib/systemd/system/weft.service"
+    file_info:
+      mode: 0644
+  - src: "./build/linux/nfpm/node-README.md"
+    dst: "/usr/share/doc/weft-node/README.md"
+    file_info:
+      mode: 0644
+
+# 静态二进制只依赖根证书：连 https 服务端要验证书链，精简镜像里常缺
+depends:
+  - ca-certificates
+
+overrides:
+  rpm:
+    depends:
+      - ca-certificates
+
+scripts:
+  postinstall: "./build/linux/nfpm/scripts/node-postinstall.sh"
+  preremove: "./build/linux/nfpm/scripts/node-preremove.sh"
+  postremove: "./build/linux/nfpm/scripts/node-postremove.sh"

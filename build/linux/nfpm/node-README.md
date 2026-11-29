@@ -1,0 +1,52 @@
+# 云栈 无界面节点
+
+装在服务器上，把机器接进你自己的 Headscale 网络。没有界面，靠命令操作。
+
+## 装完第一步
+
+安装包已经把 `weft.service` 放好并设成开机自启，只差一份配置：
+
+```sh
+sudo weft login --control https://你的服务端 --authkey <密钥>
+sudo systemctl start weft
+```
+
+`weft login` 写的是 `/etc/weft/config.json`（权限 600，里面有 Auth Key）。
+
+## 看状态
+
+```sh
+weft status              # 隧道、本机 100.x 地址、在线设备、转发、收文件
+weft status --json       # 给脚本用
+systemctl status weft
+journalctl -u weft -f    # 实时日志
+```
+
+## 常用命令
+
+```sh
+weft up / weft down                       连上 / 断开隧道
+weft forward add --target 192.168.1.10 --port 3306 --name 测试库
+weft forward list
+weft send 笔记本名 ~/backup.tar.gz        发给 tailnet 里另一台设备
+weft received                             看收到过哪些文件
+```
+
+收到的文件落在 `/var/lib/weft/inbox`。
+
+## 改服务参数
+
+不要直接改 `/usr/lib/systemd/system/weft.service`，升级包时会被覆盖。用：
+
+```sh
+sudo systemctl edit weft
+```
+
+## 卸载
+
+```sh
+sudo apt remove weft-node      # Debian / Ubuntu
+sudo dnf remove weft-node      # RHEL / Fedora
+```
+
+配置 `/etc/weft` 和数据 `/var/lib/weft` 会保留，要清干净自己删。

@@ -93,6 +93,7 @@ func usage() {
   received              看最近收到的文件
   service install       装成 systemd 服务（Linux）
   service uninstall     卸掉
+  service status        看服务在不在跑
   version               版本号
 
 所有命令都支持 --config <路径>，默认 root 是 /etc/weft/config.json，
@@ -254,7 +255,17 @@ func cmdLogin(args []string) error {
 	if cfg.AuthKey == "" {
 		fmt.Fprintln(out, "没有 Auth Key，首次连接会需要交互式授权（headscale 上生成一把再 --authkey 更省事）")
 	}
-	fmt.Fprintln(out, "接下来：weft serve（或 weft service install 装成服务）")
+	// 提示要跟实际装法对上：包安装的 unit 读的就是 /etc/weft/config.json，
+	// 用户自己的配置在 ~/.config/weft 下时，systemctl 拉起的服务看不到它
+	if abs, _ := filepath.Abs(g.config); abs == "/etc/weft/config.json" && systemdReady() {
+		if _, err := os.Stat(pkgUnitPath); err == nil {
+			fmt.Fprintln(out, "接下来：sudo systemctl start weft（已设为开机自启）")
+		} else {
+			fmt.Fprintln(out, "接下来：sudo weft service install")
+		}
+	} else {
+		fmt.Fprintln(out, "接下来：weft serve")
+	}
 	return nil
 }
 
@@ -704,20 +715,40 @@ func cmdService(args []string) error {
 	return fmt.Errorf("不认识的动作：%s", g.rest[0])
 }
 
-const unitPath = "/etc/systemd/system/weft.service"
+const (
+	unitPath = "/etc/systemd/system/weft.service"
+	// pkgUnitPath 是 deb / rpm 把 unit 放进去的位置。
+	// 包装过的话这里已经有文件，再往 /etc/systemd/system 写一份会把它遮住，
+	// 之后升级包改了 unit 也不生效，两份还会越走越远。
+	pkgUnitPath = "/usr/lib/systemd/system/weft.service"
+)
 
 func serviceInstall(cfgPath string) error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("要以 root 跑：sudo weft service install")
 	}
+	// 安装包已经带 unit 了，这里只负责启用
+	if _, err := os.Stat(pkgUnitPath); err == nil {
+		return enablePackagedUnit()
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
+	}
+	// systemd 里 ConditionPathExists 的相对路径是相对 / 算的，
+	// 传 $PWD 下的相对配置路径会判定成「不存在」，服务永远不启动
+	abs := cfgPath
+	if p, err := filepath.Abs(cfgPath); err == nil {
+		abs = p
 	}
 	unit := fmt.Sprintf(`[Unit]
 Description=Weft 无界面节点
 After=network-online.target
 Wants=network-online.target
+
+# 配置还没写就别启动：否则 serve 一上来找不到配置立刻退，
+# Restart=always 每 3 秒重试一次，journal 里刷满同一条错误
+ConditionPathExists=%s
 
 [Service]
 Type=simple
@@ -725,22 +756,64 @@ ExecStart=%s serve --config %s
 Restart=always
 RestartSec=3
 LimitNOFILE=1048576
+KillSignal=SIGTERM
+TimeoutStopSec=20
 
 [Install]
 WantedBy=multi-user.target
-`, exe, cfgPath)
+`, abs, exe, abs)
 	if err := os.WriteFile(unitPath, []byte(unit), 0o644); err != nil {
 		return err
 	}
-	for _, a := range [][]string{{"daemon-reload"}, {"enable", "--now", "weft"}} {
-		cmd := exec.Command("systemctl", a...)
-		cmd.Stdout, cmd.Stderr = out, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("systemctl %s 失败：%v", strings.Join(a, " "), err)
-		}
+	if err := runSystemctl("daemon-reload"); err != nil {
+		return err
+	}
+	if err := runSystemctl("enable", "--now", "weft"); err != nil {
+		return err
 	}
 	fmt.Fprintf(out, "已安装并启动：%s\n看状态：systemctl status weft\n看日志：journalctl -u weft -f\n", unitPath)
 	return nil
+}
+
+// enablePackagedUnit 对应「unit 由 deb / rpm 带进来」的情况：
+// 不重复写文件，只把它启用起来。配置已经在就直接拉起，没有就让 it 待在那儿。
+func enablePackagedUnit() error {
+	if !systemdReady() {
+		return fmt.Errorf("没检测到运行中的 systemd。容器里没有 PID 1，直接跑 weft serve")
+	}
+	if err := runSystemctl("daemon-reload"); err != nil {
+		return err
+	}
+	if err := runSystemctl("enable", "weft"); err != nil {
+		return err
+	}
+	if _, err := os.Stat("/etc/weft/config.json"); err == nil {
+		if err := runSystemctl("restart", "weft"); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "已重启 weft（配置在 /etc/weft/config.json）")
+	} else {
+		fmt.Fprintln(out, "已设为开机自启，还差一份配置：sudo weft login --control https://你的服务端")
+	}
+	fmt.Fprintf(out, "unit 由安装包提供：%s\n改参数用 systemctl edit weft，别直接改这个文件\n", pkgUnitPath)
+	return nil
+}
+
+func runSystemctl(args ...string) error {
+	cmd := exec.Command("systemctl", args...)
+	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("systemctl %s 失败：%v", strings.Join(args, " "), err)
+	}
+	return nil
+}
+
+// systemdReady 判断 PID 1 是不是 systemd。
+// 只看 systemctl 存在不够：容器里装了 systemd 但没起，调它只会报
+// "System has not been booted with systemd as init system"。
+func systemdReady() bool {
+	fi, err := os.Stat("/run/systemd/system")
+	return err == nil && fi.IsDir()
 }
 
 func serviceUninstall() error {

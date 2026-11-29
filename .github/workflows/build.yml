@@ -114,9 +114,24 @@ jobs:
           NFPM="$(go env GOPATH)/bin/nfpm"
           "$NFPM" package -f build/linux/nfpm/nfpm.yaml -p deb -t dist/
           "$NFPM" package -f build/linux/nfpm/nfpm.yaml -p rpm -t dist/
-          # rpm 的版本号会把连字符换成点（1.0.0-rc3 → 1.0.0.rc3），文件名统一一下
-          for f in dist/*.rpm; do
+          # rpm 的版本号会把连字符换成点（1.0.0-rc3 → 1.0.0.rc3），文件名统一一下。
+          # 只匹配 weft-<数字> 开头的，别把后面服务器的 weft-node-*.rpm 一起改了名
+          for f in dist/weft-[0-9]*.rpm; do
             [ -e "$f" ] && mv "$f" "dist/weft-${VER}-linux-${{ matrix.arch }}.rpm"
+          done
+
+      - name: 打包服务器版 deb、rpm
+        # 和桌面版是两份 nfpm 配置：服务器版零运行时依赖（静态二进制），
+        # 包内自带 weft.service，postinstall 直接 enable，装完不用再手动
+        # weft service install。包名用 weft-node，与桌面版冲突，避免同机抢网卡。
+        run: |
+          export ARCH="${{ matrix.arch }}"
+          export VERSION="$VER"
+          NFPM="$(go env GOPATH)/bin/nfpm"
+          "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p deb -t dist/
+          "$NFPM" package -f build/linux/nfpm/nfpm-node.yaml -p rpm -t dist/
+          for f in dist/weft-node-[0-9]*.rpm; do
+            [ -e "$f" ] && mv "$f" "dist/weft-node-${VER}-linux-${{ matrix.arch }}.rpm"
           done
           ls -la dist/
 
@@ -385,15 +400,36 @@ jobs:
           | Windows ARM64 | `weft-*-windows-arm64-setup.exe`（安装版）<br>`weft-*-windows-arm64.zip`（便携版） |
           | Linux x64 | `weft-*-linux-amd64.tar.gz` / `weft_*_amd64.deb` / `weft-*-linux-amd64.rpm` / `weft-*-linux-amd64.AppImage` |
           | Linux ARM64 | `weft-*-linux-arm64.tar.gz` / `weft_*_arm64.deb` / `weft-*-linux-arm64.rpm` / `weft-*-linux-arm64.AppImage` |
-          | Linux 无桌面（服务器 / 容器） | `weft-*-linux-amd64-headless.tar.gz` / `weft-*-linux-arm64-headless.tar.gz` |
+          | 服务器 / 容器 x64 | `weft-node_*_amd64.deb` / `weft-node-*-linux-amd64.rpm` / `weft-*-linux-amd64-headless.tar.gz` |
+          | 服务器 / 容器 ARM64 | `weft-node_*_arm64.deb` / `weft-node-*-linux-arm64.rpm` / `weft-*-linux-arm64-headless.tar.gz` |
 
-          deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。
+          桌面版的 deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。
           装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。
           发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新专用的中间产物，手动安装不用管它们。
 
-          `-headless` 包里只有 `weft-headless` 一个静态二进制，不依赖 GTK / WebKit，解压即可用：
-          `./weft-headless login --authkey <密钥>`、`./weft-headless serve`、`./weft-headless status`。
-          要开机自启就跑一次 `./weft-headless service install`（写 systemd unit，需要 root）。
+          ## 服务器版
+
+          `weft-node` 是同一套代码的无界面构建，静态二进制，不依赖 GTK / WebKit，也不带桌面图标。
+
+          ```sh
+          sudo apt install ./weft-node_1.0.0_amd64.deb     # 或 sudo dnf install ./weft-node-*.rpm
+          sudo weft login --control https://你的服务端 --authkey <密钥>
+          sudo systemctl start weft
+          ```
+
+          安装包已经把 `weft.service` 放好并设成开机自启，装完只差一份配置。
+          没配置时服务不会启动（`ConditionPathExists`），所以先装后配也不会刷错误日志。
+          `weft status` 看隧道，`weft forward add` 加端口转发，`weft send 设备名 文件` 发文件。
+
+          `-headless.tar.gz` 是不走包管理器的版本，解压出来只有一个 `weft` 二进制：
+
+          ```sh
+          tar xzf weft-1.0.0-linux-amd64-headless.tar.gz
+          ./weft login --control https://你的服务端 --authkey <密钥>
+          ./weft serve
+          ```
+
+          要开机自启再跑一次 `sudo ./weft service install`（写 systemd unit）。
 
           Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。
           EOF

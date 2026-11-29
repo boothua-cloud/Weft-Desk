@@ -1,0 +1,26 @@
+[Unit]
+Description=云栈 无界面节点
+Documentation=https://github.com/boothua-cloud/Weft-Desk
+After=network-online.target
+Wants=network-online.target
+
+# 配置还没写就不启动。否则 serve 一上来找不到配置立刻退，
+# Restart=always 会每 3 秒重试一次，journal 里刷满同一条错误。
+# 跑完 weft login 写好 /etc/weft/config.json 之后 systemctl start weft 即可。
+ConditionPathExists=/etc/weft/config.json
+
+[Service]
+Type=simple
+# 建 TUN 设备、写路由表都要 root，这里不能降权
+User=root
+ExecStart=/usr/bin/weft serve --config /etc/weft/config.json
+Restart=always
+RestartSec=3
+# 一台机器可能同时挂着几百个 ssh / 数据库连接，默认 1024 不够用
+LimitNOFILE=1048576
+# serve 收到 SIGTERM 会先关隧道再退出，给它一点时间
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target
