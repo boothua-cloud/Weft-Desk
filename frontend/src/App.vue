@@ -12,9 +12,7 @@ import Acl from './views/Acl.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
 import TerminalView from './views/Terminal.vue'
-import Diagnose from './views/Diagnose.vue'
-import Audit from './views/Audit.vue'
-import Settings from './views/Settings.vue'
+import SettingsWindow from './components/SettingsWindow.vue'
 import InfoDialog from './components/InfoDialog.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
@@ -81,7 +79,6 @@ const menuOpen = ref(false)
 // 侧栏带着 backdrop-filter，遮罩留在里面只能盖住侧栏自己，
 // 所以遮罩挂到最外层，点页面任何地方都能收起来
 function closeMenus() { switchOpen.value = false; menuOpen.value = false }
-function closeMenu() { menuOpen.value = false }
 // 两个菜单只能开一个：切换服务端和「更多」都在左下角，
 // 同时弹出来会叠在一起，还得挨个点掉
 function toggleSwitch() {
@@ -93,9 +90,15 @@ function toggleMore() {
   menuOpen.value = !menuOpen.value
 }
 function pickPage(key: string) { closeMenus(); page.value = key }
-function refreshFromMenu() {
-  closeMenu()
-  refreshAll()
+
+// 设置不再是侧栏里的一页，而是从「更多」打开的窗口：左边分栏，右边内容。
+// 诊断、记录原来也是藏在菜单里的三行，现在都收进这个窗口
+const settingsOpen = ref(false)
+const settingsSec = ref('conn')
+function openSettings(sec = 'conn') {
+  closeMenus()
+  settingsSec.value = sec
+  settingsOpen.value = true
 }
 // 出问题时最常用的动作：把版本、配置、自检、日志打成一个包，
 // 生成过程不再发网络请求，断网也能出
@@ -158,6 +161,9 @@ function onGlobalKey(e: KeyboardEvent) {
 }
 function openPalette(key: string) {
   paletteOpen.value = false
+  if (key === 'settings') { openSettings('conn'); return }
+  if (key === 'diagnose') { openSettings('diag'); return }
+  if (key === 'audit') { openSettings('audit'); return }
   page.value = key
 }
 
@@ -215,15 +221,9 @@ const nav = computed(() => {
   })
   return groups
 })
-// 诊断、记录、设置这三页不是天天点的，归到「更多」里。侧栏只留日常要用的，
-// 以后再加功能也不至于把导航拉成一长条
-const morePages = [
-  { key: 'diagnose', label: '连接诊断' },
-  { key: 'audit', label: '操作记录' },
-  { key: 'settings', label: '连接设置' },
-]
-// 当前页在「更多」里的时候，那枚按钮自己亮起来，不然侧栏看不出人在哪
-const moreActive = computed(() => morePages.some((p) => p.key === page.value))
+// 诊断、记录、设置以前是三行菜单项，现在只剩「更多 → 设置」这一项，
+// 点开是带左栏的设置窗口。侧栏只留日常要用的，以后再加功能也不至于拉成长条
+const moreActive = computed(() => settingsOpen.value)
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '总览'], devices: ['服务端管理', '设备管理'],
@@ -232,11 +232,9 @@ const meta: Record<string, [string, string]> = {
   api: ['服务端管理', '密钥管理'], acl: ['服务端管理', 'ACL 策略'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'],
-  diagnose: ['工作台', '连接诊断'], audit: ['工作台', '操作记录'],
-  settings: ['设置', '连接设置'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
-const fixedLayout = computed(() => ['devices', 'users', 'keys', 'api', 'apps', 'acl', 'diagnose', 'audit'].includes(page.value))
+const fixedLayout = computed(() => ['devices', 'users', 'keys', 'api', 'apps', 'acl'].includes(page.value))
 const crumb = computed(() => meta[page.value]?.[0] ?? '总览')
 const title = computed(() => meta[page.value]?.[1] ?? '总览')
 const manageTab = computed(() => ['devices', 'users', 'keys', 'api'].includes(page.value) ? page.value : 'devices')
@@ -371,9 +369,15 @@ onMounted(async () => {
       if (target === 'about' || target === 'help') info.value = target
       else if (target === 'update') openUpdate()
       else if (target === 'profile-new') {
-        page.value = 'settings'
+        openSettings('conn')
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('weft:open-profile')), 900)
-      } else if (['overview', 'apps', 'terminal', 'forwards', 'acl', 'devices', 'routes', 'users', 'keys', 'api', 'settings'].includes(target)) {
+      } else if (target === 'diagnose') {
+        openSettings('diag')
+      } else if (target === 'audit') {
+        openSettings('audit')
+      } else if (target === 'settings') {
+        openSettings('conn')
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         if (managePages.includes(target) && !hasAPIKey.value) {
           const why = state.value?.apiKeyIssue
           notify(why
@@ -393,7 +397,7 @@ onMounted(async () => {
     offUpdate = Events.On('weft:update-available', (ev) => {
       const v = (ev?.data as any)?.latestVersion
       updateHint.value = true
-      notify(v ? `有新版本 v${v}，去「更多 → 检查更新」` : '有新版本，去「更多 → 检查更新」')
+      notify(v ? `有新版本 v${v}，去「更多 → 设置 → 关于」里更新` : '有新版本，去「更多 → 设置 → 关于」里更新')
     })
   } catch { /* 忽略 */ }
 
@@ -533,30 +537,13 @@ onUnmounted(() => {
           </button>
           <template v-if="menuOpen">
             <div class="menu-panel">
-              <button v-for="p in morePages" :key="p.key" class="menu-item"
-                      :class="{ on: page === p.key }" @click="pickPage(p.key)">
-                <span>{{ p.label }}</span>
-              </button>
-              <div class="menu-sep"></div>
-              <button class="menu-item" @click="refreshFromMenu">
-                <span>刷新数据</span><small>⌘R</small>
-              </button>
-              <button class="menu-item" @click="exportBundle">
-                <span>生成诊断包</span>
-              </button>
-              <div class="menu-sep"></div>
-              <button class="menu-item" @click="toggleTheme">
-                <span>{{ darkMode ? '切换到亮色' : '切换到暗色' }}</span>
-              </button>
-              <button class="menu-item" @click="menuOpen = false; info = 'help'">
-                <span>帮助手册</span>
-              </button>
-              <button class="menu-item" @click="openUpdate">
-                <span>检查更新<i v-if="updateHint" class="menu-dot"></i></span>
-                <small>v{{ state?.appVersion || '' }}</small>
-              </button>
-              <button class="menu-item" @click="menuOpen = false; info = 'about'">
-                <span>关于云栈</span><small>v{{ state?.appVersion || '' }}</small>
+              <button class="menu-item" @click="openSettings('conn')">
+                <span style="display:flex;align-items:center;gap:8px">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor"
+                       stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path :d="icons.settings" /></svg>
+                  设置
+                </span>
+                <small>v{{ state?.appVersion || '' }}<i v-if="updateHint" class="menu-dot"></i></small>
               </button>
             </div>
           </template>
@@ -593,15 +580,19 @@ onUnmounted(() => {
         <Acl v-else-if="page === 'acl'" :state="state" @notify="notify" />
         <Apps v-else-if="page === 'apps'" :state="state" @notify="notify" />
         <Forwards v-else-if="page === 'forwards'" :state="state" @notify="notify" />
-        <Diagnose v-else-if="page === 'diagnose'" :state="state" @notify="notify" @navigate="page = $event" />
-        <Audit v-else-if="page === 'audit'" @notify="notify" />
-        <Settings v-else :state="state" @refresh="refresh" @notify="notify" />
+        <Overview v-else :state="state" @refresh="refresh" @notify="notify"
+                  @navigate="page = $event" />
         </template>
       </div>
     </main>
 
     <div v-if="switchOpen || menuOpen" class="menu-mask" @click="closeMenus"></div>
 
+    <SettingsWindow v-if="settingsOpen" v-model:section="settingsSec" :state="state"
+                    @close="settingsOpen = false" @notify="notify" @refresh="refresh"
+                    @navigate="(p: string) => { settingsOpen = false; page = p }"
+                    @open-update="openUpdate" @open-help="info = 'help'"
+                    @bundle="exportBundle" />
     <InfoDialog v-if="info" :kind="info" :state="state" @close="info = ''"
                 @check-update="openUpdate" />
     <UpdateDialog v-if="updateOpen" :state="state" @close="updateOpen = false" @notify="notify" />

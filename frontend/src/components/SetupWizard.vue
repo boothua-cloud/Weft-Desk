@@ -29,7 +29,7 @@ const titles = ['服务端地址', '两把钥匙', '检查一下']
 const leads = [
   '填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。',
   '都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。',
-  '先确认这个地址真的连得上。连不上也不用重来，可以在「更多 → 连接设置」里改。',
+  '先确认这个地址真的连得上。连不上也不用重来，可以在「更多 → 设置」里改。',
 ]
 
 const plainHTTP = computed(() => /^http:\/\//i.test(baseURL.value.trim()))
@@ -184,7 +184,7 @@ async function connect() {
           </div>
           <p class="wiz-check-text">{{ testText || (testing ? '稍等，正在握手…' : '') }}</p>
           <p v-if="!testing && !testOk" class="wiz-hint">
-            地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去「更多 → 连接设置」里慢慢改。
+            地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去「更多 → 设置」里慢慢改。
           </p>
         </div>
 

@@ -44,7 +44,7 @@ const PAGES: { key: string; label: string }[] = [
   { key: 'forwards', label: '端口转发' },
   { key: 'diagnose', label: '连接诊断' },
   { key: 'audit', label: '操作记录' },
-  { key: 'settings', label: '连接设置' },
+  { key: 'settings', label: '设置' },
 ]
 
 const items = computed<Item[]>(() => {

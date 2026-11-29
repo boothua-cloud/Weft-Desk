@@ -24,7 +24,11 @@ if [ -d "$DST" ]; then
   done
   pkill -f "$EXE" >/dev/null 2>&1 || true
   sleep 0.3
-  rm -rf "$DST"
+  # 先把旧的挪走再删：万一删不干净（权限、占用），新包也还能装上去，
+  # 不会出现「旧的删了一半、新的没进来」这种两头空的状态
+  OLD="$(mktemp -d /tmp/weft-app-old.XXXXXX)"
+  mv "$DST" "$OLD/" 2>/dev/null || rm -rf "$DST" 2>/dev/null || true
+  rm -rf "$OLD" >/dev/null 2>&1 || true
 fi
 
 cp -R "$SRC" "$DST"

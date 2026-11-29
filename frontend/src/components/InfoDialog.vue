@@ -105,7 +105,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
                 已经配过服务端的机器不会被打扰。
               </p>
               <p style="margin-top:8px">
-                不用向导的话，在「更多 → 连接设置 → 服务端」点<span class="hl">编辑</span>（或「+ 新增服务端」）打开表单：
+                不用向导的话，在「更多 → 设置」的「连接」里点<span class="hl">编辑</span>（或「+ 新增服务端」）打开表单：
                 填服务端地址，比如 <span class="mono">https://hs.example.com</span>；Hostname 是本机在 tailnet 里的名字，可留空。
               </p>
               <figure class="shot">
@@ -455,18 +455,25 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             </section>
 
             <section class="help-sec" id="help-s12">
-              <h4><span class="step">12</span>连接设置</h4>
+              <h4><span class="step">12</span>设置</h4>
               <p>
-                这页在左下角「更多」里。上半部分是服务端列表：可以放多个 Headscale，点「切换」切过去，也支持编辑、重命名、删除。
+                点左下角<span class="hl">「更多 → 设置」</span>打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。
+                分<span class="hl">连接</span>、<span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">关于</span>四栏，
+                按 esc 或点窗口外面关掉。
+              </p>
+              <p style="margin-top:8px">
+                「连接」里上半部分是服务端列表：可以放多个 Headscale，点「切换」切过去，也支持编辑、重命名、删除。
                 每个服务端有独立的节点身份和凭证，切换时断开隧道再重连，不会把上一个 tailnet 的登录态带过去。
               </p>
               <figure class="shot">
-                <img src="/help/settings.png" alt="连接设置" />
-                <figcaption>连接设置：服务端、系统助手、外观和启动项</figcaption>
+                <img src="/help/settings.png" alt="设置" />
+                <figcaption>设置：服务端、系统助手、外观和启动项</figcaption>
               </figure>
-              <p style="margin-top:10px">下面的分组：</p>
+              <p style="margin-top:10px">「连接」里下面的分组：</p>
               <ul>
                 <li><b>系统助手</b>：装一次之后建虚拟网卡、改路由都不再弹管理员密码；不需要就点「移除」，之后恢复每次授权。</li>
+                <li><b>本地名字解析</b>：把设备名写进 /etc/hosts，终端里直接 ssh 设备名。</li>
+                <li><b>接收预览版本</b>：打开后检查更新也会提示预览版；装的是预览版时，这里能退回最近的正式版。</li>
                 <li><b>外观主题</b>：跟随系统 / 亮色 / 暗色，左下角那排按钮里的太阳/月亮也能切。</li>
                 <li><b>开机自动连接</b>：登录后自动拉起并连上隧道。</li>
                 <li><b>断线自动重连</b>：网络恢复后自己重连，不用手动点。</li>
@@ -477,17 +484,16 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
             <section class="help-sec" id="help-s13">
               <h4><span class="step">13</span>左下角那组按钮与快捷键</h4>
               <p>
-                <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，
-                <span class="hl">连接诊断</span>、<span class="hl">操作记录</span>、<span class="hl">连接设置</span>
-                收在底部「更多」里，跟刷新数据、生成诊断包、切换主题、帮助手册、检查更新放在一起；
-                人停在这三页的时候，「更多」那颗按钮会自己亮起来。
+                <span class="hl">搜索框</span>在侧栏最上面，点一下打开命令面板。导航只放日常那几页，剩下的都收在左下角
+                <span class="hl">「更多 → 设置」</span>里：连接、连接诊断、操作记录、关于，点进去是一个带左栏的窗口，
+                左侧换栏、右侧看内容，不用来回跳页。
               </p>
               <p style="margin-top:8px">
                 侧栏最下面是当前<span class="hl">服务端</span>：名字、绿点（连接状态），点开可以切换服务端，
                 菜单底部是「管理服务端…」。它下面一排三枚按钮——主题、刷新、<span class="hl">更多</span>。
               </p>
               <p style="margin-top:8px">
-                侧栏收起时只剩状态点和「更多」，刷新和主题都在那个菜单里，搜索缩成一枚放大镜。
+                侧栏收起时只剩状态点和「更多」，搜索缩成一枚放大镜。
               </p>
               <p style="margin-top:8px">
                 点搜索框或者按 <span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> 打开<span class="hl">命令面板</span>：
@@ -497,7 +503,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : '托盘菜单「退出�
               <p style="margin-top:8px">
                 窗口内 <span class="mono">F12</span> / <span class="mono">⌘⌥I</span> 打开 WebView 调试器。
                 <template v-if="isMac">快捷键：<span class="mono">⌘K</span> 命令面板，<span class="mono">⌘R</span> 刷新数据，<span class="mono">⌘W</span> 收起窗口，<span class="mono">⌘Q</span> 退出。</template>
-                <template v-else>刷新、主题、退出都在「更多」菜单和托盘菜单里，命令面板是 Ctrl+K。</template>
+                <template v-else>刷新和主题在左下角那排图标上，退出在托盘菜单里，命令面板是 Ctrl+K。</template>
               </p>
             </section>
 
