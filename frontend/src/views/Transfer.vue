@@ -40,7 +40,6 @@ const msg = ref('')
 const bad = ref(false)
 const showToken = ref(false)
 const port = ref(4160)
-const openSelf = ref(false)
 const openScope = ref<'' | ScopeID>('')
 const peerMenu = ref(false)
 
@@ -100,12 +99,6 @@ function lastChange(id: ScopeID) {
 
 const remoteN = computed(() => (remote.value?.items ?? [])
   .filter(i => scopeOn.value.includes(i.scope as ScopeID)).length)
-
-const statusText = computed(() => {
-  if (!info.value?.enabled) return '本机不对外'
-  if (!info.value.listening) return '等着隧道'
-  return `本机可被读取 · ${info.value.selfIP || '100.x'}:${info.value.port}`
-})
 
 const tokenShown = computed(() => {
   const t = info.value?.token ?? ''
@@ -189,21 +182,6 @@ watch([target, mode, code], () => {
   remote.value = null
   pickedRemote.value = []
 })
-
-function toggleSelf() {
-  if (!info.value?.enabled) return
-  openSelf.value = !openSelf.value
-  if (openSelf.value) refreshInfo()
-}
-
-async function refreshInfo() {
-  try {
-    info.value = await api.syncInfo()
-    port.value = info.value.port || 4160
-  } catch (err: any) {
-    say(err?.message ?? String(err), true)
-  }
-}
 
 function checkTarget() {
   if (!target.value.trim()) { say('先填对方地址', true); return false }
@@ -294,7 +272,6 @@ async function toggleEnabled() {
   const next = !(info.value?.enabled ?? false)
   try {
     info.value = await api.setSync(next, port.value || 4160)
-    if (!next) openSelf.value = false
     await load()
   } catch (err: any) {
     emit('notify', '设置失败：' + (err?.message ?? err))
@@ -355,6 +332,23 @@ function fmtWhen(raw: string): string {
   return d.getFullYear() === new Date().getFullYear() ? md : `${d.getFullYear()}-${md}`
 }
 
+// 侧栏只放得下月日，年份和时分在记录页里看
+function shortDay(raw: string): string {
+  const d = new Date(raw)
+  if (Number.isNaN(d.getTime())) return raw.slice(0, 5)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+
+// 侧栏窄，只留「+4 改1」这种；跳过几条在记录页看
+function sideSummary(l: SyncLog) {
+  if (!l.ok) return '失败'
+  const bits: string[] = []
+  if (l.added) bits.push(`+${l.added}`)
+  if (l.updated) bits.push(`改${l.updated}`)
+  return bits.length ? bits.join(' ') : '一致'
+}
+
 function logScopes(l: SyncLog) {
   const list = (l.scopes ?? []).map(id => SCOPES.find(s => s.id === id)?.label ?? id)
   return list.length ? list.join('、') : '全部'
@@ -395,7 +389,8 @@ function clearLog() {
       </button>
     </div>
 
-    <template v-if="tab === 'run'">
+    <div v-if="tab === 'run'" class="cols">
+      <div class="pane">
       <!-- 对方与授权 -->
       <div class="bar">
         <div class="peer-wrap">
@@ -494,27 +489,51 @@ function clearLog() {
         </div>
       </div>
 
-      <!-- 本机 -->
-      <div class="status">
-        <span class="dot" :class="info?.enabled ? (info?.listening ? 'ok' : 'warn') : 'off'"></span>
-        <button class="link" @click="toggleSelf">{{ statusText }}</button>
-        <button class="switch" style="margin-left:auto" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
       </div>
 
-      <div v-if="openSelf && info?.enabled" class="self">
-        <div class="self-row">
-          <input class="input mono" readonly :value="tokenShown" style="width:232px" />
-          <button class="btn sm ghost" @click="showToken = !showToken">{{ showToken ? '隐藏' : '显示' }}</button>
-          <button class="btn sm ghost" :disabled="!info?.token" @click="copyToken">复制</button>
-          <button class="btn sm ghost" @click="rotateToken">换一个</button>
+      <!-- 本机：常驻一栏，不藏着 -->
+      <aside class="me">
+        <div class="me-head">
+          <span class="dot" :class="info?.enabled ? (info?.listening ? 'ok' : 'warn') : 'off'"></span>
+          <b>本机</b>
+          <button class="switch" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
         </div>
-        <div class="self-row">
-          <span class="faint">端口</span>
-          <input class="input mono" type="number" v-model.number="port" style="width:80px" @change="savePort" />
-          <span class="faint" style="font-size:11px">{{ info?.error || '' }}</span>
+
+        <template v-if="info?.enabled">
+          <div class="me-row">
+            <span>地址</span>
+            <code>{{ info.selfIP || '100.x' }}:{{ info.port }}</code>
+          </div>
+          <div class="me-row">
+            <span>同步码</span>
+            <code class="tk" :title="showToken ? '点一下藏起来' : '点一下显示'"
+                  @click="showToken = !showToken">{{ tokenShown }}</code>
+          </div>
+          <div class="me-acts">
+            <button class="mini" :disabled="!info?.token" @click="copyToken">复制</button>
+            <button class="mini" @click="rotateToken">换一个</button>
+          </div>
+          <div class="me-row">
+            <span>端口</span>
+            <input class="input mono port" type="number" v-model.number="port" @change="savePort" />
+          </div>
+          <p v-if="!info.listening" class="me-note">{{ info.error || '隧道还没连上' }}</p>
+        </template>
+        <p v-else class="me-note">打开后其他设备才能来取或写。</p>
+
+        <div v-if="logs.length" class="me-recent">
+          <div class="me-recent-head">
+            <span>最近传输</span>
+            <button class="mini" @click="tab = 'log'">全部</button>
+          </div>
+          <div v-for="l in logs.slice(0, 3)" :key="l.id" class="me-line">
+            <span class="t">{{ shortDay(l.at) }}</span>
+            <span class="d">{{ DIR_LABEL[l.dir] ?? l.dir }} {{ l.peer || '' }}</span>
+            <span class="r" :class="{ bad: !l.ok }">{{ sideSummary(l) }}</span>
+          </div>
         </div>
-      </div>
-    </template>
+      </aside>
+    </div>
 
     <!-- 记录 -->
     <template v-else>
@@ -555,8 +574,11 @@ function clearLog() {
 </template>
 
 <style scoped>
-.tp { display: flex; flex-direction: column; gap: 10px; max-width: 780px; padding-bottom: 8px; }
+.tp { display: flex; flex-direction: column; gap: 10px; max-width: 1160px; padding-bottom: 8px; }
 .tabs { margin-bottom: 2px; }
+/* 主列放表和操作，右列常驻本机状态：宽窗口下不再大片留白 */
+.cols { display: grid; grid-template-columns: minmax(0, 1fr) 262px; gap: 18px; align-items: start; }
+.pane { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .tab-num {
   display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px;
   background: var(--surface-3); color: var(--muted);
@@ -664,14 +686,45 @@ function clearLog() {
 .detail-empty.pad { padding: 20px 14px; }
 
 /* ---- 本机 ---- */
-.status { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0; }
-.status .link {
-  border: 0; background: none; padding: 0; color: var(--muted);
-  font: inherit; font-size: 11.5px; cursor: pointer;
+.me {
+  display: flex; flex-direction: column; gap: 9px;
+  padding: 12px 13px 13px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
 }
-.status .link:hover { color: var(--text); }
-.self { padding: 0 2px; display: flex; flex-direction: column; gap: 8px; }
-.self-row { display: flex; align-items: center; gap: 6px; }
+.me-head { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.me-head b { font-weight: 600; }
+.me-head .switch { margin-left: auto; }
+.me-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; min-width: 0; }
+.me-row > span { flex: none; width: 38px; font-size: 10.5px; color: var(--faint); }
+.me-row code {
+  min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.me-row .tk { cursor: pointer; letter-spacing: .04em; }
+.me-row .tk:hover { color: var(--brand); }
+.me-acts { display: flex; align-items: center; gap: 12px; padding-left: 46px; }
+.me-acts .mini:disabled { color: var(--faint); cursor: default; text-decoration: none; }
+.me-row .port { width: 74px; height: 26px; font-size: 11px; }
+.me-note { margin: 0; font-size: 11px; color: var(--faint); line-height: 1.55; }
+.me-recent {
+  display: flex; flex-direction: column; gap: 2px;
+  margin-top: 3px; padding-top: 10px; border-top: 1px solid var(--line-soft);
+}
+.me-recent-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 3px; font-size: 10.5px; color: var(--faint);
+}
+.me-line {
+  display: flex; align-items: center; gap: 7px;
+  height: 21px; font-size: 10.5px; color: var(--muted);
+}
+.me-line .t { flex: none; font-family: var(--mono); color: var(--faint); }
+.me-line .d {
+  flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.me-line .r { flex: none; color: var(--faint); font-variant-numeric: tabular-nums; }
+.me-line .r.bad { color: var(--danger); }
 
 /* ---- 记录 ---- */
 .log-bar { display: flex; align-items: center; }
@@ -695,6 +748,13 @@ function clearLog() {
 .err-text { grid-column: 4 / 5; font-size: 11px; color: var(--danger); line-height: 1.6; word-break: break-word; }
 .tag { margin: 0; font-size: 10px; padding: 1px 7px; }
 
+@media (max-width: 1000px) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  .me { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .me-head { width: 100%; }
+  .me-note { width: 100%; }
+  .me-recent { width: 100%; margin-top: 0; padding-top: 0; border-top: 0; }
+}
 @media (max-width: 880px) {
   .line.data { grid-template-columns: 20px 1fr 44px 44px 20px; }
   .line.data .when { display: none; }
