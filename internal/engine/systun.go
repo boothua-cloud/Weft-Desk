@@ -73,6 +73,8 @@ type systemTUNEngine struct {
 	// proxyTUN 是本机接管默认路由的那块第三方隧道网卡（clash 之类）。
 	// 连不上服务端时它是第一嫌疑，界面上要说出来。
 	proxyTUN string
+	// selfTUN 是我们自己建的网卡名。默认路由指向它时不能当成第三方代理。
+	selfTUN string
 	// peerCache 是最近一次成功读到的对端列表。Status 偶尔超时或报错，
 	// 有了它就不用把整列设备清空再等三秒长回来。
 	peerCache []model.PeerInfo
@@ -109,6 +111,54 @@ func (e *systemTUNEngine) syncBindPolicy() {
 	netns.SetDisableBindConnToInterface(log.Printf, off)
 	if off {
 		hlog("检测到 TUN 代理（%s）接管默认路由，出站不绑默认网卡", proxy)
+	}
+}
+
+// refreshProxyTUN 重新看一眼默认路由落在哪块网卡，有变化就改绑定策略。
+//
+// 只在 Up 时探一次不够：梯子可能比本应用起得晚，或者连上之后才打开。
+// 那种情况下第一次探测拿到的是物理网卡，等代理把路由装好时早就探完了，
+// 于是出站仍然被绑在物理网卡上，控制连接被代理劫走之后回不来。
+//
+// 返回当前的第三方隧道网卡名（没有就是空串）。
+func (e *systemTUNEngine) refreshProxyTUN() string {
+	name, _ := egressInterface("1.1.1.1")
+	if !tunnelLike(name) {
+		name = ""
+	}
+	e.mu.Lock()
+	// 默认路由指向自己那张网卡时不算代理（用了出口节点就是这种情况）
+	if e.selfTUN != "" && name == e.selfTUN {
+		name = ""
+	}
+	prev := e.proxyTUN
+	e.proxyTUN = name
+	e.mu.Unlock()
+
+	if name == prev {
+		return name
+	}
+	e.syncBindPolicy()
+	if name == "" {
+		hlog("默认路由不再经过第三方 TUN，出站恢复绑定默认网卡")
+	}
+	return name
+}
+
+// watchProxyTUN 持续盯着默认路由，直到隧道关掉。
+//
+// 每 5 秒一次 route 查询，开销可以忽略；换来的是梯子中途开关时策略能跟上，
+// 不用让用户断开重连一次。
+func (e *systemTUNEngine) watchProxyTUN(ctx context.Context) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			e.refreshProxyTUN()
+		}
 	}
 }
 
@@ -436,14 +486,14 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	// 会把控制连接绑到代理的 utun 上：包进了代理的用户态栈，回程没人接，
 	// 表现就是死活连不上服务端。这里改成普通应用的走法，交给系统路由，
 	// 让代理按自己的规则转发（浏览器在同样的环境下是能用的）。
-	proxyTUN := ""
-	if name, _ := egressInterface("1.1.1.1"); tunnelLike(name) {
-		proxyTUN = name
+	//
+	// 梯子刚打开时路由可能还没装好，探到的是物理网卡。给它两秒，等它配完。
+	if e.refreshProxyTUN() == "" {
+		for i := 0; i < 5 && e.ProxyTUN() == ""; i++ {
+			time.Sleep(400 * time.Millisecond)
+			e.refreshProxyTUN()
+		}
 	}
-	e.mu.Lock()
-	e.proxyTUN = proxyTUN
-	e.mu.Unlock()
-	e.syncBindPolicy()
 
 	srv := &tsnet.Server{
 		Dir:       dir,
@@ -491,11 +541,13 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	}
 	e.srv, e.dev, e.router, e.cancel = srv, dev, router, cancel
 	e.subnet = sn
+	e.selfTUN = ifName
 	e.hostname, e.running, e.loginURL, e.lastErr = host, false, "", ""
 	e.since = time.Time{}
 	e.mu.Unlock()
 
 	go e.watchAuthURL(ctx, srv)
+	go e.watchProxyTUN(ctx)
 	go e.waitUp(ctx, srv, dev, router, sn)
 	return nil
 }
@@ -1037,6 +1089,7 @@ func (e *systemTUNEngine) Down() error {
 	e.running, e.selfIP, e.loginURL = false, "", ""
 	e.routes, e.skipped, e.since = nil, nil, time.Time{}
 	e.peerCache = nil
+	e.selfTUN = ""
 	proxy := e.proxy
 	e.mu.Unlock()
 
@@ -1053,8 +1106,14 @@ func (e *systemTUNEngine) Down() error {
 		cancel()
 	}
 	if srv != nil {
-		return srv.Close()
+		if err := srv.Close(); err != nil {
+			e.refreshProxyTUN()
+			return err
+		}
 	}
+	// 网卡拆完再探：断开后默认路由回到物理网卡，绑定策略跟着恢复，
+	// 别把开关留在关闭状态影响下一次连接。
+	e.refreshProxyTUN()
 	return nil
 }
 
