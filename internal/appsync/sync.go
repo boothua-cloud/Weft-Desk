@@ -141,6 +141,11 @@ func NormalizeToken(raw string) string {
 
 // ---------- 对端接口（本机是被拉取的一方） ----------
 
+// apiApps 是对端读写书签的路径。客户端和服务端两处必须用同一个常量：
+// 以前客户端只顾着拼主机和端口，请求落到根路径，对端 mux 没挂那儿，
+// 回一句 404 page not found，界面上看着像「对方没开同步」，其实人开着。
+const apiApps = "/v1/apps"
+
 func (s *Server) Mux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/info", s.guard(func(w http.ResponseWriter, r *http.Request) {
@@ -154,7 +159,7 @@ func (s *Server) Mux() http.Handler {
 			"enabled":  true,
 		})
 	}))
-	mux.HandleFunc("/v1/apps", s.guard(s.handleApps))
+	mux.HandleFunc(apiApps, s.guard(s.handleApps))
 	return mux
 }
 
@@ -227,7 +232,10 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 		if added+updated > 0 {
 			s.st.AddAudit("", "接收应用同步", fmt.Sprintf("来自 %s：新增 %d、更新 %d", p.Host, added, updated), nil)
 		}
-		writeJSON(w, model.SyncResult{Peer: p.Host, Added: added, Updated: updated, Skipped: skipped, Total: len(merged)})
+		// 回给自己的名字：推送那头的界面要显示「推到了哪台」，
+		// 回发送方的名字会变成「推到了我这台」
+		_, host := s.place()
+		writeJSON(w, model.SyncResult{Peer: host, Added: added, Updated: updated, Skipped: skipped, Total: len(merged)})
 
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
@@ -307,10 +315,13 @@ func (s *Server) request(method, target, token string, body []byte) ([]byte, err
 	if strings.TrimSpace(token) == "" {
 		return nil, fmt.Errorf("先填同步码")
 	}
-	u, err := URL(target)
+	base, err := URL(target)
 	if err != nil {
 		return nil, err
 	}
+	// URL 只补到主机和端口，路径要在这儿接上：对端的 mux 只挂 /v1/apps，
+	// 发到根路径拿到的是「404 page not found」，看着像对方没开同步
+	u := base + apiApps
 	var rd io.Reader
 	if body != nil {
 		rd = strings.NewReader(string(body))
@@ -339,6 +350,10 @@ func (s *Server) request(method, target, token string, body []byte) ([]byte, err
 		}
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
 			return nil, fmt.Errorf("%s", e.Error)
+		}
+		// 404 多半是那个端口上跑的不是云栈，或者版本老到没有这个接口
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("对方 %s 上没有同步接口（404）：确认那台设备开着「应用同步」，版本是 1.0.0 以上", base)
 		}
 		return nil, fmt.Errorf("对方返回 %s", resp.Status)
 	}
