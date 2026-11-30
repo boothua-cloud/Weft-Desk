@@ -6,8 +6,16 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { joinList, t } from '../i18n'
 
-defineProps<{ state: State | null }>()
+const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
+
+// 本机因为跟已有网卡同前缀而没装上的路由。这是「服务端批准了却访问不到」
+// 唯一说得通的解释，不能只写进日志：用户看不见就只会觉得网络坏了。
+const skippedRoutes = computed(() => props.state?.skipped ?? [])
+const showAllSkipped = ref(false)
+const shownSkipped = computed(() =>
+  showAllSkipped.value ? skippedRoutes.value : skippedRoutes.value.slice(0, 3),
+)
 
 const devices = ref<Device[]>([])
 const loadErr = ref('')
@@ -250,6 +258,20 @@ function approveAll() {
     </div>
     <div v-if="loadErr && !cacheInfo" class="notice warn" style="margin-bottom:14px">
       {{ t('管理接口没读到设备：{e}', { e: loadErr }) }}
+    </div>
+
+    <div v-if="skippedRoutes.length" class="notice info" style="margin-bottom:14px">
+      <div style="font-weight:600">
+        {{ t('本机有 {n} 段路由没装上，这些网段会走本地直连。', { n: skippedRoutes.length }) }}
+      </div>
+      <div v-for="s in shownSkipped" :key="s" class="mono" style="margin-top:5px">{{ s }}</div>
+      <button v-if="skippedRoutes.length > 3" class="link-btn" style="margin-top:5px"
+              @click="showAllSkipped = !showAllSkipped">
+        {{ showAllSkipped ? t('收起') : t('展开全部 {n} 条', { n: skippedRoutes.length }) }}
+      </button>
+      <div style="margin-top:6px">
+        {{ t('这些网段本机自己就能直达，隧道里再装一份会把原有路由顶掉，所以跳过了。确实要走隧道，就让通告方换一段不重叠的网段。') }}
+      </div>
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">

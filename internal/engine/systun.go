@@ -1030,7 +1030,9 @@ func splitConflicts(routes []netip.Prefix, local []localRoute) routePlan {
 		conflictWith := ""
 		for _, l := range local {
 			if l.prefix == r.Masked() {
-				conflictWith = l.String()
+				// 只写网卡名。这一行会原样出现在界面上，写成
+				// 「10.0.0.0/8（已被本机 10.0.0.0/8 (en0) 占用）」网段会重复一遍。
+				conflictWith = l.iface
 				break
 			}
 		}
@@ -1047,11 +1049,6 @@ func splitConflicts(routes []netip.Prefix, local []localRoute) routePlan {
 type localRoute struct {
 	prefix netip.Prefix
 	iface  string
-}
-
-// String 给跳过原因用：让用户知道是哪个网卡占了这段。
-func (l localRoute) String() string {
-	return fmt.Sprintf("%s (%s)", l.prefix, l.iface)
 }
 
 // localDirectPrefixes 列出本机已直连的网段（不含我们自己的 TUN）。

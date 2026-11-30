@@ -246,6 +246,13 @@ export const EN: Record<string, Translation> = {
   '全部离线': 'All offline',
   '还没有其他设备': 'No other devices yet',
   '{n} 段与本机冲突已跳过': { one: '{n} route skipped: conflicts with this machine', other: '{n} routes skipped: conflict with this machine' },
+  '本机有 {n} 段路由没装上，这些网段会走本地直连。': {
+    one: '{n} route could not be installed on this machine; that range goes direct.',
+    other: '{n} routes could not be installed on this machine; those ranges go direct.',
+  },
+  '展开全部 {n} 条': 'Show all {n}',
+  '这些网段本机自己就能直达，隧道里再装一份会把原有路由顶掉，所以跳过了。确实要走隧道，就让通告方换一段不重叠的网段。':
+    'This machine already reaches these ranges directly. Adding them to the tunnel would override the existing routes, so they were skipped. If you do need them over the tunnel, have the advertising machine use a range that does not overlap.',
   '全部按最长前缀生效': 'All applied by longest prefix',
   '运行时长': 'Uptime',
   '隧道保持中': 'Tunnel is up',
