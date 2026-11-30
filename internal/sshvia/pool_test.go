@@ -3,6 +3,7 @@ package sshvia
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/sshterm"
@@ -56,5 +57,55 @@ func TestPoolRejectsEmptyHost(t *testing.T) {
 	defer p.CloseAll()
 	if _, err := p.Dial(context.Background(), "", "tcp", "10.0.0.1:22"); err == nil {
 		t.Fatal("空跳板机 id 应该报错")
+	}
+}
+
+// 规则一启用就预热：没有业务流量也要有真实状态，界面不能一直写「还没连」。
+func TestWarmMarksDownWithoutTraffic(t *testing.T) {
+	var lookups int
+	p := New(func(id string) (sshterm.Target, sshterm.Auth, error) {
+		lookups++
+		return sshterm.Target{}, sshterm.Auth{}, lang.E("规则里的跳板机已经不在了")
+	}, nil)
+	defer p.CloseAll()
+
+	p.Warm("ssh-w")
+	p.Warm("ssh-w") // 重复调用不该再起一个协程
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st, _ := p.Status("ssh-w"); st == "down" {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	st, msg := p.Status("ssh-w")
+	if st != "down" || msg == "" {
+		t.Fatalf("预热失败后状态 = %q / %q，期望 down 且带原因", st, msg)
+	}
+	// 退避期内不该反复握手，否则跳板机那头看着像在爆破
+	time.Sleep(200 * time.Millisecond)
+	if lookups != 1 {
+		t.Fatalf("退避期内又握了一次手：%d 次", lookups)
+	}
+}
+
+// 规则删掉、改成直连或禁用之后，那条 SSH 长连接要跟着关掉。
+func TestKeepOnlyDropsUnused(t *testing.T) {
+	p := New(func(id string) (sshterm.Target, sshterm.Auth, error) {
+		return sshterm.Target{}, sshterm.Auth{}, lang.E("连不上")
+	}, nil)
+	defer p.CloseAll()
+
+	_, _ = p.Dial(context.Background(), "ssh-keep", "tcp", "10.0.0.1:22")
+	_, _ = p.Dial(context.Background(), "ssh-drop", "tcp", "10.0.0.1:22")
+	p.KeepOnly(map[string]bool{"ssh-keep": true})
+
+	// 条目被删掉之后 Status 回到 idle，等于「还没连过」
+	if st, _ := p.Status("ssh-drop"); st != "idle" {
+		t.Fatalf("没人用的跳板机该丢掉，实际状态 %q", st)
+	}
+	if st, _ := p.Status("ssh-keep"); st != "down" {
+		t.Fatalf("还在用的跳板机不该被丢掉，实际状态 %q", st)
 	}
 }

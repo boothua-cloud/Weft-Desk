@@ -52,6 +52,8 @@ type entry struct {
 	nextTry time.Time
 	started bool
 	closed  bool
+	// warming 表示已有协程在后台重连，别让每次同步再起一个
+	warming bool
 	// dialing 非 nil 表示有人正在握手，后来者等它结束再判断，
 	// 免得五条规则同时连一台跳板机就握手五次。
 	dialing chan struct{}
@@ -114,6 +116,66 @@ func (p *Pool) Status(hostID string) (state, errMsg string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.state, e.err
+}
+
+// Warm 提前把连接建起来。规则一启用就握手，界面上的「跳板机」状态
+// 立刻是真实结果，而不是「等第一条流量」时的「还没连」。
+// 失败按退避一直重试到连上或这条连接被丢掉，跳板机开机后能自己恢复。
+func (p *Pool) Warm(hostID string) {
+	if hostID == "" || p.isClosed() {
+		return
+	}
+	e := p.entry(hostID)
+	e.mu.Lock()
+	if e.warming || e.closed || e.client != nil {
+		e.mu.Unlock()
+		return
+	}
+	e.warming = true
+	e.mu.Unlock()
+	go func() {
+		defer func() {
+			e.mu.Lock()
+			e.warming = false
+			e.mu.Unlock()
+		}()
+		for {
+			if _, err := e.get(p); err == nil {
+				return
+			}
+			e.mu.Lock()
+			next, closed := e.nextTry, e.closed
+			e.mu.Unlock()
+			if closed || p.isClosed() {
+				return
+			}
+			wait := time.Until(next)
+			if wait < time.Second {
+				wait = time.Second
+			}
+			if wait > maxBackoff {
+				wait = maxBackoff
+			}
+			time.Sleep(wait)
+		}
+	}()
+}
+
+// KeepOnly 关掉不再被任何规则引用的跳板机连接。规则删了、改成直连、
+// 或者被禁用之后，那条 SSH 长连接没有理由继续挂在 tailnet 上。
+func (p *Pool) KeepOnly(ids map[string]bool) {
+	p.mu.Lock()
+	drop := make([]*entry, 0, len(p.ents))
+	for id, e := range p.ents {
+		if !ids[id] {
+			drop = append(drop, e)
+			delete(p.ents, id)
+		}
+	}
+	p.mu.Unlock()
+	for _, e := range drop {
+		e.close()
+	}
 }
 
 // Reset 丢掉一条连接：用户改了这台机器的地址、密码或指纹之后调，

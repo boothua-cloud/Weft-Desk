@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type ForwardRule, type ForwardView, type SshHost, type State } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
@@ -55,7 +55,17 @@ async function load() {
   // 清单单独拉：取不到也不该让整页报错，只是「经由服务器」少几项
   try { hosts.value = await api.sshHosts() } catch { /* 终端没配过就是空 */ }
 }
-onMounted(load)
+// 监听状态、流量、跳板机连接都是后台在变，这一页不轮询就只能看首次加载的旧值
+let pollTimer = 0
+async function poll() {
+  if (document.hidden || busy.value) return
+  try { view.value = await api.forwards() } catch { /* 下一轮再试 */ }
+}
+onMounted(() => {
+  void load()
+  pollTimer = window.setInterval(poll, 3000)
+})
+onUnmounted(() => window.clearInterval(pollTimer))
 watch(reloadTick, load)
 
 function edit(r?: ForwardRule) {
@@ -116,6 +126,25 @@ async function setOptions(patch: { autoForward?: boolean; socksEnabled?: boolean
 function stateTag(st?: string) {
   if (st === 'listening') return 'green'
   if (st === 'error') return 'red'
+  return ''
+}
+// 配了跳板机的规则，状态要看那条 SSH：本地端口在听不等于能进内网
+function viaState(r: ForwardRule) {
+  return r.viaHostId && r.enabled ? statusMap.value[r.id]?.viaState ?? '' : ''
+}
+function statusTag(r: ForwardRule) {
+  if (viaState(r) === 'down') return 'red'
+  return stateTag(statusMap.value[r.id]?.state)
+}
+function statusText(r: ForwardRule) {
+  if (viaState(r) === 'down') return t('跳板机断开')
+  const st = statusMap.value[r.id]?.state
+  return st === 'listening' ? t('监听中') : st === 'error' ? t('错误') : (r.enabled ? t('未启动') : t('已禁用'))
+}
+function statusNote(r: ForwardRule) {
+  const v = viaState(r)
+  if (v === 'down') return t('本地端口仍在听，跳板机连上就恢复')
+  if (v === 'connecting') return t('正在连跳板机')
   return ''
 }
 // 原始字节数看不出量级，直接给 4.6 MB 这种
@@ -193,14 +222,12 @@ function fmtBytes(n?: number): string {
             </td>
             <td class="mono">{{ view?.bind === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1' }}:{{ r.localPort }}</td>
             <td>
-              <span class="tag" :class="stateTag(statusMap[r.id]?.state)">
-                {{ statusMap[r.id]?.state === 'listening' ? t('监听中') : statusMap[r.id]?.state === 'error' ? t('错误') : (r.enabled ? t('未启动') : t('已禁用')) }}
+              <span class="tag" :class="statusTag(r)" :title="statusMap[r.id]?.viaError || ''">
+                {{ statusText(r) }}
               </span>
-              <!-- 本地端口在听，但跳板机那条长连接断了：单看「监听中」会让人去查目标机 -->
-              <div v-if="r.viaHostId && r.enabled && statusMap[r.id]?.viaState && statusMap[r.id]?.viaState !== 'up'"
-                   class="faint" style="font-size:10.5px;margin-top:2px;color:var(--danger)"
-                   :title="statusMap[r.id]?.viaError || ''">
-                {{ statusMap[r.id]?.viaState === 'connecting' ? t('跳板机连接中') : t('跳板机断开') }}
+              <!-- 规则配了跳板机时，能不能用取决于那条 SSH：断开就别再显示「监听中」让人去查目标机 -->
+              <div v-if="statusNote(r)" class="faint" style="font-size:10.5px;margin-top:2px">
+                {{ statusNote(r) }}
               </div>
             </td>
             <td class="mono">{{ fmtBytes(statusMap[r.id]?.bytes) }}</td>

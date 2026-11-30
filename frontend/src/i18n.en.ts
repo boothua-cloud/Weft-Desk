@@ -515,6 +515,8 @@ export const EN: Record<string, Translation> = {
   '跳板机': 'jump host',
   '跳板机连接中': 'Jump host connecting',
   '跳板机断开': 'Jump host down',
+  '正在连跳板机': 'Connecting to the jump host',
+  '本地端口仍在听，跳板机连上就恢复': 'Still listening locally, works again once the jump host is back',
   '目标地址': 'Target address',
   '目标端口': 'Target port',
   '本地端口': 'Local port',

@@ -49,13 +49,40 @@ func (s *WeftService) syncForwards() error {
 	}
 	if !on {
 		_ = fw.Apply(nil, false, cfg.SocksPort, cfg.ForwardBind)
+		s.keepVia(nil)
 		return nil
 	}
 	rules, err := s.store.ListForwards()
 	if err != nil {
 		return err
 	}
-	return fw.Apply(rules, cfg.SocksEnabled, cfg.SocksPort, cfg.ForwardBind)
+	if err := fw.Apply(rules, cfg.SocksEnabled, cfg.SocksPort, cfg.ForwardBind); err != nil {
+		return err
+	}
+	s.keepVia(rules)
+	return nil
+}
+
+// keepVia 只留被启用规则用到的跳板机连接，并且提前握上手。
+// 不预热的话「跳板机」那一列要等第一条流量才有结果，用户看到的是
+// 一条红字「断开」，其实只是还没连过。
+func (s *WeftService) keepVia(rules []model.ForwardRule) {
+	s.mu.Lock()
+	via := s.sshVia
+	s.mu.Unlock()
+	if via == nil {
+		return
+	}
+	keep := map[string]bool{}
+	for _, r := range rules {
+		if r.Enabled && r.ViaHostID != "" {
+			keep[r.ViaHostID] = true
+		}
+	}
+	via.KeepOnly(keep)
+	for id := range keep {
+		via.Warm(id)
+	}
 }
 
 // viaDialer 是「到跳板机那一段」怎么走。走引擎的 Dialer 而不是系统网络：
@@ -82,13 +109,13 @@ func (s *WeftService) viaLookup(id string) (sshterm.Target, sshterm.Auth, error)
 			lang.E("规则里的跳板机已经不在了，去终端里换一台")
 	}
 	return sshterm.Target{
-			ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
-			Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
-			Fingerprint: h.Fingerprint,
-		}, sshterm.Auth{
-			Password:   secret.Get(sshPwKey(id)),
-			Passphrase: secret.Get(sshPpKey(id)),
-		}, nil
+		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
+		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
+		Fingerprint: h.Fingerprint,
+	}, sshterm.Auth{
+		Password:   secret.Get(sshPwKey(id)),
+		Passphrase: secret.Get(sshPpKey(id)),
+	}, nil
 }
 
 func (s *WeftService) ListForwards() (string, error) {
