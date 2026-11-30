@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView } from '../api'
+import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView, type WebBrowser } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -12,6 +12,10 @@ import { t } from '../i18n'
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
 const apps = ref<AppBookmark[]>([])
+// 本机装了哪些 Chromium 系浏览器。「浏览器应用窗口」必须靠 Chrome / Edge 的
+// --app 参数，系统 WebView 既没有扩展也接不上密码自动填充，替代不了。
+const webBrowsers = ref<WebBrowser[]>([])
+const browserApp = computed(() => webBrowsers.value[0] ?? null)
 const allowInsecure = ref(true)
 const hasHTTPS = computed(() => apps.value.some((a) => a.url.trim().toLowerCase().startsWith('https://')))
 const keyword = ref('')
@@ -25,7 +29,7 @@ const groups = computed(() => {
 })
 const drawer = ref(false)
 const { root: drawerRoot } = useEsc(() => { drawer.value = false })
-const form = ref<AppBookmark>({ id: '', name: '', url: '', group: t('常用'), icon: '#0F6E56', iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' })
+const form = ref<AppBookmark>({ id: '', name: '', url: '', group: t('常用'), icon: '#0F6E56', iconData: '', iconError: '', browser: false, openMode: 'window', updatedAt: '', lastOpen: '' })
 // 记下进抽屉时的地址：保存后只有「新建」或「地址变了」才重新抓图标，
 // 改个名字就重新抓一遍，等于每次编辑都多等几秒
 const editingUrl = ref('')
@@ -74,7 +78,7 @@ async function useOpen(h: ScanHost, o: ScanOpen) {
       const url = `${scheme}://${h.ip}:${o.port}`
       await api.saveApp({
         id: '', name: `${host} ${o.service}`, url, group: t('扫出来的'),
-        icon: '#0F6E56', iconData: '', iconError: '', browser: false,
+        icon: '#0F6E56', iconData: '', iconError: '', browser: false, openMode: 'window',
         updatedAt: '', lastOpen: '',
       } as AppBookmark)
       await load()
@@ -156,13 +160,17 @@ async function load() {
   try { apps.value = await api.apps() }
   catch (err: any) { emit('notify', t('读取应用失败：') + (err?.message ?? err)) }
 }
-onMounted(load)
+async function loadBrowsers() {
+  try { webBrowsers.value = await api.webBrowsers() }
+  catch { webBrowsers.value = [] }
+}
+onMounted(() => { load(); loadBrowsers() })
 watch(reloadTick, load)
 
 function openForm(a?: AppBookmark) {
   form.value = a
     ? { ...a }
-    : { id: '', name: '', url: '', group: t('常用'), icon: colors[0], iconData: '', iconError: '', browser: false, updatedAt: '', lastOpen: '' }
+    : { id: '', name: '', url: '', group: t('常用'), icon: colors[0], iconData: '', iconError: '', browser: false, openMode: 'window', updatedAt: '', lastOpen: '' }
   editingUrl.value = a?.url ?? ''
   drawer.value = true
 }
@@ -320,6 +328,37 @@ async function external(a: AppBookmark) {
   catch (err: any) { emit('notify', t('打开失败：') + (err?.message ?? err)) }
 }
 
+// 三种打开方式。浏览器应用窗口得本机装了 Chrome / Edge，没装就置灰，
+// 而不是让人点了才看到报错。
+const openModes = computed(() => [
+  {
+    value: 'window',
+    label: t('应用内窗口'),
+    hint: t('能置顶，也能跟着应用一起关掉'),
+    disabled: false,
+  },
+  {
+    value: 'browser-app',
+    label: t('浏览器应用窗口'),
+    hint: browserApp.value
+      ? t('用 {name} 打开，没有地址栏，扩展和密码管理器都在', { name: browserApp.value.name })
+      : t('没找到 Chrome 或 Edge，装一个才能用'),
+    disabled: !browserApp.value,
+  },
+  {
+    value: 'browser',
+    label: t('浏览器标签'),
+    hint: t('在系统浏览器里开一个普通标签'),
+    disabled: false,
+  },
+])
+
+function openLabel(a: AppBookmark) {
+  if (a.openMode === 'browser') return t('浏览器打开')
+  if (a.openMode === 'browser-app') return t('浏览器窗口打开')
+  return t('应用内打开')
+}
+
 </script>
 
 <template>
@@ -406,12 +445,15 @@ async function external(a: AppBookmark) {
               {{ usedText(a.lastOpen) }}
             </div>
           </div>
-          <span v-if="a.browser" class="tag amber" style="margin-left:auto" :title="t('用系统浏览器打开')">{{ t('浏览器') }}</span>
+          <span v-if="a.browser" class="tag amber" style="margin-left:auto"
+                :title="a.openMode === 'browser-app' ? t('在浏览器应用窗口里打开') : t('在系统浏览器里打开')">
+            {{ a.openMode === 'browser-app' ? t('浏览器窗口') : t('浏览器标签') }}
+          </span>
           <span v-else class="tag" style="margin-left:auto">{{ a.group }}</span>
         </div>
         <div class="row" style="gap:6px">
-          <button class="btn sm" style="flex:1" @click="open(a)">{{ a.browser ? t('浏览器打开') : t('应用内打开') }}</button>
-          <button class="btn sm ghost" :title="t('系统浏览器')" @click="external(a)">↗</button>
+          <button class="btn sm" style="flex:1" @click="open(a)">{{ openLabel(a) }}</button>
+          <button v-if="a.openMode !== 'browser'" class="btn sm ghost" :title="t('在系统浏览器里打开')" @click="external(a)">↗</button>
           <button class="btn sm ghost" :title="t('编辑')" @click="openForm(a)">✎</button>
           <button class="btn sm ghost" :title="t('删除')" @click="remove(a)">✕</button>
         </div>
@@ -475,12 +517,21 @@ async function external(a: AppBookmark) {
         </div>
         <div class="field"><label class="field-label">{{ t('应用名称') }}</label><input class="input" v-model="form.name" :placeholder="t('群晖 NAS')" /></div>
         <div class="field"><label class="field-label">{{ t('访问地址') }}</label><input class="input mono" v-model="form.url" placeholder="http://100.64.0.3:5000" /></div>
-        <div class="spread card tight" style="margin-bottom:14px">
-          <div>
-            <b style="font-size:12px">{{ t('用系统浏览器打开') }}</b>
-            <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('需要浏览器扩展（如密码管理器）时开启') }}</div>
+        <div class="field">
+          <label class="field-label">{{ t('打开方式') }}</label>
+          <div class="mode-list">
+            <button v-for="m in openModes" :key="m.value" type="button"
+                    class="mode-item"
+                    :class="{ active: form.openMode === m.value, off: m.disabled }"
+                    :disabled="m.disabled"
+                    @click="form.openMode = m.value">
+              <span class="mode-dot"></span>
+              <span class="mode-text">
+                <b>{{ m.label }}</b>
+                <span class="faint">{{ m.hint }}</span>
+              </span>
+            </button>
           </div>
-          <button class="switch" :class="{ on: form.browser }" @click="form.browser = !form.browser"></button>
         </div>
         <div class="field"><label class="field-label">{{ t('分组') }}</label><input class="input" v-model="form.group" :placeholder="t('常用')" /></div>
         <div class="field">
@@ -525,6 +576,27 @@ async function external(a: AppBookmark) {
 </template>
 
 <style scoped>
+.mode-list { display: flex; flex-direction: column; gap: 6px; }
+.mode-item {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 9px 11px; text-align: left; width: 100%;
+  background: var(--surface-2); border: 1px solid var(--line);
+  border-radius: 9px; cursor: pointer; color: var(--text);
+  transition: border-color .15s, background .15s;
+}
+.mode-item.active { border-color: var(--brand); background: var(--brand-soft); }
+.mode-item.off { opacity: .5; cursor: not-allowed; }
+.mode-dot {
+  width: 12px; height: 12px; margin-top: 2px; flex: none;
+  border-radius: 50%; border: 1.5px solid var(--faint);
+}
+.mode-item.active .mode-dot {
+  border-color: var(--brand);
+  background: radial-gradient(circle, var(--brand) 0 40%, transparent 45%);
+}
+.mode-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mode-text b { font-size: 12px; }
+.mode-text .faint { font-size: 10.5px; line-height: 1.6; }
 .scan-tip { margin: 0 0 12px; font-size: 11px; line-height: 1.8; color: var(--muted); }
 .scan-tip.warn { color: var(--warn); }
 .scan-progress { margin-bottom: 12px; font-size: 11.5px; color: var(--brand); }

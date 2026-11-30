@@ -1026,3 +1026,12 @@ export function UninstallHelper(): $CancellablePromise<string> {
 export function UpdateInfo(): $CancellablePromise<string> {
     return $Call.ByID(994107508);
 }
+
+/**
+ * WebBrowsers 列出本机可用的 Chromium 系浏览器。
+ * 界面靠它决定「浏览器应用窗口」能不能选、标题里显示哪个浏览器。
+ * 没装时返回空数组，不报错：那只是少一种打开方式，不是故障。
+ */
+export function WebBrowsers(): $CancellablePromise<string> {
+    return $Call.ByID(368930716);
+}

@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS apps (
   grp TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '',
   icon_data TEXT NOT NULL DEFAULT '', icon_error TEXT NOT NULL DEFAULT '',
   last_open TEXT NOT NULL DEFAULT '',
-  browser INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0
+  browser INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
+  open_mode TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS policy_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, etag TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
@@ -108,6 +109,7 @@ CREATE TABLE IF NOT EXISTS forwards (
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_data TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN last_open TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_error TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN open_mode TEXT NOT NULL DEFAULT ''`)
 	// 转发规则记改动时间，设备间同步时按它判断留哪一份
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 终端服务器同样：同步时要判断同一台机器哪边的配置更新
@@ -237,7 +239,7 @@ func (s *Store) SaveConfig(c model.Config) error {
 }
 
 func (s *Store) ListApps() ([]model.AppBookmark, error) {
-	rows, err := s.db.Query(`SELECT id,name,url,grp,icon,icon_data,icon_error,browser,updated_at,last_open FROM apps ORDER BY sort`)
+	rows, err := s.db.Query(`SELECT id,name,url,grp,icon,icon_data,icon_error,browser,open_mode,updated_at,last_open FROM apps ORDER BY sort`)
 	if err != nil {
 		return nil, err
 	}
@@ -247,10 +249,14 @@ func (s *Store) ListApps() ([]model.AppBookmark, error) {
 		var a model.AppBookmark
 		var browser int
 		if err = rows.Scan(&a.ID, &a.Name, &a.URL, &a.Group, &a.Icon, &a.IconData, &a.IconError,
-			&browser, &a.UpdatedAt, &a.LastOpen); err != nil {
+			&browser, &a.OpenMode, &a.UpdatedAt, &a.LastOpen); err != nil {
 			return nil, err
 		}
 		a.Browser = browser != 0
+		// 库里可能是升级前写下的空值，读出来就地归一，
+		// 界面和打开逻辑就不用各自再判一遍 Browser。
+		a.OpenMode = model.NormalizeOpenMode(a.OpenMode, a.Browser)
+		a.Browser = model.UsesBrowser(a.OpenMode)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -266,15 +272,18 @@ func (s *Store) SaveApp(a model.AppBookmark) error {
 // 图标、图标错误、打开时间不在这条语句里：它们各有各的写入方法，
 // 表单保存时不该顺手把图标覆盖成空值（表单里的 iconData 只是用来预览）。
 func (s *Store) SaveAppRaw(a model.AppBookmark) error {
+	// Browser 跟着 OpenMode 走，而不是反过来：老版本同步过来的数据只有布尔值，
+	// 归一之后两边写进库的一定是同一个意思。
+	a.OpenMode = model.NormalizeOpenMode(a.OpenMode, a.Browser)
 	browser := 0
-	if a.Browser {
+	if model.UsesBrowser(a.OpenMode) {
 		browser = 1
 	}
-	_, err := s.db.Exec(`INSERT INTO apps(id,name,url,grp,icon,browser,sort,updated_at)
-      VALUES(?,?,?,?,?,?, (SELECT COALESCE(MAX(sort),0)+1 FROM apps), ?)
+	_, err := s.db.Exec(`INSERT INTO apps(id,name,url,grp,icon,browser,open_mode,sort,updated_at)
+      VALUES(?,?,?,?,?,?,?, (SELECT COALESCE(MAX(sort),0)+1 FROM apps), ?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,url=excluded.url,grp=excluded.grp,
-        icon=excluded.icon,browser=excluded.browser,updated_at=excluded.updated_at`,
-		a.ID, a.Name, a.URL, a.Group, a.Icon, browser, a.UpdatedAt)
+        icon=excluded.icon,browser=excluded.browser,open_mode=excluded.open_mode,updated_at=excluded.updated_at`,
+		a.ID, a.Name, a.URL, a.Group, a.Icon, browser, a.OpenMode, a.UpdatedAt)
 	return err
 }
 

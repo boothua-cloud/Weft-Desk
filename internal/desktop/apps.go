@@ -214,6 +214,13 @@ func appTargetURL(raw string) (string, error) {
 	return s, nil
 }
 
+// WebBrowsers 列出本机可用的 Chromium 系浏览器。
+// 界面靠它决定「浏览器应用窗口」能不能选、标题里显示哪个浏览器。
+// 没装时返回空数组，不报错：那只是少一种打开方式，不是故障。
+func (s *WeftService) WebBrowsers() (string, error) {
+	return toJSON(findWebBrowsers())
+}
+
 func (s *WeftService) OpenApp(id string) error {
 	apps, err := s.store.ListApps()
 	if err != nil {
@@ -226,47 +233,75 @@ func (s *WeftService) OpenApp(id string) error {
 		if s.app == nil {
 			return lang.Errf("应用窗口尚未就绪")
 		}
-		// 标记「用系统浏览器打开」的书签，直接走浏览器：
-		// 应用内是 WebView，加载不了浏览器扩展（如密码管理器自动填充）。
-		if a.Browser {
+		switch model.NormalizeOpenMode(a.OpenMode, a.Browser) {
+		case model.OpenModeBrowserTab:
 			return s.OpenInBrowser(id)
+		case model.OpenModeBrowserApp:
+			return s.openInBrowserApp(a)
 		}
-		raw, err := appTargetURL(a.URL)
-		if err != nil {
-			return err
-		}
-		target, err := s.engine.ResolveURL(raw)
-		if err != nil {
-			return err
-		}
-		// 先渲染一个加载页再导航：目标站点在内网，首字节可能要等一两秒，
-		// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
-		w := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Title:            lang.F("%s · 云栈", a.Name),
-			Width:            1100,
-			Height:           720,
-			HTML:             appLoadingHTML(a.Name),
-			BackgroundColour: application.NewRGB(244, 246, 249),
-		})
-		if w == nil || w.ID() == 0 {
-			return lang.Errf("创建应用窗口失败")
-		}
-		// 页面里塞一个浮动菜单：刷新 / 后退 / 复制地址 / 调试器 / 关窗
-		s.attachOverlay(w)
-		w.Center()
-		w.Show()
-		w.Focus()
-		go func(win *application.WebviewWindow, u string) {
-			// 让加载动画先完整露脸，再开始真正的导航
-			time.Sleep(700 * time.Millisecond)
-			win.SetURL(u)
-		}(w, target)
-		s.audit("打开应用", a.Name, nil)
-		// 记一次打开时间，总览页的「快捷应用」按它排
-		_ = s.store.MarkAppOpened(id)
-		return nil
+		return s.openInWindow(a)
 	}
 	return lang.Errf("未找到应用: %s", id)
+}
+
+// openInBrowserApp 用 Chrome / Edge 的 --app 开一个独立窗口。
+//
+// 这条路的地址同样要过 ResolveURL：开了「信任内网自签证书」时它给的是本地代理地址，
+// 直接把 https://内网IP 交给浏览器，浏览器会拦在证书错误页上。
+func (s *WeftService) openInBrowserApp(a model.AppBookmark) error {
+	raw, err := appTargetURL(a.URL)
+	if err != nil {
+		return err
+	}
+	target, err := s.engine.ResolveURL(raw)
+	if err != nil {
+		return err
+	}
+	b, err := pickWebBrowser()
+	if err != nil {
+		return err
+	}
+	s.audit("打开应用", a.Name, nil)
+	_ = s.store.MarkAppOpened(a.ID)
+	return launchWebApp(b, target)
+}
+
+// openInWindow 走应用内 WebView。
+func (s *WeftService) openInWindow(a model.AppBookmark) error {
+	raw, err := appTargetURL(a.URL)
+	if err != nil {
+		return err
+	}
+	target, err := s.engine.ResolveURL(raw)
+	if err != nil {
+		return err
+	}
+	// 先渲染一个加载页再导航：目标站点在内网，首字节可能要等一两秒，
+	// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
+	w := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            lang.F("%s · 云栈", a.Name),
+		Width:            1100,
+		Height:           720,
+		HTML:             appLoadingHTML(a.Name),
+		BackgroundColour: application.NewRGB(244, 246, 249),
+	})
+	if w == nil || w.ID() == 0 {
+		return lang.Errf("创建应用窗口失败")
+	}
+	// 页面里塞一个浮动菜单：刷新 / 后退 / 复制地址 / 调试器 / 关窗
+	s.attachOverlay(w)
+	w.Center()
+	w.Show()
+	w.Focus()
+	go func(win *application.WebviewWindow, u string) {
+		// 让加载动画先完整露脸，再开始真正的导航
+		time.Sleep(700 * time.Millisecond)
+		win.SetURL(u)
+	}(w, target)
+	s.audit("打开应用", a.Name, nil)
+	// 记一次打开时间，总览页的「快捷应用」按它排
+	_ = s.store.MarkAppOpened(a.ID)
+	return nil
 }
 
 func (s *WeftService) OpenInBrowser(id string) error {

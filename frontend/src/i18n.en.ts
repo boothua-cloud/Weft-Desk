@@ -351,6 +351,18 @@ export const EN: Record<string, Translation> = {
   '浏览器打开': 'Open in browser',
   '应用内打开': 'Open in app',
   '系统浏览器': 'System browser',
+  '打开方式': 'Open with',
+  '应用内窗口': 'In-app window',
+  '浏览器应用窗口': 'Browser app window',
+  '浏览器标签': 'Browser tab',
+  '能置顶，也能跟着应用一起关掉': 'Can stay on top and closes with the app',
+  '用 {name} 打开，没有地址栏，扩展和密码管理器都在': 'Opens in {name} without an address bar, with extensions and password manager',
+  '没找到 Chrome 或 Edge，装一个才能用': 'Chrome or Edge not found. Install one to use this',
+  '在系统浏览器里开一个普通标签': 'Opens a normal tab in the system browser',
+  '浏览器窗口打开': 'Open in browser window',
+  '浏览器窗口': 'Browser window',
+  '在浏览器应用窗口里打开': 'Opens in a browser app window',
+  '在系统浏览器里打开': 'Open in system browser',
   '编辑': 'Edit',
   '添加应用': 'Add app',
   '名称 · 地址 · 分组 · 图标': 'Name · address · group · icon',
@@ -1886,8 +1898,10 @@ export const EN: Record<string, Translation> = {
     ' (starts a local reverse proxy and loads it in its own window; the browser button uses it too),',
   '用系统浏览器打开、':
     'open in the system browser, and ',
-  '编辑。 表单里打开「用系统浏览器打开」后，卡片主按钮会变成「浏览器打开」。 应用是自签 HTTPS 时应用内窗口会白屏，在服务端编辑弹窗里打开「信任内网应用的自签证书」。 反代只在云栈运行期间有效，关掉应用链接就断了。':
-    'Edit. Turning on "Open in system browser" in the form changes the main button to Open in browser. A self-signed HTTPS app shows a blank window in-app; switch on "Trust self-signed certificates" in the server dialog. The proxy only lives while Weft runs, so the link dies when the app closes.',
+  '（按书签里设的方式）、':
+    ' (as set on the bookmark), ',
+  '编辑。 打开方式在表单里选：应用内窗口能置顶，也能跟着应用一起关；浏览器应用窗口用 Chrome 或 Edge 打开，没有地址栏，扩展和密码管理器都在，但窗口不归云栈管；浏览器标签就是普通标签页。 应用是自签 HTTPS 时应用内窗口会白屏，在服务端编辑弹窗里打开「信任内网应用的自签证书」。 反代只在云栈运行期间有效，关掉应用链接就断了。':
+    'Edit. The open mode is picked in the form: an in-app window can stay on top and closes with Weft; a browser app window opens in Chrome or Edge without an address bar, keeping extensions and the password manager, but Weft does not manage that window; a browser tab is just a normal tab. A self-signed HTTPS app shows a blank window in-app; switch on "Trust self-signed certificates" in the server dialog. The proxy only lives while Weft runs, so the link dies when the app closes.',
   '图标是保存时自动从站点抓的：先读页面里的':
     'Icons are fetched from the site when you save: it reads the',
   '， 按声明的尺寸从大到小试，最后才退回':
@@ -2178,8 +2192,8 @@ export const EN: Record<string, Translation> = {
     'No MagicDNS (IPs only), no Exit Node, no Taildrop.',
   '子网路由要在服务端批准后才生效；本机也可以在设备详情里勾选批准。':
     'Subnet routes only take effect after the server approves them; the checkbox in the device drawer approves them locally too.',
-  '应用内窗口用的是系统 WebView，装不了浏览器扩展（Bitwarden 之类）；需要扩展就改用系统浏览器。':
-    'In-app windows use the system WebView and cannot install browser extensions such as Bitwarden; when you need one, use the system browser.',
+  '应用内窗口用的是系统 WebView，装不了浏览器扩展，也接不上密码自动填充；需要这些就把打开方式改成「浏览器应用窗口」。':
+    'In-app windows use the system WebView, which cannot load browser extensions and does not connect to password autofill. Switch the open mode to a browser app window for those.',
   'Windows 的提权粒度是整个进程，WinTun 没有「把句柄传给非提权进程」的路径。':
     'On Windows elevation covers the whole process, and WinTun offers no way to hand its handle to an unelevated process.',
 
