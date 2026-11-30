@@ -19,6 +19,7 @@ import (
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
+	"github.com/boothua/weft/internal/sshcfg"
 	"github.com/boothua/weft/internal/sshterm"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -179,6 +180,44 @@ func (s *WeftService) SshDuplicateHost(id string) (string, error) {
 	saved.HasPassword = secret.Get(sshPwKey(saved.ID)) != ""
 	s.audit("终端主机", "复制 "+src.Name+" → "+saved.Name, nil)
 	return toJSON(saved)
+}
+
+// SshScanConfig 读 ~/.ssh/config，把里面的 Host 段列出来给界面预览。
+//
+// 不直接写库：同一台机器可能已经配过了，用户要能看见「这台已有」再决定。
+// 导入动作由界面逐台调 SshSaveHost，走的是和手工新建完全一样的校验与审计。
+func (s *WeftService) SshScanConfig() (string, error) {
+	path := sshcfg.DefaultPath()
+	if path == "" {
+		return "", lang.E("找不到用户目录")
+	}
+	entries, err := sshcfg.Read(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", lang.Errf("没找到 %s。要是配置放在别处，可以手动新建一台", path)
+		}
+		return "", lang.Errf("读不了 %s：%v", path, err)
+	}
+	// 已经配过的判定：地址 + 端口 + 用户都相同。只比地址会把「同一台机器
+	// 换个用户」的也当成重复，那正好是用户想再加一条的场景。
+	hosts, _ := s.store.ListSshHosts()
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		seen[strings.ToLower(h.Host)+"|"+fmt.Sprint(h.Port)+"|"+h.User] = true
+	}
+
+	items := make([]model.SshImportItem, 0, len(entries))
+	for _, e := range entries {
+		key := strings.ToLower(e.Host) + "|" + fmt.Sprint(e.Port) + "|" + e.User
+		dup := seen[key]
+		seen[key] = true // 同一个文件里写了两遍也只算一次
+		items = append(items, model.SshImportItem{
+			Name: e.Name, Host: e.Host, Port: e.Port, User: e.User,
+			IdentityFile: e.IdentityFile, Group: e.Group, ProxyJump: e.ProxyJump,
+			Exists: dup, Line: e.Line,
+		})
+	}
+	return toJSON(model.SshConfigPreview{Path: path, Items: items})
 }
 
 func (s *WeftService) SshDeleteHost(id string) error {

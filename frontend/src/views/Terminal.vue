@@ -12,6 +12,7 @@ import { ZmodemLink } from '../zmodem'
 import SshHostDialog from '../components/SshHostDialog.vue'
 import SerialDialog from '../components/SerialDialog.vue'
 import CreateDialog from '../components/CreateDialog.vue'
+import SshImportDialog from '../components/SshImportDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -54,6 +55,8 @@ const canvas = ref<HTMLElement | null>(null)
 const dialogOpen = ref(false)
 // 「新建」页：SSH 和串口都在里面，入口只有一个
 const createOpen = ref(false)
+// 从 ~/.ssh/config 导入：只在清单里有这一项，不和新建混在一起
+const importOpen = ref(false)
 const createKind = ref<'ssh' | 'serial'>('ssh')
 const editing = ref<SshHost | null>(null)
 const authAsk = ref<{ hostId: string; host: string; kind: 'password' | 'passphrase'; message: string } | null>(null)
@@ -286,7 +289,7 @@ function onFontKey(e: KeyboardEvent) {
 // （刚点过标签栏、工具按钮）。输入框和弹窗里的按键不算，免得打字打到一半被拽走。
 function onAnyKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape') return
-  if (dialogOpen.value || createOpen.value || authAsk.value || asking.value) return
+  if (dialogOpen.value || createOpen.value || importOpen.value || authAsk.value || asking.value) return
   // 只在终端页露着的时侯接管按键，切到别的页按空格不该在后台偷偷重连
   if (!canvas.value || canvas.value.offsetWidth < 60) return
   const el = e.target as HTMLElement | null
@@ -1301,6 +1304,18 @@ function fmtSize(n: number): string {
             <small class="hp-act-note">{{ tr('SSH 或串口') }}</small>
           </button>
 
+          <button class="hp-act" @click="closePicker(); importOpen = true">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8 10.5V2.5M5 5.5L8 2.5l3 3" />
+                <path d="M3 10v3.5h10V10" />
+              </svg>
+            </span>
+            <b>{{ tr('从 ssh 配置导入') }}</b>
+            <small class="hp-act-note">{{ tr('读 ~/.ssh/config') }}</small>
+          </button>
+
           <template v-for="g in grouped" :key="g[0] || '_'">
             <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
@@ -1341,6 +1356,11 @@ function fmtSize(n: number): string {
       </div>
     </template>
 
+
+    <SshImportDialog v-if="importOpen"
+                     @close="importOpen = false"
+                     @imported="loadHosts()"
+                     @notify="(m: string) => emit('notify', m)" />
 
     <CreateDialog v-if="createOpen" :kind="createKind" :host="dialogHost"
                   :peers="props.state?.peers ?? []" :groups="knownGroups" :serial-last="serialLast"

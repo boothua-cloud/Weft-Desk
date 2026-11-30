@@ -670,6 +670,30 @@ func IsClosedErr(err error) bool {
 //
 // 密码和私钥口令不进这里，走系统钥匙串（store 只记「有没有」）。
 // 私钥要么是文件路径，要么是粘贴进来的一段文本，两者都只在本地。
+// SshImportItem 是「从 ~/.ssh/config 导入」列表里的一行。
+// 只用于预览，用户勾完再由界面逐台调 SshSaveHost 落库。
+type SshImportItem struct {
+	Name         string `json:"name"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	User         string `json:"user"`
+	IdentityFile string `json:"identityFile"`
+	Group        string `json:"group"`
+	// ProxyJump 原样带出来只是提示：终端目前不支持经另一台机器连。
+	ProxyJump string `json:"proxyJump,omitempty"`
+	// Exists 表示清单里已经有同地址、同端口、同用户的一台，
+	// 默认不勾，避免导入后出现两条一样的。
+	Exists bool `json:"exists"`
+	// Line 是 Host 在配置文件里的行号，出问题能指回原文。
+	Line int `json:"line"`
+}
+
+// SshConfigPreview 是导入对话框的整份数据。
+type SshConfigPreview struct {
+	Path  string          `json:"path"`
+	Items []SshImportItem `json:"items"`
+}
+
 type SshHost struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

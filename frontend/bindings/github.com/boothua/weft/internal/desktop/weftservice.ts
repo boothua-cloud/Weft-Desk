@@ -941,6 +941,16 @@ export function SshSaveIncoming(name: string, data: string): $CancellablePromise
 }
 
 /**
+ * SshScanConfig 读 ~/.ssh/config，把里面的 Host 段列出来给界面预览。
+ * 
+ * 不直接写库：同一台机器可能已经配过了，用户要能看见「这台已有」再决定。
+ * 导入动作由界面逐台调 SshSaveHost，走的是和手工新建完全一样的校验与审计。
+ */
+export function SshScanConfig(): $CancellablePromise<string> {
+    return $Call.ByID(811428766);
+}
+
+/**
  * SshSetPassphrase 存私钥口令。
  */
 export function SshSetPassphrase(id: string, passphrase: string): $CancellablePromise<void> {

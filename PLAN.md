@@ -510,11 +510,18 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。
 
 主题：主机多起来之后还能管。
 
-- [ ] 导入 `~/.ssh/config`
+- [x] 导入 `~/.ssh/config`
   - 读 `Host` 段：`HostName` / `Port` / `User` / `IdentityFile` / `ProxyJump`，按 config 里的 `#` 注释
     或文件名分组。已有的同名主机不覆盖，列出来让人逐个确认。
   - 不进同步：私钥路径是本机的，同步到别的机器没意义。
-  - 验：一个十五台的 config 能一次导入，端口和用户都对；重复导入不产生重复条目。
+  - 结果：新增 `internal/sshcfg`（只认这六个键加 `Include`，`Host *` 与 `Match` 段跳过；
+    Include 支持 `~` 与通配，最多展开三层）。绑定 `SshScanConfig` 只做预览，
+    按「地址+端口+用户」标出已有，勾选后由界面逐台调 `SshSaveHost`，校验和审计都复用手工那条路。
+    入口在清单里「新建」下面，按行勾选、可全选，写 `IdentityFile` 的按私钥导入（路径原样保留），
+    否则留成密码登录。`ProxyJump` 只标「需手动」：终端还不支持经由一台机器连。
+  - 验：`internal/sshcfg/sshcfg_test.go` 覆盖字段、注释分组、空行切断注释、
+    `Key=Value` 写法、文件名兜底分组、Include 展开；对话框用无头浏览器看过排布。
+    真机 `~/.ssh/config` 未跑（本机那份没有 Include，临时目录里造过）。
 
 - [ ] 批量执行
   - 选一组主机跑同一条命令，输出并排看，按主机分组、失败的高亮。

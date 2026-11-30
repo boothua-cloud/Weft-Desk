@@ -239,6 +239,8 @@ var en = map[string]string{
 	"规则里的跳板机已经不在了，去终端里换一台":         "The jump host for this rule is gone. Pick another one in Terminal",
 	"选的那台跳板机已经不在了，刷新一下服务器清单再选":     "That jump host no longer exists. Refresh the server list and pick again",
 	"%s（经 %s）":                     "%s (via %s)",
+	"找不到用户目录":                      "Could not find your home directory",
+	"没找到 %s。要是配置放在别处，可以手动新建一台":     "%s was not found. If your config lives elsewhere, add the host manually",
 	"找不到这台服务器":                     "That server is not in the list",
 	"连接已关闭":                        "The connection is closed",
 	"探活超时":                         "Keepalive timed out",

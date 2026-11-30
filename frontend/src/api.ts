@@ -444,6 +444,14 @@ export interface Cached<T> { items: T[]; source: string; updatedAt: string; erro
 export interface HelperStatus {
   installed: boolean; running: boolean; socket: string; version: string; note: string; logTail: string
 }
+// 从 ~/.ssh/config 读出来的一台机器，只用于导入预览
+export interface SshImportItem {
+  name: string; host: string; port: number; user: string
+  identityFile: string; group: string; proxyJump?: string
+  exists: boolean; line: number
+}
+export interface SshConfigPreview { path: string; items: SshImportItem[] }
+
 export interface ForwardRule {
   id: string; name: string; kind: string; target: string; targetPort: number
   localPort: number; enabled: boolean
@@ -683,6 +691,7 @@ export const api = {
 
   // 内置终端
   sshHosts: () => parse<SshHost[]>((WeftService as any).SshHosts()),
+  sshScanConfig: () => parse<SshConfigPreview>((WeftService as any).SshScanConfig()),
   sshSaveHost: (raw: string) => parse<SshHost>((WeftService as any).SshSaveHost(raw)),
   // 照着一条再复制一条出来，密码和口令一并搬过去
   sshDuplicateHost: (id: string) => parse<SshHost>((WeftService as any).SshDuplicateHost(id)),
