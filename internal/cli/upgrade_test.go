@@ -42,7 +42,8 @@ func TestParseSemverRejectsGarbage(t *testing.T) {
 	}
 }
 
-// 装法不同要拿不同的包：deb 机器上下载 rpm 装了没用，裸装机器要的是 tar.gz 里的 weft。
+// 装法不同要拿不同的包：deb 机器上下载 rpm 装了没用。裸装那档还认旧命名的
+// headless 包，是为了从 1.1.1 及更早的发布里升上来。
 func TestPickAssetFollowsInstallKind(t *testing.T) {
 	// 新版本：通用包，一个文件两种架构
 	assets := []ghAsset{
@@ -100,6 +101,18 @@ func TestPickAssetFallsBackToPerArchNames(t *testing.T) {
 		if !ok || got.Name != c.want {
 			t.Errorf("%s/%s 挑到 %q（ok=%v），期望 %q", kindName(c.kind), c.arch, got.Name, ok, c.want)
 		}
+	}
+}
+
+// 1.1.2 起发布里只有 deb / rpm。裸装的机器挑不到包，要老实返回 false，
+// 让上层给出「按发布页的包重装一次」的提示，不能挑个 deb 当二进制换。
+func TestPickAssetBinaryKindHasNoPackage(t *testing.T) {
+	assets := []ghAsset{
+		{Name: "weft-node_1.1.2-1_all.deb"},
+		{Name: "weft-node-1.1.2-linux-universal.rpm"},
+	}
+	if got, ok := pickAsset(assets, parseSemver("1.1.2"), "arm64", kindBinary); ok {
+		t.Fatalf("裸装不该挑到包，实际 %q", got.Name)
 	}
 }
 

@@ -251,14 +251,10 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 			}
 		}
 	case "linux":
-		// 新版本是通用包：weft-<版本>-linux.tar.gz，里面是启动脚本加两份
-		// 二进制，下载后只是打开所在目录让用户自己解，不需要单顶层条目。
-		// 老发布按架构分，兜一下。
-		for _, suffix := range []string{"-linux.tar.gz", "-linux-" + archSuffix() + ".tar.gz"} {
-			if i := pick(func(n string) bool { return strings.HasSuffix(n, suffix) }); i >= 0 {
-				return i
-			}
-		}
+		// Linux 只发 deb / rpm，没有能「直接换掉进程自己」的载荷：deb 装到
+		// /usr/local/bin，普通用户换不动，framebuffer 里也没有可执行的自替换
+		// 手段。所以这里返回 -1，让 Check 走「有新版但需要手动装」那条路：
+		// 界面会去 pickInstaller 拿对应架构的 deb，下载完交给系统装。
 	}
 	// 找不到专用附件就返回 -1，让 Check 报「no asset」，走上面的兜底
 	// 分支显示「有新版但需要手动装」。不要退回默认规则：它很可能选中
@@ -560,7 +556,12 @@ func openInstaller(path string, verified bool) error {
 		}
 		return exec.Command(path).Start()
 	default:
-		// Linux 发的是 tar.gz，没法「运行」；打开所在目录让用户自己解。
+		// Linux 发的是 deb / rpm：xdg-open 会交给软件中心 / 包管理器去装。
+		// 老发布的 tar.gz 没法「运行」，退回打开所在目录让用户自己解。
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".deb", ".rpm":
+			return exec.Command("xdg-open", path).Start()
+		}
 		return exec.Command("xdg-open", filepath.Dir(path)).Start()
 	}
 }
@@ -647,6 +648,10 @@ func fetchLatestReleaseAPI(ctx context.Context) (*ghRelease, error) {
 }
 
 // pickInstaller 挑用户手动安装时该下哪个包。
+//
+// Linux 只发 deb / rpm，所以这里按发行版习惯挑：桌面版优先 deb（下载完交给
+// 系统软件中心装），没有 deb 再给 rpm。老发布那几版发的是 tar.gz，兜一下，
+// 免得从 1.1.1 及更早的发布点更新时找不到文件。
 func pickInstaller(assets []ghAsset) (ghAsset, error) {
 	want := func(name string) bool {
 		n := strings.ToLower(name)
@@ -664,6 +669,13 @@ func pickInstaller(assets []ghAsset) (ghAsset, error) {
 			}
 			return strings.HasSuffix(n, ".dmg") && strings.Contains(n, archSuffix())
 		default:
+			// weft_1.1.2-1_all.deb：通用包，arch 写 all
+			if strings.HasPrefix(n, "weft_") && strings.HasSuffix(n, "_all.deb") {
+				return true
+			}
+			if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-universal.rpm") {
+				return true
+			}
 			if strings.HasSuffix(n, "-linux.tar.gz") {
 				return true
 			}

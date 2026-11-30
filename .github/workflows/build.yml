@@ -1,11 +1,15 @@
 name: build
 
 # GitHub Actions：三平台都在原生托管 runner 上构建。
-#   linux   → ubuntu-24.04 / ubuntu-24.04-arm 各编一份二进制和 AppImage，
-#             再由 linux-package 合成「两种架构一个文件」的 deb / rpm / tar.gz
-#   windows → windows-latest 一个 job 编两个架构，出通用的 setup.exe，
-#             便携 zip 和自动更新包仍按架构分
+#   linux   → ubuntu-24.04 / ubuntu-24.04-arm 各编一份二进制，
+#             再由 linux-package 合成「两种架构一个文件」的 deb / rpm
+#   windows → windows-latest 一个 job 编两个架构，出通用的 setup.exe
 #   macos   → macos-15（arm64），两个架构分别编译再用 lipo 合成 universal 包
+#
+# 发布页只放安装包：dmg、setup.exe、deb、rpm。便携 zip、AppImage、tar.gz
+# 这类解压即用的形态一律不出，用户不用在七八个文件里挑。唯一的例外是
+# 自动更新用的中间产物（Windows 的 *-update.zip、macOS 的 *.zip），
+# 框架替换文件时只认它们，尺寸也小，说明里标了「手动安装不用管」。
 #
 # runner 标签别写退役的：macos-14 已经不在 GitHub 的支持列表里，写上去 job
 # 会一直等一个不存在的机器，直到 24 小时超时，整条 release 就卡在那儿。
@@ -20,7 +24,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.1.1
+  APP_VERSION: 1.1.2
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
@@ -68,10 +72,6 @@ jobs:
             build-essential pkg-config file \
             libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
 
-      - name: 安装 wails3
-        # CGO_ENABLED=0：CLI 是纯 Go 工具，开了会去要 gtk4 头文件
-        run: CGO_ENABLED=0 go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
-
       - name: 构建前端
         working-directory: frontend
         run: |
@@ -94,48 +94,19 @@ jobs:
             -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft-headless .
           file bin/weft-headless
 
-      - name: 打 AppImage
-        # linuxdeploy 会把 gtk 和 webkit 的库一起塞进包里，所以 AppImage
-        # 在没装 webkit2gtk 的发行版上也能直接双击运行。
-        #
-        # AppImage 的运行库（runtime）本身是分架构的，合不到一个文件里，
-        # 所以 AppImage 仍然按架构各出一个；deb / rpm / tar.gz 走下面的
-        # linux-package 合成通用包。
-        run: |
-          export PATH="$(go env GOPATH)/bin:$PATH"
-          mkdir -p dist
-          # 图标文件名要跟 desktop 里的 Icon=weft 对上，否则 linuxdeploy 报找不到图标
-          cp build/appicon.png dist/weft.png
-          wails3 generate appimage \
-            -binary "$PWD/bin/weft" \
-            -icon "$PWD/dist/weft.png" \
-            -desktopfile "$PWD/build/linux/weft.desktop" \
-            -outputdir "$PWD/dist"
-          rm -f dist/weft.png
-          # wails3 按 <二进制名>-<x86_64|aarch64>.AppImage 命名，统一成发布用的名字
-          for f in dist/weft-*.AppImage; do
-            [ -e "$f" ] || continue
-            case "$f" in
-              *aarch64*) mv "$f" "dist/weft-${VER}-linux-arm64.AppImage" ;;
-              *) mv "$f" "dist/weft-${VER}-linux-amd64.AppImage" ;;
-            esac
-          done
-          ls -la dist/
-
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}
-          # 这里只是两架构各自的裸二进制和 AppImage，真正的安装包由
-          # linux-package 汇总后统一打：一个包同时带两种架构。
+          # 这里只是两架构各自的裸二进制，真正的安装包由 linux-package
+          # 汇总后统一打：一个 deb / rpm 同时带两种架构。
           path: |
             bin/weft
             bin/weft-headless
-            dist/*.AppImage
           if-no-files-found: error
 
   linux-package:
     # 两架构都在原生机器上编好了，这里只做「装包」：把两份二进制塞进
-    # 同一个 deb / rpm / tar.gz，包标成 all / noarch，用户不用挑架构。
+    # 同一个 deb / rpm，包标成 all / noarch，用户不用挑架构。
     name: linux-package
     needs: [linux]
     runs-on: ubuntu-24.04
@@ -166,33 +137,7 @@ jobs:
             cp "$(find in/linux-$a -name weft-headless -type f | head -1)" ".pkg/weft-headless-$a"
             chmod +x ".pkg/weft-$a" ".pkg/weft-headless-$a"
           done
-          # AppImage 是分架构的，原样搬到 dist
-          find in -name '*.AppImage' -exec cp {} dist/ \;
-          ls -la .pkg dist
-
-      - name: 打通用 tar.gz
-        # 解压出来就能跑：weft 是挑架构的启动脚本，旁边躺着两份二进制。
-        # 和苹果的 universal 包一样，用户不用先问自己是 x86 还是 ARM。
-        run: |
-          make_tar() {
-            kind="$1"   # desktop | headless
-            out="$2"
-            tmp="$(mktemp -d)"
-            if [ "$kind" = headless ]; then
-              cp .pkg/weft-headless-amd64 "$tmp/weft-amd64"
-              cp .pkg/weft-headless-arm64 "$tmp/weft-arm64"
-            else
-              cp .pkg/weft-amd64 "$tmp/weft-amd64"
-              cp .pkg/weft-arm64 "$tmp/weft-arm64"
-            fi
-            cp build/linux/weft-launcher.sh "$tmp/weft"
-            chmod +x "$tmp/weft"
-            tar -C "$tmp" -czf "dist/$out" weft weft-amd64 weft-arm64
-            rm -rf "$tmp"
-          }
-          make_tar desktop "weft-${VER}-linux.tar.gz"
-          make_tar headless "weft-${VER}-linux-headless.tar.gz"
-          ls -la dist/
+          ls -la .pkg
 
       - name: 打通用 deb、rpm
         # 包内是两份二进制，包元数据标 all / noarch：包管理器不再按架构拦，
@@ -296,20 +241,6 @@ jobs:
           done
           ls -l bin
 
-      - name: 打包便携版（按架构）
-        # 便携版是「解压就运行」的形态，两份 exe 放在一个 zip 里用户不会选，
-        # 所以仍然按架构分；装到系统里用上面的通用安装包即可。
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          foreach ($arch in @("amd64","arm64")) {
-            $out = "out-$arch"
-            New-Item -ItemType Directory -Force -Path $out | Out-Null
-            Copy-Item "bin\weft-$arch.exe" "$out\weft.exe"
-            Copy-Item "bin\wintun-$arch.dll" "$out\wintun.dll"
-            Compress-Archive -Path "$out\*" -DestinationPath "dist\weft-$env:VER-windows-$arch.zip" -Force
-          }
-
       - name: 打包自动更新包
         # 自动更新走的是「替换文件」而不是「跑安装器」，框架要求压缩包里
         # 恰好一个顶层条目，所以这里单独出一个只含 weft.exe 的 zip。
@@ -317,6 +248,7 @@ jobs:
         # 更新包必须跟本机架构对上，因此仍按架构分。
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
           foreach ($arch in @("amd64","arm64")) {
             # 替换逻辑要求包里只有一个顶层 weft.exe，所以先改名再压
             $u = "upd-$arch"
@@ -475,20 +407,16 @@ jobs:
           | 平台 | 文件 |
           |---|---|
           | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg` |
-          | Windows（x64 与 ARM64 同一个） | `weft-*-windows-setup.exe`（安装版） |
-          | Windows x64 便携版 | `weft-*-windows-amd64.zip` |
-          | Windows ARM64 便携版 | `weft-*-windows-arm64.zip` |
-          | Linux（x64 与 ARM64 同一个） | `weft_*_all.deb`<br>`weft-*-linux-universal.rpm`<br>`weft-*-linux.tar.gz` |
-          | Linux 便携 AppImage | `weft-*-linux-amd64.AppImage`<br>`weft-*-linux-arm64.AppImage` |
-          | 服务器 / 容器（x64 与 ARM64 同一个） | `weft-node_*_all.deb`<br>`weft-node-*-linux-universal.rpm`<br>`weft-*-linux-headless.tar.gz` |
+          | Windows（x64 与 ARM64 同一个） | `weft-*-windows-setup.exe` |
+          | Linux 桌面（x64 与 ARM64 同一个） | `weft_*_all.deb`<br>`weft-*-linux-universal.rpm` |
+          | 服务器 / 容器（x64 与 ARM64 同一个） | `weft-node_*_all.deb`<br>`weft-node-*-linux-universal.rpm` |
 
-          除 AppImage 外的安装包都是「通用包」：里面同时有 x64 和 ARM64 两份二进制，
+          每个平台只有一个安装包，都是「通用包」：里面同时有 x64 和 ARM64 两份二进制，
           装的时候按机器自动挑，不用先查自己是什么架构。代价是体积大一点。
-          AppImage 的运行库本身分架构，只能按架构出，下载时看清文件名。
 
-          桌面版的 deb / rpm 装完从菜单启动；AppImage 加执行权限后双击即可，不用装依赖。
-          装好之后应用会自己检查更新，在「设置 → 关于」里一键下载并重启即可。
-          发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新专用的中间产物，手动安装不用管它们。
+          桌面版装完从菜单启动，装好之后应用会自己检查更新，在「设置 → 关于」里
+          下载新版即可。发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新
+          专用的中间产物，手动安装不用管它们。
 
           ## 服务器版
 
@@ -516,15 +444,8 @@ jobs:
           没配置时服务不会启动（`ConditionPathExists`），所以先装后配也不会刷错误日志。
           `weft status` 看隧道，`weft forward add` 加端口转发，`weft send 设备名 文件` 发文件。
 
-          `-headless.tar.gz` 是不走包管理器的版本，解压出来只有一个 `weft` 二进制：
-
-          ```sh
-          tar xzf weft-<版本>-linux-headless.tar.gz
-          sudo ./weft login --control https://你的服务端 --authkey <密钥>
-          sudo ./weft serve
-          ```
-
-          要开机自启再跑一次 `sudo ./weft service install`（写 systemd unit）。
+          之后升级用 `sudo weft upgrade`：它会按这台机器的装法拿新包，装完自动重启服务。
+          不接受 tar.gz 那种「解压出来自己放」的装法，服务器版也只发 deb / rpm。
 
           Windows 版启动时会请求一次 UAC（创建虚拟网卡）；装一次「登录自启」后开机自动以管理员启动，日常不再弹窗。
           EOF
@@ -540,7 +461,7 @@ jobs:
           find . -mindepth 2 -type f -exec mv -f {} . \;
           find . -mindepth 1 -type d -empty -delete
           rmdir bin release dist 2>/dev/null || true
-          # bin/weft、bin/weft-headless 是打 tar.gz 用的中间二进制，
+          # bin/weft、bin/weft-headless 是打 deb / rpm 用的中间二进制，
           # 摊平后会变成发布附件，用户下到也没用，删掉
           rm -f weft weft-headless
           ls -la

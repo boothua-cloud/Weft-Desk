@@ -20,7 +20,7 @@ import (
 //   - CI 可用 -ldflags "-X github.com/boothua/weft/internal/appinfo.Version=x.y.z" 覆盖
 //
 // 版本号不带 v 前缀，和 updater 的比较规则一致（tag 上的 v 会被剥掉）。
-var Version = "1.1.1"
+var Version = "1.1.2"
 
 // Headless 表示这份二进制是无界面版（构建标签 headless）。
 // 由 main 包在启动时按构建标签设一次，CLI 里据此决定某些命令做不做：

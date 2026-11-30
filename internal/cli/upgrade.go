@@ -22,9 +22,10 @@ import (
 // 桌面版走界面里的「检查更新」，那条路会自己下载、自己重启，不经过这里。
 //
 // 三种装法分别处理，判断依据是「这份 weft 是谁装的」：
-//   - deb：包在 dpkg 数据库里 → 下同架构的 deb，交给 dpkg 装，postinst 会重启服务
+//   - deb：包在 dpkg 数据库里 → 下通用 deb，交给 dpkg 装，postinst 会重启服务
 //   - rpm：包在 rpm 数据库里 → 同理，交给 rpm
-//   - 其余（tar.gz 解压、自己 cp 进 /usr/local/bin）→ 下 headless 包，原子替换二进制再重启
+//   - 其余（tar.gz 解压、自己 cp 进 /usr/local/bin）→ 1.1.2 起不再发 headless
+//     包，挑不到就直接说清楚，让用户换成 deb / rpm 装一次
 
 type installKind int
 
@@ -121,6 +122,9 @@ func cmdUpgrade(args []string) error {
 	kind := detectInstallKind()
 	a, ok := pickAsset(rel.Assets, want, runtimeArch(), kind)
 	if !ok {
+		if kind == kindBinary {
+			return fmt.Errorf("这一版起只发 deb / rpm 了，裸装的没有包可换。按发布页的 weft-node 包重装一次，之后 `weft upgrade` 就能用")
+		}
 		return fmt.Errorf("这次发布里没有适配 %s/%s 的包（%s）", runtimeArch(), kindName(kind), rel.Tag)
 	}
 
@@ -409,10 +413,14 @@ func getJSON(url string, dst any) error {
 	return json.NewDecoder(resp.Body).Decode(dst)
 }
 
-// pickAsset 按装法挑包：deb 机器上装 rpm 没用，裸装的机器要的是 tar.gz 里那个 weft。
+// pickAsset 按装法挑包：deb 机器上装 rpm 没用，反过来也一样。
 //
 // 新版本发的是通用包（一个文件里同时有 amd64 和 arm64），旧版本按架构分开。
-// 先找通用包，找不到再回退到旧命名：从旧版本升上来的机器也要能用。
+// 先找通用包，找不到再回退到旧命名，从旧版本升上来的机器也要能用。
+//
+// 裸装那档从 1.1.2 起没有对应的包了（不再发 headless tar.gz），这里保留
+// 旧命名匹配只是为了能从 1.1.1 及更早的发布里找出包来，正常都会走到
+// 「挑不到」那条提示。
 func pickAsset(assets []ghAsset, want semver, arch string, kind installKind) (ghAsset, bool) {
 	for pass := 0; pass < 2; pass++ {
 		for _, a := range assets {

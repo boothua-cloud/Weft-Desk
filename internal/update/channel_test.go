@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -89,15 +90,35 @@ func ghReleaseJSON(tag string, prerelease bool) string {
 	return string(b)
 }
 
-// Linux 桌面版从 1.1.0 起发通用 tar.gz（名字里没有架构），更新时不能再去
-// 找 -linux-<arch>.tar.gz，否则有新版也只显示「需要手动下载」。
-func TestPickUpdateAssetFindsUniversalLinuxTar(t *testing.T) {
+// Linux 桌面版不发可自替换的载荷（只有 deb / rpm），所以更新检查要落到
+// 「有新版但需要手动装」那条路，不能因为找不到包就当成已经最新。
+func TestPickUpdateAssetSkipsLinux(t *testing.T) {
 	assets := []github.ReleaseAsset{
-		{Name: "weft-1.1.0-linux-amd64.AppImage"},
-		{Name: "weft-1.1.0-linux.tar.gz"},
+		{Name: "weft_1.1.2-1_all.deb"},
+		{Name: "weft-1.1.2-linux-universal.rpm"},
 	}
 	req := updater.CheckRequest{Platform: "linux", Arch: "amd64"}
-	if got := pickUpdateAsset(req, assets); got != 1 {
-		t.Fatalf("应该挑通用 tar.gz（第 1 个），实际下标 %d", got)
+	if got := pickUpdateAsset(req, assets); got != -1 {
+		t.Fatalf("Linux 不该挑出自替换载荷，实际下标 %d", got)
+	}
+}
+
+// 手动下载那条路要拿到能直接装的包：Linux 上优先 deb，别再去挑 tar.gz。
+func TestPickInstallerPrefersDeb(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		// pickInstaller 按本机平台挑，其它平台上本来就不看 deb
+		t.Skip("只在 Linux 上验挑包顺序")
+	}
+	assets := []ghAsset{
+		{Name: "weft_1.1.2-1_all.deb"},
+		{Name: "weft-1.1.2-linux-universal.rpm"},
+		{Name: "weft-node_1.1.2-1_all.deb"},
+	}
+	got, err := pickInstaller(assets)
+	if err != nil {
+		t.Fatalf("挑安装包失败: %v", err)
+	}
+	if got.Name != "weft_1.1.2-1_all.deb" {
+		t.Fatalf("应该挑桌面版的 deb，实际 %q", got.Name)
 	}
 }

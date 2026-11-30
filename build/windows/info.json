@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "1.1.1"
+		"file_version": "1.1.2"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "1.1.1",
+			"ProductVersion": "1.1.2",
 			"CompanyName": "Joey",
 			"FileDescription": "云栈 - Tailscale / Headscale 桌面客户端",
 			"LegalCopyright": "(c) 2026 Joey",
