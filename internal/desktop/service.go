@@ -196,6 +196,8 @@ func (s *WeftService) attach(app *application.App) {
 	s.autoConnect()
 	s.watchAPIKeyExpiry()
 	go s.watchNameSync()
+	// 文件互传与数据同步的接收端要自己盯住：连接那一下的启动可能赶在网卡就绪之前
+	go s.watchListeners()
 }
 
 // autoConnect 在启动与保存配置后复用，避免「配置好了还要手动再点一次连接」。

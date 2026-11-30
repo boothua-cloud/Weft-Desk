@@ -60,6 +60,9 @@ type Server struct {
 	srv    *http.Server
 	cancel context.CancelFunc
 	err    string
+	// gen 是启动代次，用来判定一次还在等待中的启动是否已被后来的替换，
+	// 免得旧的那次失败时把新状态覆盖掉。与 filexfer 里同名同义。
+	gen int
 	// reqs 是等本机点头的请求；pairs 是已经点头后发出去的通行证，
 	// 值 是过期时间。两个都在内存里，App 一关就作废——这是有意的，
 	// 沿用重启前的放行等于把「当时那一次」变成长期授权。
@@ -123,38 +126,50 @@ func (s *Server) Notify(f func(model.SyncRequest)) {
 // Start 开始监听。节点没上线时会等，成功后才真正服务。
 func (s *Server) Start(port int) {
 	s.mu.Lock()
-	if s.cancel != nil {
+	// 「已经在听」看的是 ln。cancel 只表示有一次尝试在跑，它可能正卡在
+	// 等节点上线，这时不理它，后来的这次启动就被白白丢掉了。
+	if s.cancel != nil && s.ln != nil {
 		s.mu.Unlock()
 		return
 	}
+	if s.cancel != nil {
+		s.cancel()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.err = cancel, ""
+	s.gen++
+	gen := s.gen
 	s.mu.Unlock()
 
 	srv := &http.Server{Handler: s.Mux(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		ln, err := s.listen(port)
 		if err != nil {
-			s.fail(err)
-			return
-		}
-		if ctx.Err() != nil {
-			_ = ln.Close()
+			s.fail(gen, err)
 			return
 		}
 		s.mu.Lock()
+		if s.gen != gen || ctx.Err() != nil {
+			s.mu.Unlock()
+			_ = ln.Close()
+			return
+		}
 		s.ln, s.srv = ln, srv
 		s.mu.Unlock()
 		log.Printf("[sync] 已在 tailnet 监听 :%d", port)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			s.fail(err)
+			s.fail(gen, err)
 		}
 	}()
 }
 
-func (s *Server) fail(err error) {
-	log.Printf("[sync] 监听失败: %v", err)
+func (s *Server) fail(gen int, err error) {
 	s.mu.Lock()
+	if s.gen != gen {
+		s.mu.Unlock()
+		return
+	}
+	log.Printf("[sync] 监听失败: %v", err)
 	s.err = err.Error()
 	s.ln, s.srv, s.cancel = nil, nil, nil
 	s.mu.Unlock()
@@ -164,6 +179,7 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	cancel, h, ln := s.cancel, s.srv, s.ln
 	s.cancel, s.srv, s.ln = nil, nil, nil
+	s.gen++
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -180,6 +196,13 @@ func (s *Server) State() (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cancel != nil && s.ln != nil, s.err
+}
+
+// Pending 表示已经在启动、但还没开始监听：这时再调 Start 只会白等。
+func (s *Server) Pending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cancel != nil && s.ln == nil
 }
 
 // ---------- 同步码 ----------
@@ -733,6 +756,10 @@ func (s *Server) Pull(target, token string, scopes, keys []string) (model.SyncRe
 		if err != nil {
 			return model.SyncResult{}, err
 		}
+		// 取回也是「别人往本机写了东西」，界面同样要重拉一次。
+		// 不通知的话，终端服务器这类不在状态轮询里的列表会一直是旧的，
+		// 看起来像数据没同步过来，只有重启应用才出现。
+		s.notifyApplied(scope, res, out.Peer)
 		out.Scopes = append(out.Scopes, res)
 		out.Added += res.Added
 		out.Updated += res.Updated

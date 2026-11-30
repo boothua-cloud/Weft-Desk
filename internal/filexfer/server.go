@@ -61,6 +61,9 @@ type Server struct {
 	ln     net.Listener
 	srv    *http.Server
 	err    string
+	// gen 是启动代次。每次 Start/Stop 都加一，用来判定一次还在等待中的
+	// 启动是否已经被后来的替换掉，避免旧的那次失败时把新状态覆盖掉。
+	gen int
 }
 
 func New(st Recorder, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
@@ -77,12 +80,22 @@ func (s *Server) OnFile(f func(model.FileXfer)) {
 // Start 开始监听。节点没上线时会等，成功后才真正服务。
 func (s *Server) Start(port int) {
 	s.mu.Lock()
-	if s.cancel != nil {
+	// 已经在听就不用再来一次。注意「在听」看的是 ln，不是 cancel：
+	// cancel 只表示有一次尝试在跑，它可能正卡在等节点上线。
+	if s.cancel != nil && s.ln != nil {
 		s.mu.Unlock()
 		return
 	}
+	// 上一次尝试还没出结果（多半在等节点上线），直接作废换成这次的。
+	// 不这么做的话，早先一次「连上之前」发起的启动会把这次真正该成功的
+	// 启动挡在门外，结果就是界面显示正在接收、实际没有端口在听。
+	if s.cancel != nil {
+		s.cancel()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.err = cancel, ""
+	s.gen++
+	gen := s.gen
 	s.mu.Unlock()
 
 	srv := &http.Server{
@@ -95,26 +108,34 @@ func (s *Server) Start(port int) {
 	go func() {
 		ln, err := s.listen(port)
 		if err != nil {
-			s.fail(err)
-			return
-		}
-		if ctx.Err() != nil {
-			_ = ln.Close()
+			s.fail(gen, err)
 			return
 		}
 		s.mu.Lock()
+		// 这次尝试在等待期间已经被后来的替换掉，或者被 Stop 撤了：
+		// 监听交给那一次，这里只负责把自己拿到的端口还回去。
+		if s.gen != gen || ctx.Err() != nil {
+			s.mu.Unlock()
+			_ = ln.Close()
+			return
+		}
 		s.ln, s.srv = ln, srv
 		s.mu.Unlock()
 		log.Printf("[xfer] 已在 tailnet 监听 :%d", port)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			s.fail(err)
+			s.fail(gen, err)
 		}
 	}()
 }
 
-func (s *Server) fail(err error) {
-	log.Printf("[xfer] 监听失败: %v", err)
+func (s *Server) fail(gen int, err error) {
 	s.mu.Lock()
+	if s.gen != gen {
+		// 已经被新的一次尝试接管，旧尝试的失败与现在的状态无关
+		s.mu.Unlock()
+		return
+	}
+	log.Printf("[xfer] 监听失败: %v", err)
 	s.err = err.Error()
 	s.ln, s.srv, s.cancel = nil, nil, nil
 	s.mu.Unlock()
@@ -124,6 +145,7 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	cancel, h, ln := s.cancel, s.srv, s.ln
 	s.cancel, s.srv, s.ln = nil, nil, nil
+	s.gen++
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -141,6 +163,13 @@ func (s *Server) State() (bool, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cancel != nil && s.ln != nil, s.err
+}
+
+// Pending 表示「已经在启动、但还没开始监听」：这时再调 Start 只会白等。
+func (s *Server) Pending() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cancel != nil && s.ln == nil
 }
 
 func (s *Server) Mux() http.Handler {

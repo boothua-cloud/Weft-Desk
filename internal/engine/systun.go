@@ -422,13 +422,25 @@ func (e *systemTUNEngine) Dialer() dialFunc {
 // 节点还没上线就先等，最长 90 秒。
 func (e *systemTUNEngine) ListenTailnet(port int) (net.Listener, error) {
 	deadline := time.Now().Add(90 * time.Second)
+	// bindUntil 是「看到地址之后再多试一会儿」的截止时间。
+	// selfIP 有了不代表网卡上已经挂好这个地址，中间那一瞬 bind 会报
+	// can't assign requested address。一次抢跑就放弃，接收端会一直停在
+	// 「没起来」，只有用户手关再手开才能救回来。
+	var bindUntil time.Time
 	for time.Now().Before(deadline) {
 		if _, ip, _ := e.Status(); ip != "" {
 			ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
-			if err != nil {
+			if err == nil {
+				return ln, nil
+			}
+			if bindUntil.IsZero() {
+				bindUntil = time.Now().Add(8 * time.Second)
+			}
+			if time.Now().After(bindUntil) {
 				return nil, lang.Errf("在 %s:%d 监听失败: %w", ip, port, err)
 			}
-			return ln, nil
+			time.Sleep(300 * time.Millisecond)
+			continue
 		}
 		if msg := e.LastError(); msg != "" {
 			return nil, errors.New(msg)

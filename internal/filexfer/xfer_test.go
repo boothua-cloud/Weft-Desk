@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -188,4 +191,47 @@ func TestSendEmptyFileRejected(t *testing.T) {
 	if _, err := Send(context.Background(), dial, "127.0.0.1", 1, src, nil); err == nil {
 		t.Fatal("空文件应直接拒绝，不该发起请求")
 	}
+}
+
+// 一次「连上之前」发起的启动会卡在等节点上线。这种还没出结果的启动
+// 不能挡住后来真正该成功的那次：挡住的表现就是界面显示正在接收、
+// 实际没有端口在听，只有手动关开开关才好。
+func TestStartSupersedesPending(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{})
+	var calls int32
+	srv := New(nil, func() string { return t.TempDir() }, func(port int) (net.Listener, error) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			close(entered)
+			<-release
+			return nil, errors.New("等了 90 秒节点还没上线")
+		}
+		return net.Listen("tcp", "127.0.0.1:0")
+	}, func(ip string) (string, bool, error) { return "对端", true, nil })
+
+	srv.Start(1) // 卡在 listen 里，模拟等节点上线
+	<-entered
+	srv.Start(1) // 应当作废上一次，自己起来
+	waitListening(t, srv)
+
+	close(release) // 旧的那次这时才失败，不能把新状态冲掉
+	time.Sleep(100 * time.Millisecond)
+	ok, msg := srv.State()
+	if !ok || msg != "" {
+		t.Fatalf("旧的启动失败把新状态冲掉了：listening=%v err=%q", ok, msg)
+	}
+	srv.Stop()
+}
+
+func waitListening(t *testing.T, srv *Server) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if ok, _ := srv.State(); ok {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	_, msg := srv.State()
+	t.Fatalf("接收端一直没起来：%s", msg)
 }

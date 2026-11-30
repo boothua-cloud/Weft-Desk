@@ -4,7 +4,7 @@
 // 这两件事只动本机，不需要管理 API Key，所以放在「设置 → 连接」而不是
 // 「服务端管理」里：没有 Key 的用户同样要能把流量借道出去、把内网发布出来。
 // 服务端那边批准路由的入口还在服务端管理 → 子网路由。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type EgressView } from '../api'
 import { reloadTick } from '../bus'
 import { t } from '../i18n'
@@ -15,21 +15,40 @@ const view = ref<EgressView | null>(null)
 const busy = ref(false)
 const advInput = ref('')
 const serveExitDraft = ref(false)
+// 光标在输入框里、或者刚拨过开关还没保存时，别用后台读到的值覆盖用户正在写的东西
+const editing = ref(false)
 
 async function load() {
   try {
     const v = await api.egress()
     view.value = v
-    advInput.value = (v.advertise || []).join(', ')
-    serveExitDraft.value = v.serveExit
+    if (!editing.value) {
+      advInput.value = (v.advertise || []).join(', ')
+      serveExitDraft.value = v.serveExit
+    }
   } catch {
     // 这两块是附加信息，读不到就不显示，别把整页变成错误态
     view.value = null
   }
 }
-onMounted(load)
-// 切服务端后这套设置整份换掉，跟着刷新
-watch(reloadTick, load)
+
+let poll: number | undefined
+onMounted(() => {
+  load()
+  // 出口候选来自 netmap：别的设备刚被批准成出口时，这边收到的推送要过一会儿
+  // 才落到列表里。只读一次的话，得关掉面板重开甚至重启应用才看得到，
+  // 而用户并不知道要做这一步。四秒对一次，和别的页面节奏一致。
+  poll = window.setInterval(load, 4000)
+})
+onUnmounted(() => {
+  if (poll) window.clearInterval(poll)
+  poll = undefined
+})
+// 切服务端后这套设置整份换掉，跟着刷新（未保存的草稿也一并不算数了）
+watch(reloadTick, () => {
+  editing.value = false
+  load()
+})
 
 const candidates = computed(() => view.value?.candidates ?? [])
 const usingExit = computed(() => view.value?.exitNode || '')
@@ -59,6 +78,7 @@ async function saveAdvertise() {
   busy.value = true
   try {
     await api.setAdvertise(advInput.value, serveExitDraft.value)
+    editing.value = false
     await load()
     emit('notify', serveExitDraft.value
       ? t('已通告为出口节点，等服务端批准 0.0.0.0/0')
@@ -115,11 +135,12 @@ async function saveAdvertise() {
       </div>
       <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
         <input v-model="advInput" class="input mono" style="flex:1;min-width:220px"
-               :disabled="serveExitDraft" :placeholder="t('192.168.1.0/24, 10.0.0.0/8')" />
+               :disabled="serveExitDraft" :placeholder="t('192.168.1.0/24, 10.0.0.0/8')"
+               @input="editing = true" />
         <button class="btn primary" :disabled="busy" @click="saveAdvertise">{{ t('保存并发布') }}</button>
       </div>
       <label class="row" style="margin-top:10px;gap:8px;align-items:flex-start;cursor:pointer">
-        <input type="checkbox" v-model="serveExitDraft" style="margin-top:2px" />
+        <input type="checkbox" v-model="serveExitDraft" style="margin-top:2px" @change="editing = true" />
         <span>
           <b style="font-size:12px">{{ t('本机作为出口节点') }}</b>
           <span class="faint" style="font-size:11px;margin-left:6px">

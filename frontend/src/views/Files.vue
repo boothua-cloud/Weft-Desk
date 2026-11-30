@@ -18,10 +18,19 @@ const busy = ref(false)
 const progress = ref<FileProgress | null>(null)
 const loading = ref(true)
 let offs: (() => void)[] = []
+let poll: number | undefined
 
 const peers = computed(() => state.value?.peers ?? [])
 const items = computed(() => state.value?.items ?? [])
 const listening = computed(() => !!state.value?.listening)
+// 开关是「想不想收」，监听才是「能不能收」。两者不同步时把话说清楚：
+// 只写「正在接收」而实际没在听，别人发过来失败，用户只能自己猜。
+const headLabel = computed(() => {
+  const s = state.value
+  if (!s?.enabled) return t('不接收')
+  if (s.listening) return t('正在接收')
+  return s.error ? t('接收端没起来') : t('等隧道连上')
+})
 const target = computed(() => peers.value.find((p) => p.ip === pick.value) || null)
 const pct = computed(() => {
   const p = progress.value
@@ -127,6 +136,8 @@ function fmtTime(s: string): string {
 
 onMounted(async () => {
   await load()
+  // 接收端什么时候起来跟着隧道走，界面得自己跟上，不能只在进来的那一刻看一眼
+  poll = window.setInterval(load, 5000)
   offs.push(
     Events.On('weft:file-progress', (ev: any) => {
       const p = ev?.data ?? ev
@@ -150,6 +161,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  if (poll) window.clearInterval(poll)
+  poll = undefined
   offs.forEach((off) => off())
   offs = []
 })
@@ -165,7 +178,7 @@ onUnmounted(() => {
         <button class="btn sm ghost" @click="openInbox">{{ t('打开收件目录') }}</button>
         <label class="fx-switch" :title="state?.error || ''">
           <input type="checkbox" :checked="!!state?.enabled" :disabled="busy" @change="toggle" />
-          <span>{{ state?.enabled ? t('正在接收') : t('不接收') }}</span>
+          <span>{{ headLabel }}</span>
         </label>
       </div>
     </header>

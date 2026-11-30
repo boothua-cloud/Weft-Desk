@@ -413,6 +413,8 @@ export const EN: Record<string, Translation> = {
   '打开收件目录': 'Open inbox folder',
   '正在接收': 'Receiving',
   '不接收': 'Not receiving',
+  '等隧道连上': 'Waiting for tunnel',
+  '接收端没起来': 'Receiver is down',
   '发给谁': 'Send to',
   '其他账号': 'Other account',
   '隧道连上之后，这里会列出 tailnet 里的设备': 'Devices in your tailnet show up here once the tunnel is up',

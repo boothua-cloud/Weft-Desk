@@ -251,6 +251,50 @@ func (s *WeftService) startXferServer() {
 	srv.Start(filexfer.Port)
 }
 
+// watchListeners 看着接收端（文件互传、数据同步）：隧道连着、开关开着，
+// 就必须有端口在听。
+//
+// 只在连接那一刻启动一次不够。那时节点可能刚上线、网卡地址还没挂稳，
+// bind 会失败；也可能被一次「连上之前」发起的启动挡住。结果是界面写着
+// 「正在接收」而实际没有监听，别人发过来直接报连接失败，只有手动把开关
+// 关了再打开才好。这里每三秒对一次账，缺了就补上。
+func (s *WeftService) watchListeners() {
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for range t.C {
+		s.mu.Lock()
+		connected, xsrv, ssrv := s.connected, s.xferSrv, s.syncSrv
+		syncOn, syncPort := s.cfg.SyncEnabled, s.cfg.SyncPort
+		s.mu.Unlock()
+		if !connected {
+			continue
+		}
+
+		if xsrv != nil {
+			want := s.fileXferOn()
+			listening, _ := xsrv.State()
+			switch {
+			case want && !listening && !xsrv.Pending():
+				log.Printf("[xfer] 接收端没在监听，重新拉起")
+				s.startXferServer()
+			case !want && (listening || xsrv.Pending()):
+				s.stopXferServer()
+			}
+		}
+
+		if ssrv != nil {
+			listening, _ := ssrv.State()
+			switch {
+			case syncOn && !listening && !ssrv.Pending():
+				log.Printf("[sync] 接收端没在监听，重新拉起")
+				ssrv.Start(syncPort)
+			case !syncOn && (listening || ssrv.Pending()):
+				ssrv.Stop()
+			}
+		}
+	}
+}
+
 func (s *WeftService) stopXferServer() {
 	s.mu.Lock()
 	srv := s.xferSrv
@@ -268,11 +312,6 @@ func (s *WeftService) xferPeer(ip string) (string, bool, error) {
 	s.mu.Unlock()
 	if eng == nil {
 		return "", false, lang.Errf("隧道还没起来")
-	}
-	// 本机发给自己：netmap 的对端列表里没有自己，单独认一下。
-	// 调试和「发到收件箱」都用得上，账号当然是自己。
-	if _, selfIP, _ := eng.Status(); selfIP != "" && ip == selfIP {
-		return "本机", true, nil
 	}
 	// 本机发给自己：netmap 的对端列表里没有自己，单独认一下。
 	// 调试和「发到收件箱」都用得上，账号当然是自己。
