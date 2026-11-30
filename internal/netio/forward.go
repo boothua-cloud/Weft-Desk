@@ -31,6 +31,7 @@ import (
 type Hub struct {
 	mu       sync.Mutex
 	dial     model.DialFunc
+	via      ViaDialFunc
 	entries  map[string]*entry
 	socks    *entry
 	socksOn  bool
@@ -47,6 +48,11 @@ type entry struct {
 	active atomic.Int64
 	bytes  atomic.Int64
 }
+
+// ViaDialFunc 是「经由一台 SSH 主机」的拨号器，由上层注入（断线重连、
+// 指纹校验都在那一层）。为 nil 时带经过滤规则的转发直接报错，不做退让——
+// 悄悄改成直连会让用户以为规则生效了，实际打到了错误的地方。
+type ViaDialFunc func(ctx context.Context, hostID, network, addr string) (net.Conn, error)
 
 func New(d model.DialFunc) *Hub {
 	return &Hub{dial: d, entries: map[string]*entry{}, bind: BindLocalhost}
@@ -75,6 +81,19 @@ func (h *Hub) Dialer() model.DialFunc {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.dial
+}
+
+// SetViaDialer 注入跳板机拨号器。换引擎、改过主机配置之后都要重设。
+func (h *Hub) SetViaDialer(f ViaDialFunc) {
+	h.mu.Lock()
+	h.via = f
+	h.mu.Unlock()
+}
+
+func (h *Hub) viaDialer() ViaDialFunc {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.via
 }
 
 // dialVia 把当前引擎的 Dialer 包一层，socks5.Server 持有的闭包因此能跟随引擎切换。
@@ -111,7 +130,8 @@ func (h *Hub) Apply(rules []model.ForwardRule, socksEnabled bool, socksPort int,
 	}
 	for id, e := range h.entries {
 		r, ok := want[id]
-		if !ok || r.LocalPort != e.rule.LocalPort || r.Target != e.rule.Target || r.TargetPort != e.rule.TargetPort {
+		if !ok || r.LocalPort != e.rule.LocalPort || r.Target != e.rule.Target ||
+			r.TargetPort != e.rule.TargetPort || r.ViaHostID != e.rule.ViaHostID {
 			h.stopLocked(e)
 			delete(h.entries, id)
 		}
@@ -223,7 +243,18 @@ func (h *Hub) pipe(e *entry, client net.Conn) {
 	defer client.Close()
 	target := net.JoinHostPort(e.rule.Target, strconv.Itoa(e.rule.TargetPort))
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	upstream, err := h.dialVia(ctx, "tcp", target)
+	var upstream net.Conn
+	var err error
+	if e.rule.ViaHostID != "" {
+		// 经跳板机：目标地址由那台机器去解析和连接，本机不需要有到它的路由
+		if via := h.viaDialer(); via != nil {
+			upstream, err = via(ctx, e.rule.ViaHostID, "tcp", target)
+		} else {
+			err = lang.E("跳板机功能未就绪")
+		}
+	} else {
+		upstream, err = h.dialVia(ctx, "tcp", target)
+	}
 	cancel()
 	if err != nil {
 		log.Printf("[forward] %s → %s 失败: %v", e.rule.Name, target, err)

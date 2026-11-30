@@ -26,6 +26,7 @@ import (
 	"github.com/boothua/weft/internal/scan"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/sshterm"
+	"github.com/boothua/weft/internal/sshvia"
 	"github.com/boothua/weft/internal/store"
 	"github.com/boothua/weft/internal/update"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -73,6 +74,8 @@ type WeftService struct {
 	nameSync nameSyncState
 	// sshMgr 是内置终端的会话管理器。第一次打开终端页才创建。
 	sshMgr *sshterm.Manager
+	// sshVia 是「经跳板机」转发的长连接池。只有带经过滤规则的转发才用得上。
+	sshVia *sshvia.Pool
 	// shortcutRefresh 是当前注册在系统层的刷新加速键，换键时先摘掉它。
 	shortcutRefresh string
 }
@@ -185,7 +188,10 @@ func New(store *store.Store) *WeftService {
 	s.reload()
 	s.mu.Lock()
 	s.fw = netio.New(s.engine.Dialer())
+	s.sshVia = sshvia.New(s.viaLookup, s.viaDialer)
+	fw := s.fw
 	s.mu.Unlock()
+	fw.SetViaDialer(s.sshVia.Dial)
 	return s
 }
 
@@ -268,6 +274,12 @@ func (s *WeftService) reload() {
 	s.mu.Unlock()
 	if fw != nil {
 		fw.SetDialer(eng.Dialer())
+		if s.sshVia != nil {
+			s.sshVia.SetDialer(s.viaDialer)
+			// 旧连接挂在已经关掉的引擎上，全部丢掉，等下次用到再连
+			s.sshVia.ResetAll()
+			fw.SetViaDialer(s.sshVia.Dial)
+		}
 	}
 }
 
@@ -286,6 +298,9 @@ func (s *WeftService) shutdown() {
 	}
 	if fw != nil {
 		fw.CloseAll()
+	}
+	if s.sshVia != nil {
+		s.sshVia.CloseAll()
 	}
 	if e != nil {
 		e.Shutdown()

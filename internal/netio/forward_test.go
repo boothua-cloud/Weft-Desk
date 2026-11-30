@@ -1,0 +1,147 @@
+package netio
+
+import (
+	"context"
+	"io"
+	"net"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/boothua/weft/internal/model"
+)
+
+// freePort 要一个当前空闲的端口。监听完立刻关掉，紧接着被别的东西抢走
+// 的概率极低，测试里够用。
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+// echoServer 起一个把收到的字节原样吐回去的 TCP 服务，
+// 用它顶替「跳板机背后的内网机器」。
+func echoServer(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}()
+		}
+	}()
+	return ln
+}
+
+// 带 via 的规则必须走跳板机拨号器，而不是引擎的 Dialer。
+// 这里把直连拨号器故意留成 nil：真走到它就会失败，测试随即炸掉。
+func TestForwardUsesViaDialer(t *testing.T) {
+	target := echoServer(t)
+	defer target.Close()
+
+	h := New(nil)
+	var gotHost, gotAddr string
+	h.SetViaDialer(func(ctx context.Context, hostID, network, addr string) (net.Conn, error) {
+		gotHost, gotAddr = hostID, addr
+		return net.Dial("tcp", target.Addr().String())
+	})
+	defer h.CloseAll()
+
+	local := freePort(t)
+	rules := []model.ForwardRule{{
+		ID: "r1", Name: "内网 MySQL", Kind: "mysql",
+		Target: "10.1.2.3", TargetPort: 3306,
+		LocalPort: local, Enabled: true, ViaHostID: "ssh-jump",
+	}}
+	if err := h.Apply(rules, false, 0, BindLocalhost); err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(BindLocalhost, strconv.Itoa(local)), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	if _, err := c.Write([]byte("ping")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4)
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, err := io.ReadFull(c, buf); err != nil {
+		t.Fatal(err)
+	}
+	if string(buf) != "ping" {
+		t.Fatalf("回显 = %q，期望 ping", string(buf))
+	}
+	if gotHost != "ssh-jump" {
+		t.Fatalf("跳板机 = %q，期望 ssh-jump", gotHost)
+	}
+	// 目标地址要原样交给跳板机去连：本机不认识 10.1.2.3
+	if gotAddr != "10.1.2.3:3306" {
+		t.Fatalf("目标地址 = %q，期望 10.1.2.3:3306", gotAddr)
+	}
+}
+
+// 把一条规则从「经跳板机」改成「直连」，监听器必须重建：
+// 不重建的话旧连接还挂在跳板机上，界面上的改动等于没生效。
+func TestApplyRestartsWhenViaChanges(t *testing.T) {
+	h := New(nil)
+	defer h.CloseAll()
+	var calls int
+	h.SetViaDialer(func(ctx context.Context, hostID, network, addr string) (net.Conn, error) {
+		calls++
+		return nil, context.DeadlineExceeded
+	})
+
+	local := freePort(t)
+	r := model.ForwardRule{
+		ID: "r1", Name: "规则", Target: "10.1.2.3", TargetPort: 22,
+		LocalPort: local, Enabled: true, ViaHostID: "ssh-a",
+	}
+	if err := h.Apply([]model.ForwardRule{r}, false, 0, BindLocalhost); err != nil {
+		t.Fatal(err)
+	}
+	statuses, _ := h.Statuses([]model.ForwardRule{r}, false, 0)
+	if statuses[0].State != "listening" {
+		t.Fatalf("首次状态 = %q，期望 listening", statuses[0].State)
+	}
+
+	// 改成直连：直连拨号器是 nil，拨号会失败，但监听器本身要还在
+	r.ViaHostID = ""
+	if err := h.Apply([]model.ForwardRule{r}, false, 0, BindLocalhost); err != nil {
+		t.Fatal(err)
+	}
+	statuses, _ = h.Statuses([]model.ForwardRule{r}, false, 0)
+	if statuses[0].State != "listening" {
+		t.Fatalf("改直连后状态 = %q，期望 listening", statuses[0].State)
+	}
+
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(BindLocalhost, strconv.Itoa(local)), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 直连拨号器是 nil，连接会被直接关掉
+	buf := make([]byte, 1)
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c.Read(buf); err == nil {
+		t.Fatal("直连状态下不该有数据回来")
+	}
+	_ = c.Close()
+	if calls != 0 {
+		t.Fatalf("改成直连后还在走跳板机：via 被调了 %d 次", calls)
+	}
+}

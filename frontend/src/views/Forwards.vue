@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { api, type ForwardRule, type ForwardView, type State } from '../api'
+import { api, type ForwardRule, type ForwardView, type SshHost, type State } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -19,7 +19,21 @@ const { root: drawerRoot } = useEsc(() => { drawer.value = false })
 const snippet = ref('')
 const snippetOpen = ref(false)
 const { root: snippetRoot } = useEsc(() => { snippetOpen.value = false })
-const form = ref<ForwardRule>({ id: '', name: '', kind: 'ssh', target: '', targetPort: 22, localPort: 2222, enabled: true })
+function blank(): ForwardRule {
+  return { id: '', name: '', kind: 'ssh', target: '', targetPort: 22, localPort: 2222, enabled: true, viaHostId: '' }
+}
+const form = ref<ForwardRule>(blank())
+// Pick 要 string，而 viaHostId 是可选的：包一层，空值给空串
+const viaModel = computed({
+  get: () => form.value.viaHostId ?? '',
+  set: (v: string) => { form.value.viaHostId = v },
+})
+// 跳板机候选来自终端那张服务器清单：能连的机器就在这里，不用再填一遍地址
+const hosts = ref<SshHost[]>([])
+const viaOptions = computed(() => [
+  { value: '', label: t('不经过，直连 tailnet') },
+  ...hosts.value.map((h) => ({ value: h.id, label: `${h.name} · ${h.user}@${h.host}` })),
+])
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
 
 const kinds = [
@@ -38,12 +52,14 @@ async function load() {
   try { view.value = await api.forwards() }
   catch (err: any) { emit('notify', t('加载失败：') + (err?.message ?? err)) }
   finally { loading.value = false }
+  // 清单单独拉：取不到也不该让整页报错，只是「经由服务器」少几项
+  try { hosts.value = await api.sshHosts() } catch { /* 终端没配过就是空 */ }
 }
 onMounted(load)
 watch(reloadTick, load)
 
 function edit(r?: ForwardRule) {
-  form.value = r ? { ...r } : { id: '', name: '', kind: 'ssh', target: '', targetPort: 22, localPort: 2222, enabled: true }
+  form.value = r ? { ...r, viaHostId: r.viaHostId ?? '' } : blank()
   drawer.value = true
 }
 async function submit() {
@@ -169,12 +185,23 @@ function fmtBytes(n?: number): string {
           <tr v-for="r in view?.rules ?? []" :key="r.id">
             <td class="cell-main">{{ r.name }}</td>
             <td>{{ kinds.find(k => k.value === r.kind)?.label || r.kind }}</td>
-            <td class="mono">{{ r.target }}:{{ r.targetPort }}</td>
+            <td>
+              <div class="mono">{{ r.target }}:{{ r.targetPort }}</div>
+              <div v-if="r.viaHostId" class="faint" style="font-size:10.5px;margin-top:2px">
+                {{ t('经 {name}', { name: statusMap[r.id]?.via || t('跳板机') }) }}
+              </div>
+            </td>
             <td class="mono">{{ view?.bind === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1' }}:{{ r.localPort }}</td>
             <td>
               <span class="tag" :class="stateTag(statusMap[r.id]?.state)">
                 {{ statusMap[r.id]?.state === 'listening' ? t('监听中') : statusMap[r.id]?.state === 'error' ? t('错误') : (r.enabled ? t('未启动') : t('已禁用')) }}
               </span>
+              <!-- 本地端口在听，但跳板机那条长连接断了：单看「监听中」会让人去查目标机 -->
+              <div v-if="r.viaHostId && r.enabled && statusMap[r.id]?.viaState && statusMap[r.id]?.viaState !== 'up'"
+                   class="faint" style="font-size:10.5px;margin-top:2px;color:var(--danger)"
+                   :title="statusMap[r.id]?.viaError || ''">
+                {{ statusMap[r.id]?.viaState === 'connecting' ? t('跳板机连接中') : t('跳板机断开') }}
+              </div>
             </td>
             <td class="mono">{{ fmtBytes(statusMap[r.id]?.bytes) }}</td>
             <td>
@@ -203,7 +230,16 @@ function fmtBytes(n?: number): string {
           <label class="field-label">{{ t('类型') }}</label>
           <Pick v-model="form.kind" :options="kinds" />
         </div>
-        <div class="field"><label class="field-label">{{ t('目标地址') }}</label><input class="input mono" v-model="form.target" placeholder="100.64.0.3" /></div>
+        <div class="field">
+          <label class="field-label">{{ t('经由服务器') }}</label>
+          <Pick v-model="viaModel" :options="viaOptions" />
+          <div class="faint" style="font-size:10.5px;margin-top:5px">
+            {{ form.viaHostId
+              ? t('目标地址由这台机器去连，填它内网里看到的地址就行')
+              : t('直连 tailnet：目标要能在 tailnet 上访问到') }}
+          </div>
+        </div>
+        <div class="field"><label class="field-label">{{ t('目标地址') }}</label><input class="input mono" v-model="form.target" :placeholder="form.viaHostId ? '10.1.2.3' : '100.64.0.3'" /></div>
         <div class="grid2" style="gap:12px;margin-bottom:12px">
           <div><label class="field-label">{{ t('目标端口') }}</label><input class="input" type="number" v-model.number="form.targetPort" /></div>
           <div><label class="field-label">{{ t('本地端口') }}</label><input class="input" type="number" v-model.number="form.localPort" /></div>

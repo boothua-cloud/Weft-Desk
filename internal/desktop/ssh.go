@@ -129,6 +129,8 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 		return toJSON(h)
 	}
 	saved.HasPassword = secret.Get(sshPwKey(saved.ID)) != ""
+	// 地址、端口、用户名、私钥都可能刚改过；转发那条长连接要按新配置重连
+	s.resetVia(saved.ID)
 	s.audit("终端主机", map[bool]string{true: "新增", false: "修改"}[created]+" "+saved.Name, nil)
 	return toJSON(saved)
 }
@@ -183,6 +185,7 @@ func (s *WeftService) SshDeleteHost(id string) error {
 	h, _ := s.store.SshHost(id)
 	secret.Delete(sshPwKey(id))
 	secret.Delete(sshPpKey(id))
+	s.resetVia(id)
 	if err := s.store.DeleteSshHost(id); err != nil {
 		return err
 	}
@@ -195,6 +198,7 @@ func (s *WeftService) SshDeleteHost(id string) error {
 // 密码单独一个方法，不混在保存表单里：编辑地址时不该顺手把密码也重写一遍，
 // 更不该因为表单没带密码字段就把已有的密码清空。
 func (s *WeftService) SshSetPassword(id, password string) error {
+	s.resetVia(id)
 	if strings.TrimSpace(password) == "" {
 		secret.Delete(sshPwKey(id))
 		return nil
@@ -204,6 +208,7 @@ func (s *WeftService) SshSetPassword(id, password string) error {
 
 // SshSetPassphrase 存私钥口令。
 func (s *WeftService) SshSetPassphrase(id, passphrase string) error {
+	s.resetVia(id)
 	if strings.TrimSpace(passphrase) == "" {
 		secret.Delete(sshPpKey(id))
 		return nil
@@ -216,11 +221,25 @@ func (s *WeftService) SshSetPassphrase(id, passphrase string) error {
 // 只在用户确认「这台机器我确实重装过」之后才该点。做成显式动作，
 // 而不是「指纹变了就自动接受」——那等于没有指纹校验。
 func (s *WeftService) SshTrustHost(id string) error {
+	s.resetVia(id)
 	if err := s.store.ClearSshHostKey(id); err != nil {
 		return err
 	}
 	s.audit("终端主机", "重新信任主机密钥", nil)
 	return nil
+}
+
+// resetVia 丢掉这台机器的跳板机长连接。
+//
+// 配置里面任何一项变过，手里那条 SSH 都还是旧参数建的：改完地址却还连着
+// 老机器、改完密码却一直用旧会话，都是「为什么没生效」的典型来源。
+func (s *WeftService) resetVia(hostID string) {
+	s.mu.Lock()
+	via := s.sshVia
+	s.mu.Unlock()
+	if via != nil {
+		via.Reset(hostID)
+	}
 }
 
 // ---------- 连接 ----------

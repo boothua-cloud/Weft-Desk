@@ -92,50 +92,13 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		rows = 24
 	}
 
-	auths, res, ok := buildAuths(t, a)
+	// 握手、认证、主机密钥校验都在 DialClient 里，终端和跳板机走同一份
+	client, res, ok := DialClient(t, a, nil)
 	if !ok {
 		return res
 	}
-
-	cb, seen := hostKeyCheck(t.Fingerprint)
-	cfg := &ssh.ClientConfig{
-		User:            t.User,
-		Auth:            auths,
-		HostKeyCallback: cb,
-		// 下面这个已经由 HostKeyCallback 管，留着是为了让默认值不生效
-		Timeout: dialTimeout,
-		// 老服务器可能只认这些老算法（内网常见），放宽是为了「能连上」，
-		// 认证与主机密钥校验本身没有放松。
-		HostKeyAlgorithms: supportedHostKeys(),
-	}
-
 	addr := t.Addr()
-	raw, err := dialTCP(addr)
-	if err != nil {
-		return model.SshOpenResult{Code: "unreachable", Message: DescribeDialErr(err, addr)}
-	}
 
-	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
-	if err != nil {
-		_ = raw.Close()
-		if errors.Is(err, ErrHostKeyChanged) || strings.Contains(err.Error(), ErrHostKeyChanged.Error()) {
-			return model.SshOpenResult{
-				Code:        "hostkey-changed",
-				Message:     lang.T("这台机器的主机密钥和上次记下的不一样，可能被换过或被中间人接管。确认是自己重装过系统，就在主机设置里点「重新信任」。"),
-				Fingerprint: seen.fingerprint,
-				KeyType:     seen.keyType,
-			}
-		}
-		if isAuthErr(err) {
-			if t.Auth == "key" {
-				return model.SshOpenResult{Code: "bad-password", Message: lang.T("私钥被服务器拒绝，检查用户名、公钥有没有放到 authorized_keys")}
-			}
-			return model.SshOpenResult{Code: "bad-password", Message: lang.T("用户名或密码不对")}
-		}
-		return model.SshOpenResult{Code: "other", Message: lang.F("握手失败：%s", err)}
-	}
-
-	client := ssh.NewClient(conn, chans, reqs)
 	sess, err := client.NewSession()
 	if err != nil {
 		_ = client.Close()
@@ -181,8 +144,8 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		User:        t.User,
 		Addr:        addr,
 		Kind:        "ssh",
-		Fingerprint: seen.fingerprint,
-		KeyType:     seen.keyType,
+		Fingerprint: res.Fingerprint,
+		KeyType:     res.KeyType,
 		client:      client,
 		sess:        sess,
 		stdin:       stdin,

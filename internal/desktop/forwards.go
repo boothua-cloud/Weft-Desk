@@ -12,6 +12,8 @@ import (
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
+	"github.com/boothua/weft/internal/secret"
+	"github.com/boothua/weft/internal/sshterm"
 )
 
 // 本地端口转发：把 127.0.0.1 上的端口送进 tailnet，
@@ -56,6 +58,39 @@ func (s *WeftService) syncForwards() error {
 	return fw.Apply(rules, cfg.SocksEnabled, cfg.SocksPort, cfg.ForwardBind)
 }
 
+// viaDialer 是「到跳板机那一段」怎么走。走引擎的 Dialer 而不是系统网络：
+// 跳板机本身在 tailnet 上，没有 TUN 的时候系统路由到不了它。
+func (s *WeftService) viaDialer(ctx context.Context, network, addr string) (net.Conn, error) {
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng == nil {
+		return nil, lang.E("引擎尚未就绪")
+	}
+	d := eng.Dialer()
+	if d == nil {
+		return nil, lang.E("隧道引擎未就绪")
+	}
+	return d(ctx, network, addr)
+}
+
+// viaLookup 按 id 取跳板机的连接参数与凭据，和终端用的是同一份配置。
+func (s *WeftService) viaLookup(id string) (sshterm.Target, sshterm.Auth, error) {
+	h, err := s.store.SshHost(id)
+	if err != nil {
+		return sshterm.Target{}, sshterm.Auth{},
+			lang.E("规则里的跳板机已经不在了，去终端里换一台")
+	}
+	return sshterm.Target{
+			ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
+			Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
+			Fingerprint: h.Fingerprint,
+		}, sshterm.Auth{
+			Password:   secret.Get(sshPwKey(id)),
+			Passphrase: secret.Get(sshPpKey(id)),
+		}, nil
+}
+
 func (s *WeftService) ListForwards() (string, error) {
 	rules, err := s.store.ListForwards()
 	if err != nil {
@@ -68,6 +103,33 @@ func (s *WeftService) ListForwards() (string, error) {
 	socks := model.ForwardStatus{ID: "socks5", State: "disabled"}
 	if fw != nil {
 		statuses, socks = fw.Statuses(rules, cfg.SocksEnabled && on, cfg.SocksPort)
+	}
+	// 带经过滤规则的，把跳板机名字和那条长连接的状态一并带上：
+	// 跳板机断了的时候本地端口照样在听，界面得能说清「是跳板机断了」
+	via := s.sshVia
+	if via != nil && len(rules) > 0 {
+		names := map[string]string{}
+		if hosts, err := s.store.ListSshHosts(); err == nil {
+			for _, h := range hosts {
+				names[h.ID] = h.Name
+			}
+		}
+		byID := map[string]string{}
+		for _, r := range rules {
+			byID[r.ID] = r.ViaHostID
+		}
+		for i := range statuses {
+			id := byID[statuses[i].ID]
+			if id == "" {
+				continue
+			}
+			st, msg := via.Status(id)
+			statuses[i].Via = names[id]
+			if statuses[i].Via == "" {
+				statuses[i].Via = lang.T("已删除的跳板机")
+			}
+			statuses[i].ViaState, statuses[i].ViaError = st, msg
+		}
 	}
 	return toJSON(model.ForwardView{
 		Rules: rules, Statuses: statuses, Socks: socks,
@@ -95,11 +157,24 @@ func (s *WeftService) SaveForward(raw string) error {
 	if r.Kind == "" {
 		r.Kind = "custom"
 	}
+	// 经过滤规则必须指向一台还在的服务器，否则连的永远是错的
+	viaName := ""
+	if r.ViaHostID != "" {
+		h, err := s.store.SshHost(r.ViaHostID)
+		if err != nil {
+			return lang.E("选的那台跳板机已经不在了，刷新一下服务器清单再选")
+		}
+		viaName = h.Name
+	}
 	if err := s.store.SaveForward(r, int(time.Now().UnixNano()/1e6)); err != nil {
 		s.audit("保存端口映射", r.Name, err)
 		return err
 	}
-	s.audit("保存端口映射", r.Name, nil)
+	target := r.Name
+	if viaName != "" {
+		target = lang.F("%s（经 %s）", r.Name, viaName)
+	}
+	s.audit("保存端口映射", target, nil)
 	return s.syncForwards()
 }
 

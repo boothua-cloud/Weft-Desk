@@ -447,9 +447,14 @@ export interface HelperStatus {
 export interface ForwardRule {
   id: string; name: string; kind: string; target: string; targetPort: number
   localPort: number; enabled: boolean
+  // viaHostId 非空表示从这台 SSH 主机跳过去（等价 ssh -L），
+  // 目标可以是只有那台机器能到的内网地址
+  viaHostId?: string
 }
 export interface ForwardStatus {
   id: string; state: string; active: number; bytes: number; error: string; listenAddr: string
+  // 跳板机名字与那条长连接的状态（up / connecting / down）
+  via?: string; viaState?: string; viaError?: string
 }
 export interface ForwardView {
   rules: ForwardRule[]; statuses: ForwardStatus[]; socks: ForwardStatus

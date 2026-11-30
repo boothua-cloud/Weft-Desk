@@ -440,6 +440,9 @@ type ForwardRule struct {
 	TargetPort int    `json:"targetPort"`
 	LocalPort  int    `json:"localPort"`
 	Enabled    bool   `json:"enabled"`
+	// ViaHostID 非空表示这条映射不直接走 tailnet，而是从一台 SSH 主机
+	// 跳过去（等价于 ssh -L）：目标可以是只有那台机器能到的内网地址。
+	ViaHostID string `json:"viaHostId,omitempty"`
 	// Sort 只在库里排顺序用；UpdatedAt 是最后改动时间，设备间同步靠它
 	// 判断同一端口上留哪一份。
 	Sort      int    `json:"sort,omitempty"`
@@ -453,6 +456,13 @@ type ForwardStatus struct {
 	Bytes      int64  `json:"bytes"`
 	Error      string `json:"error"`
 	ListenAddr string `json:"listenAddr"`
+	// Via 是这条规则走的跳板机名字，空表示直连 tailnet。
+	Via string `json:"via,omitempty"`
+	// ViaState 是跳板机那条长连接的状态：up | connecting | down。
+	// 跳板机没连上时，本地端口照样在听，只是每个连接都会失败——
+	// 界面上得说清楚是「跳板机断了」而不是「目标机不通」。
+	ViaState string `json:"viaState,omitempty"`
+	ViaError string `json:"viaError,omitempty"`
 }
 
 // DiagReport 是一次连通性检查的结果。界面只负责把它摆出来，
