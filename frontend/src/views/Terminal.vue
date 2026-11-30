@@ -13,6 +13,8 @@ import SshHostDialog from '../components/SshHostDialog.vue'
 import SerialDialog from '../components/SerialDialog.vue'
 import CreateDialog from '../components/CreateDialog.vue'
 import SshImportDialog from '../components/SshImportDialog.vue'
+import BatchDialog from '../components/BatchDialog.vue'
+import RecordingsDialog from '../components/RecordingsDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -57,6 +59,9 @@ const dialogOpen = ref(false)
 const createOpen = ref(false)
 // 从 ~/.ssh/config 导入：只在清单里有这一项，不和新建混在一起
 const importOpen = ref(false)
+// 批量执行与前缀录制：两个都是清单级的工具，不占终端标签
+const batchOpen = ref(false)
+const recOpen = ref(false)
 const createKind = ref<'ssh' | 'serial'>('ssh')
 const editing = ref<SshHost | null>(null)
 const authAsk = ref<{ hostId: string; host: string; kind: 'password' | 'passphrase'; message: string } | null>(null)
@@ -1322,6 +1327,30 @@ function fmtSize(n: number): string {
             <small class="hp-act-note">{{ tr('读 ~/.ssh/config') }}</small>
           </button>
 
+          <button class="hp-act" @click="closePicker(); batchOpen = true">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
+                <path d="M4.6 6.4l1.8 1.8-1.8 1.8M8.4 10h3" />
+              </svg>
+            </span>
+            <b>{{ tr('批量执行') }}</b>
+            <small class="hp-act-note">{{ tr('一组机器跑同一条命令') }}</small>
+          </button>
+
+          <button class="hp-act" @click="closePicker(); recOpen = true">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="8" cy="8" r="5.8" />
+                <path d="M6.6 5.6l4 2.4-4 2.4z" />
+              </svg>
+            </span>
+            <b>{{ tr('会话录制') }}</b>
+            <small class="hp-act-note">{{ tr('回放录下来的会话') }}</small>
+          </button>
+
           <template v-for="g in grouped" :key="g[0] || '_'">
             <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
@@ -1362,6 +1391,12 @@ function fmtSize(n: number): string {
       </div>
     </template>
 
+
+    <BatchDialog v-if="batchOpen" :hosts="hosts"
+                 @close="batchOpen = false" @notify="(m: string) => emit('notify', m)" />
+
+    <RecordingsDialog v-if="recOpen"
+                      @close="recOpen = false" @notify="(m: string) => emit('notify', m)" />
 
     <SshImportDialog v-if="importOpen"
                      @close="importOpen = false"

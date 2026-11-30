@@ -12,6 +12,7 @@ import (
 	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/notify"
 	"github.com/boothua/weft/internal/secret"
 	"github.com/boothua/weft/internal/store"
 )
@@ -45,6 +46,20 @@ func (s *WeftService) SaveConfig(ctx context.Context, raw string) error {
 	}
 	if c.SocksPort == 0 {
 		c.SocksPort = 1080
+	}
+	// 推送配置是全局的（不跟服务端走）：群里那张机器人不属于某一个 tailnet
+	c.NotifyKind = strings.TrimSpace(c.NotifyKind)
+	c.NotifyURL = strings.TrimSpace(c.NotifyURL)
+	if c.NotifyKind == "" {
+		c.NotifyKind = notify.KindWeCom
+	}
+	if !notify.ValidKind(c.NotifyKind) {
+		return lang.E("不认识的推送类型")
+	}
+	if c.NotifyURL != "" {
+		if err := notify.CheckURL(c.NotifyURL); err != nil {
+			return err
+		}
 	}
 	if strings.TrimSpace(c.BaseURL) != "" {
 		base, plain, err := controlplane.ValidateBaseURL(c.BaseURL)

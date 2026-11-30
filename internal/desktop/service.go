@@ -76,6 +76,16 @@ type WeftService struct {
 	sshMgr *sshterm.Manager
 	// sshVia 是「经跳板机」转发的长连接池。只有带经过滤规则的转发才用得上。
 	sshVia *sshvia.Pool
+	// batches 是正在跑的批量执行，按 id 存，用来支持中途停止。
+	batches map[string]*batchRun
+	// 托盘提醒：alerts 是待处理的，seenAlert 记住已经提醒过的 id，
+	// 同一条不会反复计数。peerPrev 是上一次看到的设备在线状态。
+	alertsMu      sync.Mutex
+	alerts        []model.TrayAlert
+	seenAlert     map[string]bool
+	peerPrev      map[string]bool
+	alertScanAt   time.Time
+	alertScanning bool
 	// shortcutRefresh 是当前注册在系统层的刷新加速键，换键时先摘掉它。
 	shortcutRefresh string
 }

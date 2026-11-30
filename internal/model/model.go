@@ -48,6 +48,14 @@ type Config struct {
 	// 这是全局开关：不同服务端里的设备名本来就会撞。
 	NameSync bool `json:"nameSync"`
 
+	// SshRecord 打开后所有终端会话都录到本地（单台机器的 Record 可以再开）。
+	SshRecord bool `json:"sshRecord"`
+	// NotifyURL / NotifyKind / NotifyOnChange 是变更推送到 IM 的设置。
+	// kind 取 wecom / feishu / slack，只影响报文格式。
+	NotifyURL      string `json:"notifyURL"`
+	NotifyKind     string `json:"notifyKind"`
+	NotifyOnChange bool   `json:"notifyOnChange"`
+
 	// 多服务端：Profiles 存着每个 Headscale 的连接信息，顶层的 BaseURL/凭证等
 	// 始终是「当前激活那个」的副本，这样其余代码不用关心多套配置。
 	Profiles []Profile `json:"profiles"`
@@ -583,6 +591,12 @@ type PeerInfo struct {
 	ExitNodeOption bool `json:"exitNodeOption"`
 	// ExitNode 是本机当前正在借道这台设备出去。
 	ExitNode bool `json:"exitNode"`
+	// RxBytes / TxBytes 是对端收发的累计字节。速率由界面按两次采样算，
+	// 后端不另外开采样协程：状态本来就每 3 秒拉一次。
+	RxBytes int64 `json:"rxBytes"`
+	TxBytes int64 `json:"txBytes"`
+	// HandshakeSec 是距上次握手的秒数，-1 表示还没握过手。
+	HandshakeSec int64 `json:"handshakeSec"`
 }
 
 // Cached 是列表接口的统一返回：真实数据 + 来源标记。
@@ -718,10 +732,13 @@ type SshHost struct {
 	Fingerprint string `json:"fingerprint"`
 	// ViaHostID 非空表示先登录这台服务器，再从它连目标（等价 ssh -J）。
 	// 跳板机本身仍是清单里的一条普通配置，认证、指纹校验照旧。
-	ViaHostID   string `json:"viaHostId"`
-	KeyType     string `json:"keyType"`
-	LastUsed    string `json:"lastUsed"`
-	Sort        int    `json:"sort"`
+	ViaHostID string `json:"viaHostId"`
+	// Record 打开后，这台机器的会话会录到本地文件，能在终端页回放。
+	// 全局开关关掉时它仍然有效：单台机器可以单独要求录。
+	Record   bool   `json:"record"`
+	KeyType  string `json:"keyType"`
+	LastUsed string `json:"lastUsed"`
+	Sort     int    `json:"sort"`
 	// UpdatedAt 是最后改动时间，设备间同步靠它判断同一台机器留哪一份。
 	UpdatedAt string `json:"updatedAt"`
 	// HasPassword 只表示钥匙串里存没存密码，不把密码本身传给界面。
@@ -771,4 +788,68 @@ type SshTransfer struct {
 	Total     int64  `json:"total"`
 	Error     string `json:"error"`
 	At        string `json:"at"`
+}
+
+// SshBatchItem 是批量执行里一台机器的一格结果。
+type SshBatchItem struct {
+	HostID string `json:"hostId"`
+	Name   string `json:"name"`
+	Addr   string `json:"addr"`
+	// State：waiting / running / ok / failed / timeout / stopped
+	State     string `json:"state"`
+	Output    string `json:"output"`
+	ExitCode  int    `json:"exitCode"`
+	Error     string `json:"error"`
+	ElapsedMs int64  `json:"elapsedMs"`
+}
+
+// SshBatchView 是批量执行开始时的快照：界面先把每台机器画成「等待中」，
+// 之后靠事件一格一格更新。
+type SshBatchView struct {
+	ID        string         `json:"id"`
+	Command   string         `json:"command"`
+	Items     []SshBatchItem `json:"items"`
+	StartedAt string         `json:"startedAt"`
+}
+
+// SshRecording 是录制列表的一行。
+type SshRecording struct {
+	ID       string `json:"id"`
+	HostID   string `json:"hostId"`
+	Name     string `json:"name"`
+	Addr     string `json:"addr"`
+	User     string `json:"user"`
+	Started  string `json:"started"`
+	Duration int64  `json:"durationMs"`
+	Bytes    int64  `json:"bytes"`
+	Inputs   int    `json:"inputs"` // 敲了多少次键，回放时用来判断有没有交互
+	Ended    bool   `json:"ended"`
+}
+
+// SshRecordEvent 是回放里的一帧。T 是距开始的毫秒。
+type SshRecordEvent struct {
+	T int64  `json:"t"`
+	D string `json:"d"` // i 输入 / o 输出
+	B string `json:"b"` // base64
+}
+
+// SshRecordingDetail 是回放需要的全部内容。
+type SshRecordingDetail struct {
+	SshRecording
+	Cols   int              `json:"cols"`
+	Rows   int              `json:"rows"`
+	Events []SshRecordEvent `json:"events"`
+}
+
+// TrayAlert 是托盘上的一条待处理提醒。
+type TrayAlert struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"` // peer / inspect
+	Text  string `json:"text"`
+	Page  string `json:"page"`  // 点开跳到哪一页
+	Level string `json:"level"` // info / warn / bad
+	At    string `json:"at"`
+	// Source 区分「本机检测出来的」和「界面算好推过来的」，
+	// 界面整批替换时不能把前者一起冲掉。
+	Source string `json:"source,omitempty"`
 }

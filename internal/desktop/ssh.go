@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -40,6 +41,8 @@ func (s *WeftService) sshManager() *sshterm.Manager {
 	defer s.mu.Unlock()
 	if s.sshMgr == nil {
 		s.sshMgr = sshterm.NewManager(s.emitSshData, s.emitSshExit)
+		// 录制开关每开一条会话问一次，改开关不用重建管理器
+		s.sshMgr.SetRecording(recordingDir(), s.recordingOn)
 	}
 	return s.sshMgr
 }
@@ -61,14 +64,24 @@ func (s *WeftService) emitSshData(id string, b []byte) {
 	})
 }
 
-func (s *WeftService) emitSshExit(id, reason string) {
+func (s *WeftService) emitSshExit(info sshterm.ExitInfo) {
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()
-	if app == nil {
+	if app != nil {
+		app.Event.Emit("weft:ssh-exit", map[string]string{"id": info.ID, "reason": info.Reason})
+	}
+	// 审计记「连了哪台、多久、是不是异常断开」。串口不走这条：
+	// 它的「登录」没有意义，记了只是噪音。
+	if info.Kind != "ssh" || info.Name == "" {
 		return
 	}
-	app.Event.Emit("weft:ssh-exit", map[string]string{"id": id, "reason": reason})
+	dur := formatUptime(info.Duration)
+	if info.Abnormal {
+		s.audit("终端会话", info.Name+" · "+dur, errors.New(info.Reason))
+		return
+	}
+	s.audit("终端会话", info.Name+" · "+dur, nil)
 }
 
 // ---------- 服务器清单 ----------

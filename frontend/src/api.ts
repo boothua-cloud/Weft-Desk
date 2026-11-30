@@ -21,6 +21,8 @@ export interface PeerInfo {
   // 对端能否当出口节点（它对 0.0.0.0/0 的通告被服务端批准了），
   // 以及本机是不是正在借它的道出去
   exitNodeOption?: boolean; exitNode?: boolean
+  // 对端累计收发字节与「距上次握手多少秒」，-1 表示还没握过手
+  rxBytes?: number; txBytes?: number; handshakeSec?: number
 }
 // DiagReport 是一次连通性检查的结果，字段和后端 model.go 对应。
 export interface DiagReport {
@@ -231,6 +233,12 @@ export interface Config {
   socksPort: number
   autoForward: boolean
   nameSync: boolean
+  // 全局会话录制；单台机器还能再单独开
+  sshRecord: boolean
+  // 变更推送到 IM：kind 是 wecom / feishu / slack
+  notifyURL: string
+  notifyKind: string
+  notifyOnChange: boolean
 }
 export interface Device {
   id: string
@@ -324,6 +332,8 @@ export interface SshHost {
   note: string
   // 先登录这台服务器，再从它连目标（等价 ssh -J），空表示直连
   viaHostId?: string
+  // 录下这台机器的会话，之后能在终端页回放
+  record?: boolean
   // 首次连上记下的主机密钥指纹，为空表示还没连过
   fingerprint: string
   keyType: string
@@ -447,6 +457,33 @@ export interface HelperStatus {
   installed: boolean; running: boolean; socket: string; version: string; note: string; logTail: string
 }
 // 从 ~/.ssh/config 读出来的一台机器，只用于导入预览
+// 批量执行：一台机器一格结果。
+export interface SshBatchItem {
+  hostId: string; name: string; addr: string
+  // waiting / running / ok / failed / timeout / stopped
+  state: string
+  output: string; exitCode: number; error: string; elapsedMs: number
+}
+export interface SshBatchView {
+  id: string; command: string; items: SshBatchItem[]; startedAt: string
+}
+
+// 会话录制列表与回放。
+export interface SshRecording {
+  id: string; hostId: string; name: string; addr: string; user: string
+  started: string; durationMs: number; bytes: number; inputs: number; ended: boolean
+}
+export interface SshRecordEvent { t: number; d: string; b: string }
+export interface SshRecordingDetail extends SshRecording {
+  cols: number; rows: number; events: SshRecordEvent[]
+}
+
+// 托盘上的一条待处理提醒。
+export interface TrayAlert {
+  id: string; kind: string; text: string; page: string
+  level: 'info' | 'warn' | 'bad'; at: string
+}
+
 export interface SshImportItem {
   name: string; host: string; port: number; user: string
   identityFile: string; group: string; proxyJump?: string
@@ -695,6 +732,17 @@ export const api = {
 
   // 内置终端
   sshHosts: () => parse<SshHost[]>((WeftService as any).SshHosts()),
+  // 批量执行：先拿回一份「等待中」快照，结果靠 weft:ssh-batch 事件补
+  sshBatchStart: (ids: string[], command: string, concurrency: number) =>
+    parse<SshBatchView>((WeftService as any).SshBatchStart(JSON.stringify(ids), command, concurrency)),
+  sshBatchStop: (id: string) => (WeftService as any).SshBatchStop(id),
+  // 会话录制
+  sshRecordings: () => parse<SshRecording[]>((WeftService as any).SshRecordings()),
+  sshRecordingPlay: (id: string) => parse<SshRecordingDetail>((WeftService as any).SshRecordingPlay(id)),
+  sshRecordingExport: (id: string) =>
+    (WeftService as any).SshRecordingExport(id) as Promise<string>,
+  sshRecordingDelete: (id: string) => (WeftService as any).SshRecordingDelete(id),
+  sshRecordingsFolder: () => (WeftService as any).SshRecordingsFolder(),
   sshScanConfig: () => parse<SshConfigPreview>((WeftService as any).SshScanConfig()),
   sshSaveHost: (raw: string) => parse<SshHost>((WeftService as any).SshSaveHost(raw)),
   // 照着一条再复制一条出来，密码和口令一并搬过去
@@ -750,6 +798,13 @@ export const api = {
   sshReadLocalFile: (p: string) => (WeftService as any).SshReadLocalFile(p) as Promise<string>,
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
+
+  // 变更推送到 IM
+  notifyTest: () => (WeftService as any).NotifyTest(),
+  // 巡检类提醒推给后端，托盘上显示待处理数量
+  pushTrayAlerts: (list: TrayAlert[]) =>
+    (WeftService as any).PushTrayAlerts(JSON.stringify(list)),
+  trayAlerts: () => parse<TrayAlert[]>((WeftService as any).TrayAlerts()),
 
   // 内核
   helperStatus: () => parse<HelperStatus>(WeftService.GetHelperStatus()),

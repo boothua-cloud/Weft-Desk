@@ -105,6 +105,7 @@ func (s *WeftService) ApproveRoutes(ctx context.Context, id, name, routes string
 		return err
 	}
 	s.audit("批准路由", target, nil)
+	s.notifyChange("批准路由", target)
 	return nil
 }
 

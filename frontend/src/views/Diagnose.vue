@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type State, type PeerInfo, type DiagReport, type SelfReport, type PeerPort, type PingSample } from '../api'
 import { reloadTick } from '../bus'
 import LatencyChart from '../components/LatencyChart.vue'
+import Topology from '../components/Topology.vue'
 import { t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
@@ -48,6 +49,73 @@ watch(
   },
   { immediate: true },
 )
+
+// ---------- 速率、握手、中继占比 ----------
+//
+// 速率由两次状态采样相减得到：后端每 3 秒推一次 peers，这里按实际间隔算，
+// 不额外开一个采样协程。计数变小说明对端重启过（或本地引擎重连），
+// 这一轮直接归零，不然会算出一个负速率。
+const prevBytes = new Map<string, { rx: number; tx: number; at: number }>()
+const rates = ref<Record<string, { rx: number; tx: number }>>({})
+watch(
+  peers,
+  (list) => {
+    const now = Date.now()
+    const next: Record<string, { rx: number; tx: number }> = {}
+    for (const p of list) {
+      if (!p.ip) continue
+      const cur = { rx: p.rxBytes || 0, tx: p.txBytes || 0 }
+      const old = prevBytes.get(p.ip)
+      const dt = old ? (now - old.at) / 1000 : 0
+      if (old && dt > 0.5) {
+        const rx = (cur.rx - old.rx) / dt
+        const tx = (cur.tx - old.tx) / dt
+        next[p.ip] = { rx: rx >= 0 ? rx : 0, tx: tx >= 0 ? tx : 0 }
+      }
+      prevBytes.set(p.ip, { ...cur, at: now })
+    }
+    rates.value = next
+  },
+  { deep: false },
+)
+
+// 中继占比按字节算，不按台数：三台中继里有一台在传大文件，
+// 说「三分之一走中继」是错的。
+const relayStats = computed(() => {
+  const list = peers.value.filter((p) => p.online)
+  const direct = list.filter((p) => p.curAddr).length
+  const relayed = list.filter((p) => !p.curAddr)
+  let all = 0
+  let via = 0
+  for (const p of list) {
+    const n = (p.rxBytes || 0) + (p.txBytes || 0)
+    all += n
+    if (!p.curAddr) via += n
+  }
+  const relays = [...new Set(relayed.map((p) => p.relay).filter(Boolean))]
+  return { direct, relayed: relayed.length, pct: all > 0 ? (via / all) * 100 : 0, relays }
+})
+
+function fmtRate(v?: number): string {
+  if (v === undefined) return '—'
+  if (v < 1024) return `${Math.round(v)} B/s`
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB/s`
+  return `${(v / 1024 / 1024).toFixed(1)} MB/s`
+}
+
+function ago(sec?: number): string {
+  if (sec === undefined || sec < 0) return t('还没握手')
+  if (sec < 5) return t('刚刚')
+  if (sec < 60) return t('{n} 秒前', { n: sec })
+  if (sec < 3600) return t('{n} 分前', { n: Math.floor(sec / 60) })
+  if (sec < 86400) return t('{n} 小时前', { n: Math.floor(sec / 3600) })
+  return t('{n} 天前', { n: Math.floor(sec / 86400) })
+}
+
+function focusPeer(ip: string) {
+  const el = document.getElementById('peer-' + ip)
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 
 // 一次「全部检查」之后要能一眼看出几台通几台不通
 const summary = computed(() => {
@@ -443,11 +511,55 @@ watch(reloadTick, () => {
         </div>
       </div>
 
+      <!-- 链路拓扑：谁直连、谁绕中继，一张图看完。设备多的时候
+           看卡片列表反而看不出「是不是整片都走中继了」 -->
+      <div v-if="state?.connected && peers.length" class="card tight">
+        <div class="self-head">
+          <div class="row" style="gap:9px">
+            <span class="self-title">{{ t('链路拓扑') }}</span>
+            <span class="faint" style="font-size:10.5px">{{ t('点设备跳到下面那台') }}</span>
+          </div>
+          <div class="row" style="gap:12px;font-size:10.5px">
+            <span class="faint">{{ t('直连 {n} 台', { n: relayStats.direct }) }}</span>
+            <span :class="relayStats.pct > 50 ? 'bad' : 'faint'">
+              {{ t('中继占 {p}% 流量', { p: Math.round(relayStats.pct) }) }}
+            </span>
+            <span v-if="relayStats.relays.length" class="faint mono" style="font-size:10px">
+              {{ relayStats.relays.join(' · ') }}
+            </span>
+          </div>
+        </div>
+        <Topology :self-name="state?.hostname || t('本机')" :self-ip="state?.selfIP || ''"
+                  :peers="peers" @select="focusPeer" />
+      </div>
+
+      <!-- 中继用得多，多半是打洞没成功：写清楚占比和走的哪个 relay，
+           要不要自建 DERP 才有依据 -->
+      <div v-if="state?.connected && relayStats.relayed > 0" class="card tight">
+        <div class="spread">
+          <div class="row" style="gap:9px">
+            <span class="self-title">{{ t('中继使用') }}</span>
+            <span class="tag" :class="relayStats.pct > 50 ? 'amber' : ''">
+              {{ t('{a} / {b} 台走中继', { a: relayStats.relayed, b: relayStats.direct + relayStats.relayed }) }}
+            </span>
+          </div>
+          <span class="faint" style="font-size:10.5px">{{ t('按字节算，传大文件的那台会拉高占比') }}</span>
+        </div>
+        <div class="derp-bar">
+          <i class="via" :style="{ width: Math.round(relayStats.pct) + '%' }"></i>
+        </div>
+        <div class="row" style="gap:14px;font-size:10.5px;margin-top:8px">
+          <span class="faint">{{ t('直连 {p}%', { p: Math.round(100 - relayStats.pct) }) }}</span>
+          <span :class="relayStats.pct > 50 ? 'bad' : 'faint'">{{ t('中继 {p}%', { p: Math.round(relayStats.pct) }) }}</span>
+          <span v-if="relayStats.relays.length" class="faint">{{ t('当前 relay：{list}', { list: relayStats.relays.join('、') }) }}</span>
+        </div>
+      </div>
+
       <div v-if="!peers.length && state?.connected" class="card diag-empty">
         {{ t('这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。') }}
       </div>
 
-      <div v-for="p in orderedPeers" :key="p.ip" class="card tight peer-card">
+      <div v-for="p in orderedPeers" :key="p.ip" :id="'peer-' + p.ip" class="card tight peer-card">
         <div class="peer-head">
           <div class="peer-id">
             <div class="peer-name">
@@ -458,6 +570,12 @@ watch(reloadTick, () => {
               <span class="mono">{{ p.ip }}</span>
               <template v-if="p.os"> · {{ p.os }}</template>
               <template v-if="p.lastSeen">{{ t(' · 上次 {at}', { at: p.lastSeen }) }}</template>
+            </div>
+            <!-- 速率与握手：判「卡不卡」看这两个数，比反复点检查快 -->
+            <div v-if="p.online" class="peer-meta peer-rate">
+              <span class="mono">↓ {{ fmtRate(rates[p.ip]?.rx) }}</span>
+              <span class="mono" style="margin-left:10px">↑ {{ fmtRate(rates[p.ip]?.tx) }}</span>
+              <span class="faint" style="margin-left:10px">{{ t('握手 {when}', { when: ago(p.handshakeSec) }) }}</span>
             </div>
           </div>
           <div v-if="p.online" class="peer-path">
@@ -713,6 +831,12 @@ watch(reloadTick, () => {
 }
 /* 直连/中继的标签样式在 styles.css 里，总览页那列对端也用同一套 */
 .relay-note { font-size: 10.5px; }
+.peer-rate { margin-top: 3px; font-size: 10px; color: var(--muted); }
+.derp-bar {
+  height: 6px; border-radius: 3px; background: var(--surface-3);
+  margin-top: 10px; overflow: hidden;
+}
+.derp-bar i.via { display: block; height: 100%; background: var(--warn); }
 
 .report {
   margin-top: 12px;

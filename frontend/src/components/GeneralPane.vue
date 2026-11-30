@@ -14,7 +14,8 @@ const cfg = ref<Config>({
   allowInsecure: false, authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
-  nameSync: false, previewChannel: false,
+  nameSync: false, previewChannel: false, sshRecord: false,
+  notifyURL: '', notifyKind: 'wecom', notifyOnChange: false,
 })
 const themes: { value: ThemeMode; label: string }[] = [
   { value: 'auto', label: '跟随系统' },
@@ -35,7 +36,7 @@ async function load() {
 }
 
 // 拨一下就落库，不用另外点保存；失败把开关弹回去，别让人以为已经生效
-type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray'
+type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'sshRecord'
 async function toggle(key: PrefKey) {
   if (busy.value) return
   const next = !cfg.value[key]
@@ -100,13 +101,23 @@ onMounted(load)
         <button class="switch" :class="{ on: cfg.autoConnect }" :disabled="busy === 'autoConnect'"
                 @click="toggle('autoConnect')"></button>
       </div>
-      <div class="spread">
+      <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('断线自动重连') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('网络换了或者服务端抖一下，掉了自己接回去') }}</div>
         </div>
         <button class="switch" :class="{ on: cfg.autoReconnect }" :disabled="busy === 'autoReconnect'"
                 @click="toggle('autoReconnect')"></button>
+      </div>
+      <div class="spread">
+        <div>
+          <span style="font-size:11.5px">{{ t('录下终端会话') }}</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">
+            {{ t('输入输出存到本机，能在终端页回放、导出文本。文件不上传，也不跟着账号同步') }}
+          </div>
+        </div>
+        <button class="switch" :class="{ on: cfg.sshRecord }" :disabled="busy === 'sshRecord'"
+                @click="toggle('sshRecord')"></button>
       </div>
     </div>
 

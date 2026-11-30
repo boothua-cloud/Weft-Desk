@@ -31,10 +31,30 @@ type Manager struct {
 	// 界面来不及时让远端等一等，而不是把字节丢掉）。
 	onData func(sessionID string, data []byte)
 	// onExit 在会话真的断掉时调用一次，带上原因。
-	onExit func(sessionID string, reason string)
+	onExit func(ExitInfo)
+
+	// recordDir 与 recordOn 决定「这条会话要不要录」。终端页每开一个标签
+	// 都会问一次；不录的时候这条路径上完全没有 IO。
+	recordDir string
+	recordOn  func(hostID string) bool
 }
 
-func NewManager(onData func(string, []byte), onExit func(string, string)) *Manager {
+// ExitInfo 是会话收尾时交出去的一份快照。审计要用它记「连了哪台、
+// 多久、是不是异常断开」；会话本身马上就没了，必须在摘表之前取好。
+type ExitInfo struct {
+	ID         string
+	HostID     string
+	Name       string
+	Addr       string
+	Kind       string
+	Reason     string
+	Started    time.Time
+	Duration   time.Duration
+	Abnormal   bool
+	RecordPath string
+}
+
+func NewManager(onData func(string, []byte), onExit func(ExitInfo)) *Manager {
 	return &Manager{
 		sessions: map[string]*Session{},
 		onData:   onData,
@@ -57,6 +77,10 @@ type Session struct {
 	Home        string
 
 	client *ssh.Client
+	// rec 是这次会话的录制文件。没开录制时是 nil。
+	rec *Recorder
+	// Started 是会话建立的时间，审计记时长用。
+	Started time.Time
 	// jump 是经跳板机连的那条上游连接：会话结束时一起关掉，
 	// 不然每开一次终端，跳板机那头就多一条不会自己消失的会话。
 	jump      *ssh.Client
@@ -75,6 +99,14 @@ type Session struct {
 
 	// manager 回指，收尾时把自己从表里摘掉。
 	manager *Manager
+}
+
+// SetRecording 配置会话录制。dir 为空表示关掉；on 按主机 id 判断这台
+// 要不要录（全局开关与单机开关在服务层合成）。
+func (m *Manager) SetRecording(dir string, on func(hostID string) bool) {
+	m.mu.Lock()
+	m.recordDir, m.recordOn = dir, on
+	m.mu.Unlock()
 }
 
 // Open 建连并起一个 shell。
@@ -99,6 +131,46 @@ func (m *Manager) OpenJump(t Target, a Auth, jump Jump, cols, rows int) model.Ss
 	return m.open(t, a, &jump, cols, rows)
 }
 
+// dialAll 建立到目标的连接。给了跳板机就先登录它，再从它开一条
+// direct-tcpip 通道连目标（等价 ssh -J）。返回的 upstream 是跳板机那条
+// 连接，调用方收尾时必须一起关掉。
+//
+// 终端、批量执行、端口转发三条路共用这一份：跳板机的错误码处理稍有
+// 不同就会冒出「界面让人重输目标机密码」这类毛病。
+func dialAll(t Target, a Auth, jump *Jump) (*ssh.Client, *ssh.Client, model.SshOpenResult, bool) {
+	if jump == nil {
+		client, res, ok := DialClient(t, a, nil)
+		return client, nil, res, ok
+	}
+	jumpName := jump.Target.Name
+	if jumpName == "" {
+		jumpName = jump.Target.Addr()
+	}
+	jc, res, ok := DialClient(jump.Target, jump.Auth, nil)
+	if !ok {
+		// 跳板机自己的失败码不能原样往上传：界面会把 bad-password 当成
+		// 目标机密码错了，弹框让人重输目标机密码，怎么输都还是失败。
+		return nil, nil, model.SshOpenResult{
+			Code:    "other",
+			Message: lang.F("跳板机 %s 连不上：%s", jumpName, res.Message),
+		}, false
+	}
+	raw, err := jc.Dial("tcp", t.Addr())
+	if err != nil {
+		_ = jc.Close()
+		return nil, nil, model.SshOpenResult{
+			Code:    "unreachable",
+			Message: lang.F("经跳板机 %s 连 %s 失败：%v", jumpName, t.Addr(), err),
+		}, false
+	}
+	client, res, ok := DialClientOver(raw, t, a)
+	if !ok {
+		_ = jc.Close()
+		return nil, nil, res, false
+	}
+	return client, jc, res, true
+}
+
 func (m *Manager) open(t Target, a Auth, jump *Jump, cols, rows int) model.SshOpenResult {
 	if strings.TrimSpace(t.Host) == "" {
 		return model.SshOpenResult{Code: "other", Message: lang.T("没填地址")}
@@ -114,42 +186,7 @@ func (m *Manager) open(t Target, a Auth, jump *Jump, cols, rows int) model.SshOp
 	}
 
 	// 握手、认证、主机密钥校验都在 DialClient 里，终端和跳板机走同一份
-	var client, jc *ssh.Client
-	var res model.SshOpenResult
-	var ok bool
-	if jump == nil {
-		client, res, ok = DialClient(t, a, nil)
-	} else {
-		jumpName := jump.Target.Name
-		if jumpName == "" {
-			jumpName = jump.Target.Addr()
-		}
-		jc, res, ok = DialClient(jump.Target, jump.Auth, nil)
-		if ok {
-			raw, derr := jc.Dial("tcp", t.Addr())
-			if derr != nil {
-				_ = jc.Close()
-				return model.SshOpenResult{
-					Code:    "unreachable",
-					Message: lang.F("经跳板机 %s 连 %s 失败：%v", jumpName, t.Addr(), derr),
-				}
-			}
-			client, res, ok = DialClientOver(raw, t, a)
-		} else {
-			// 跳板机自己的失败码不能原样往上传：界面会把 bad-password 当成
-			// 目标机密码错了，弹框让人重输目标机密码，怎么输都还是失败。
-			res = model.SshOpenResult{
-				Code:    "other",
-				Message: lang.F("跳板机 %s 连不上：%s", jumpName, res.Message),
-			}
-		}
-		if !ok {
-			if jc != nil {
-				_ = jc.Close()
-			}
-			return res
-		}
-	}
+	client, jc, res, ok := dialAll(t, a, jump)
 	if !ok {
 		return res
 	}
@@ -215,11 +252,26 @@ func (m *Manager) open(t Target, a Auth, jump *Jump, cols, rows int) model.SshOp
 		out:         make(chan []byte, 256),
 		done:        make(chan struct{}),
 		manager:     m,
+		Started:     time.Now(),
 	}
 
 	m.mu.Lock()
 	m.sessions[s.ID] = s
 	m.mu.Unlock()
+
+	// 录制在会话进表之后才建：建文件失败不该让连上的终端掉线，
+	// 顶多是这次没录下来，日志里留一句。
+	if m.recordDir != "" && m.recordOn != nil && m.recordOn(t.ID) {
+		rec, rerr := NewRecorder(m.recordDir, RecMeta{
+			HostID: t.ID, Name: t.Name, Addr: addr, User: t.User,
+			Cols: cols, Rows: rows,
+		}, s.Started)
+		if rerr != nil {
+			log.Printf("[ssh] %s 的会话录制开了，但文件建不了: %v", t.Name, rerr)
+		} else {
+			s.rec = rec
+		}
+	}
 
 	// 消费队列：真正的推送在这里发生，读循环只管往队列里塞。
 	go func() {
@@ -372,6 +424,9 @@ func (s *Session) pump(r io.Reader) {
 		if n > 0 {
 			b := make([]byte, n)
 			copy(b, buf[:n])
+			if s.rec != nil {
+				s.rec.Output(b)
+			}
 			select {
 			case s.out <- b:
 			case <-s.done:
@@ -391,7 +446,8 @@ func (s *Session) pump(r io.Reader) {
 		}
 	}
 	close(s.out)
-	s.finish(reason)
+	// reason 只有在读到真错误时才被赋值，EOF（用户敲 exit）算正常收尾
+	s.finish(reason, reason != "")
 }
 
 // keepAlive 定期问一句「还在吗」。
@@ -411,7 +467,8 @@ func (s *Session) keepAlive() {
 		case <-t.C:
 			if _, _, err := s.client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
 				log.Printf("[ssh] %s 心跳失败: %v", s.Name, err)
-				s.Close(lang.T("网络断了，连接已关闭"))
+				// 心跳失败是真的断了，不是用户关的：审计要能标出来
+				s.finish(lang.T("网络断了，连接已关闭"), true)
 				return
 			}
 		}
@@ -419,7 +476,8 @@ func (s *Session) keepAlive() {
 }
 
 // finish 收尾：只跑一次，从表里摘掉自己再通知界面。
-func (s *Session) finish(reason string) {
+// abnormal 表示这次是被动断开（网络、串口掉线），审计里要标出来。
+func (s *Session) finish(reason string, abnormal bool) {
 	s.closeOnce.Do(func() {
 		close(s.done)
 		if s.port != nil {
@@ -444,10 +502,20 @@ func (s *Session) finish(reason string) {
 			s.sftp = nil
 		}
 		s.sftpMu.Unlock()
+		recPath := ""
+		if s.rec != nil {
+			s.rec.Close()
+			recPath = s.rec.Path()
+		}
 		if s.manager != nil {
 			s.manager.remove(s.ID)
 			if s.manager.onExit != nil {
-				s.manager.onExit(s.ID, reason)
+				s.manager.onExit(ExitInfo{
+					ID: s.ID, HostID: s.HostID, Name: s.Name, Addr: s.Addr,
+					Kind: s.Kind, Reason: reason,
+					Started: s.Started, Duration: time.Since(s.Started),
+					Abnormal: abnormal, RecordPath: recPath,
+				})
 			}
 		}
 	})
@@ -461,6 +529,9 @@ func (s *Session) Write(b []byte) error {
 	s.mu.Unlock()
 	if closed {
 		return nil
+	}
+	if s.rec != nil {
+		s.rec.Input(b)
 	}
 	if s.port != nil {
 		_, err := s.port.Write(b)
@@ -487,7 +558,7 @@ func (s *Session) Resize(cols, rows int) error {
 
 // Close 由界面触发（关标签、退出应用）。
 func (s *Session) Close(reason string) {
-	s.finish(reason)
+	s.finish(reason, false)
 }
 
 func (m *Manager) remove(id string) {

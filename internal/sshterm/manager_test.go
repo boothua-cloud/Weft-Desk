@@ -164,6 +164,31 @@ func (s *testServer) handle(nc net.Conn, cfg *ssh.ServerConfig) {
 					// 回显：什么都不处理，把收到的字节原样吐回去。
 					// 测试只关心「发出去了、也收回来了」。
 					_, _ = io.Copy(ch, ch)
+				case "exec":
+					// 非交互执行：批量执行走的是这条，不是 shell
+					var payload struct{ Cmd string }
+					if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
+						_ = req.Reply(false, nil)
+						continue
+					}
+					_ = req.Reply(true, nil)
+					cmd := strings.TrimSpace(payload.Cmd)
+					switch {
+					case cmd == "fail":
+						_, _ = fmt.Fprint(ch, "boom\n")
+						_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{7}))
+						_ = ch.Close()
+					case cmd == "hang":
+						// 什么都不回，让调用方自己超时
+					case strings.HasPrefix(cmd, "echo "):
+						_, _ = fmt.Fprint(ch, strings.TrimPrefix(cmd, "echo ")+"\n")
+						_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+						_ = ch.Close()
+					default:
+						_, _ = fmt.Fprint(ch, "ran "+cmd+"\n")
+						_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
+						_ = ch.Close()
+					}
 				case "subsystem":
 					_ = req.Reply(true, nil)
 					srv, err := sftp.NewServer(ch, sftp.WithServerWorkingDirectory(s.dir))
@@ -212,7 +237,7 @@ func (c *collect) wait(t *testing.T, want string, d time.Duration) {
 }
 
 func newManager(c *collect) *Manager {
-	return NewManager(c.push, func(string, string) {})
+	return NewManager(c.push, func(ExitInfo) {})
 }
 
 func targetFor(s *testServer, fp string) Target {

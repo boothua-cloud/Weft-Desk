@@ -2360,4 +2360,166 @@ export const EN: Record<string, Translation> = {
   '这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。':
     'This table is about server records: which advertised routes are approved. What this machine uses as its exit node, and which subnets it publishes, are set under Settings → Connection, where no admin API key is needed.',
 
+  // 批量执行、会话录制、推送与拓扑
+  '批量执行':
+    'Run on many',
+  '选一组机器跑同一条命令，结果并排看。单台最多 15 秒':
+    'Pick a set of servers and run one command on all of them. Results sit side by side. 15 seconds per host at most',
+  '服务器':
+    'Servers',
+  '筛选服务器':
+    'Filter servers',
+  '比如 uptime，或者 df -h /':
+    'For example uptime, or df -h /',
+  '并发':
+    'Parallel',
+  '台同时跑，1–10':
+    'at a time, 1–10',
+  '再跑一次':
+    'Run again',
+  '运行':
+    'Run',
+  '停止中…':
+    'Stopping…',
+  '停止':
+    'Stop',
+  '{n} 台还在跑':
+    '{n} still running',
+  '复制结果':
+    'Copy results',
+  '共 {n} 台':
+    '{n} servers',
+  '成功 {n}':
+    '{n} ok',
+  '失败 {n}':
+    '{n} failed',
+  '已停止 {n}':
+    '{n} stopped',
+  '进行中 {n}':
+    '{n} running',
+  '跑完了':
+    'Finished',
+  '等待中':
+    'Waiting',
+  '执行中':
+    'Running',
+  '退出码 {n}':
+    'Exit code {n}',
+  '等待前面跑完':
+    'Waiting for a free slot',
+  '左边勾机器，右边填命令，点运行':
+    'Check servers on the left, type a command, then Run',
+  '结果已复制':
+    'Results copied',
+  '停止失败：{e}':
+    'Could not stop: {e}',
+  '会话录制':
+    'Session recordings',
+  '打不开这段录制：{e}':
+    'Could not open this recording: {e}',
+  '导出失败：{e}':
+    'Export failed: {e}',
+  '删除这段录制？':
+    'Delete this recording?',
+  '{name} · {at}\\n删掉就找不回来了。':
+    '{name} · {at}\\nIt cannot be recovered after deletion.',
+  '删除失败：{e}':
+    'Delete failed: {e}',
+  '录下来的会话在本机回放，不上传。默认关，可在设置或编辑服务器里打开':
+    'Recordings replay on this machine and are never uploaded. Off by default; turn it on in settings or per server',
+  '打开目录':
+    'Open folder',
+  '正在读…':
+    'Reading…',
+  '还没有录制。':
+    'No recordings yet.',
+  '在设置里打开「录下终端会话」，或者编辑一台服务器勾上录制，连一次就有了。':
+    'Turn on "Record terminal sessions" in settings, or check recording on one server, then open a session once',
+  '录制中':
+    'Recording',
+  '回放':
+    'Replay',
+  '播放':
+    'Play',
+  '继续':
+    'Resume',
+  '暂停':
+    'Pause',
+  '重来':
+    'Restart',
+  '直接看结果':
+    'Jump to end',
+  '导出文本':
+    'Export text',
+  '已暂停':
+    'Paused',
+  '一组机器跑同一条命令':
+    'One command on many servers',
+  '回放录下来的会话':
+    'Replay recorded sessions',
+  '录下这台机器的会话':
+    'Record sessions with this server',
+  '输入输出按时间戳存到本机，之后能在终端页回放和导出文本。文件不上传':
+    'Input and output are saved locally with timestamps, then replayed or exported as text in the terminal page. Nothing is uploaded',
+  '录下终端会话':
+    'Record terminal sessions',
+  '输入输出存到本机，能在终端页回放、导出文本。文件不上传，也不跟着账号同步':
+    'Input and output stay on this machine for replay and text export. They are not uploaded or synced',
+  '变更推送到 IM':
+    'Push changes to IM',
+  '保存 ACL、回滚策略、批准路由、发布子网之后往群里发一条。发不出去不影响操作，审计里会记一笔':
+    'Sends a message to your group after saving ACL, rolling back, approving routes or publishing a subnet. A failed push never blocks the action and is recorded in the audit log',
+  '推送设置已保存':
+    'Push settings saved',
+  '已发一条到群里，去看收到没有':
+    'Test message sent. Check whether the group received it',
+  '没发出去：':
+    'Could not send: ',
+  '发一条试试':
+    'Send a test',
+  '发送中…':
+    'Sending…',
+  '企业微信':
+    'WeCom',
+  '飞书':
+    'Feishu',
+  '企业微信和飞书都在群设置里加「群机器人」拿地址；Slack 用它给的 Incoming Webhook':
+    'For WeCom and Feishu add a group bot in the group settings and copy its URL. For Slack use the Incoming Webhook it gives you',
+  '还没握手':
+    'no handshake yet',
+  '{n} 秒前':
+    '{n}s ago',
+  '{n} 分前':
+    '{n}m ago',
+  '{n} 天前':
+    '{n}d ago',
+  '点设备跳到下面那台':
+    'Click a device to jump to it below',
+  '直连 {n} 台':
+    '{n} direct',
+  '中继占 {p}% 流量':
+    'Relay carries {p}%',
+  '中继使用':
+    'Relay usage',
+  '{a} / {b} 台走中继':
+    '{a} of {b} via relay',
+  '按字节算，传大文件的那台会拉高占比':
+    'Measured in bytes, so one host moving a big file will raise the share',
+  '直连 {p}%':
+    'Direct {p}%',
+  '中继 {p}%':
+    'Relay {p}%',
+  '当前 relay：{list}':
+    'Current relay: {list}',
+  '链路拓扑':
+    'Topology',
+  '握手 {when}':
+    'Handshake {when}',
+  '{n} 台其他':
+    '{n} more',
+  '经中继 {n} 台':
+    '{n} via relay',
+  '超过 {max} 台，其余折叠':
+    'Over {max} hosts, the rest are folded',
+  '已播完': 'Finished',
 }

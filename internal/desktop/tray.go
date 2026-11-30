@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"encoding/json"
+	"fmt"
 	"log"
 	"runtime"
 	"strings"
@@ -25,8 +27,10 @@ type appUI struct {
 	tray         *application.SystemTray
 	statusItem   *application.MenuItem
 	connectItem  *application.MenuItem
+	alertItem    *application.MenuItem
 	statusText   string
 	connectLabel string
+	alertLabel   string
 	quitting     bool
 	revealed     bool
 	stopOnce     sync.Once
@@ -111,6 +115,9 @@ func (u *appUI) showWindow() {
 		u.win.Show()
 	}
 	u.win.Focus()
+	// 用户已经看到界面了，托盘上的计数该清零；再提醒一次就成了骚扰
+	u.svc.clearTrayAlerts()
+	u.syncAlerts()
 }
 
 // applyTray 让托盘图标的显示状态与设置项保持一致，重复调用是安全的。
@@ -139,6 +146,10 @@ func (u *appUI) applyTray(on bool) {
 	menu := application.NewMenu()
 	status := menu.Add(lang.T("云栈"))
 	status.SetEnabled(false)
+	// 有事才出现的这一行：设备上下线、密钥快过期、巡检出问题
+	alert := menu.Add(lang.T("待处理提醒"))
+	alert.SetHidden(true)
+	alert.OnClick(func(*application.Context) { u.openAlerts() })
 	menu.AddSeparator()
 	connect := menu.Add(lang.T("连接"))
 	connect.OnClick(func(*application.Context) { u.toggleTunnel() })
@@ -164,7 +175,8 @@ func (u *appUI) applyTray(on bool) {
 	u.tray = tray
 	u.statusItem = status
 	u.connectItem = connect
-	u.statusText, u.connectLabel = "", ""
+	u.alertItem = alert
+	u.statusText, u.connectLabel, u.alertLabel = "", "", ""
 	u.mu.Unlock()
 	u.refreshTrayStatus()
 	log.Printf("[ui] 托盘图标已显示")
@@ -232,7 +244,62 @@ func (u *appUI) watchStatus() {
 			return
 		case <-ticker.C:
 			u.refreshTrayStatus()
+			u.syncAlerts()
 		}
+	}
+}
+
+// syncAlerts 把待处理提醒刷到托盘图标和菜单上。
+//
+// 图标上的数字是 macOS 菜单栏右边那行文字（Windows/Linux 上 SetLabel
+// 是空实现），菜单里那一条说清楚是什么事，点开跳到对应页面。
+func (u *appUI) syncAlerts() {
+	// 窗口就在眼前时不算「需要提醒」：计数一直往上跳，用户还得手动点一下
+	// 才能清掉，纯属噪音。清了之后同一条巡检提醒也不会再冒出来（seen 记着）。
+	if u.win != nil && u.win.IsVisible() {
+		u.svc.clearTrayAlerts()
+	}
+	raw, err := u.svc.TrayAlerts()
+	if err != nil {
+		return
+	}
+	var list []model.TrayAlert
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return
+	}
+	label := ""
+	if len(list) > 0 {
+		label = fmt.Sprintf("%d", len(list))
+	}
+
+	u.mu.Lock()
+	tray, item := u.tray, u.alertItem
+	changed := label != u.alertLabel
+	u.alertLabel = label
+	u.mu.Unlock()
+	if tray == nil {
+		return
+	}
+	if changed {
+		tray.SetLabel(label)
+	}
+	if item == nil {
+		return
+	}
+	if len(list) == 0 {
+		item.SetHidden(true)
+		return
+	}
+	item.SetHidden(false)
+	item.SetLabel(lang.F("%d 条待处理：%s", len(list), list[0].Text))
+}
+
+// openAlerts 从托盘点进来：把窗口叫出来并跳到第一条提醒对应的页面。
+func (u *appUI) openAlerts() {
+	page := u.svc.firstAlertPage()
+	u.showWindow()
+	if page != "" {
+		u.app.Event.Emit("weft:navigate", page)
 	}
 }
 

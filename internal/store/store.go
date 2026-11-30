@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   grp TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL DEFAULT '', key_type TEXT NOT NULL DEFAULT '',
   via_host_id TEXT NOT NULL DEFAULT '',
+  rec INTEGER NOT NULL DEFAULT 0,
   last_used TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT ''
 );
@@ -117,6 +118,8 @@ CREATE TABLE IF NOT EXISTS forwards (
 	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 终端主机可选经一台跳板机（等价 ssh -J），空表示直连
 	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN via_host_id TEXT NOT NULL DEFAULT ''`)
+	// 会话录制：0 不录，1 这台机器录
+	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN rec INTEGER NOT NULL DEFAULT 0`)
 	// 转发规则可选经由一台 SSH 主机（等价 ssh -L），空表示直连 tailnet
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN via_host_id TEXT NOT NULL DEFAULT ''`)
 	// 审计补列：profile 记这条操作属于哪台服务端，target 记对象，

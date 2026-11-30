@@ -5,6 +5,7 @@ import EgressPane from '../components/EgressPane.vue'
 import { api, type Config, type HelperStatus, type State } from '../api'
 import { reloadTick, requestReload } from '../bus'
 import ProfileDialog from '../components/ProfileDialog.vue'
+import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { joinList, t } from '../i18n'
@@ -18,7 +19,8 @@ const cfg = ref<Config>({
   allowInsecure: false, authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
-  nameSync: false, previewChannel: false,
+  nameSync: false, previewChannel: false, sshRecord: false,
+  notifyURL: '', notifyKind: 'wecom', notifyOnChange: false,
 })
 const secret = ref('')
 const authKey = ref('')
@@ -211,6 +213,42 @@ async function toggleNameSync() {
   } finally { nameBusy.value = false }
 }
 
+// 变更推送到 IM：改完先存，再单独试一次。存和试分开，
+// 是为了让「地址没填对」和「对方不认这条报文」两种错能分清楚。
+const notifyKinds = [
+  { value: 'wecom', label: '企业微信' },
+  { value: 'feishu', label: '飞书' },
+  { value: 'slack', label: 'Slack' },
+]
+const notifyBusy = ref(false)
+const notifyTesting = ref(false)
+async function saveNotify() {
+  if (notifyBusy.value) return
+  notifyBusy.value = true
+  try {
+    await api.saveConfig(cfg.value)
+    emit('notify', t('推送设置已保存'))
+  } catch (err: any) {
+    emit('notify', t('保存失败：') + (err?.message ?? err))
+  } finally {
+    notifyBusy.value = false
+  }
+}
+async function testNotify() {
+  if (notifyTesting.value) return
+  // 先存再发：试的时候用的应该是正要保存的那份，不是上一次的
+  notifyTesting.value = true
+  try {
+    await api.saveConfig(cfg.value)
+    await api.notifyTest()
+    emit('notify', t('已发一条到群里，去看收到没有'))
+  } catch (err: any) {
+    emit('notify', t('没发出去：') + (err?.message ?? err))
+  } finally {
+    notifyTesting.value = false
+  }
+}
+
 async function installHelper() {
   helperBusy.value = true
   try { helper.value = await api.installHelper(); emit('notify', t('内核已就绪')) }
@@ -321,6 +359,34 @@ async function uninstallHelper() {
       </div>
       <div v-if="props.state?.nameSyncErr" class="notice warn" style="margin-top:8px">
         {{ props.state?.nameSyncErr }}
+      </div>
+    </div>
+
+    <!-- 变更推送到 IM：群里的人不用盯着客户端也知道谁改了什么 -->
+    <div class="card tight" style="margin-bottom:14px">
+      <div class="spread" style="margin-bottom:10px">
+        <div>
+          <span style="font-size:11.5px">{{ t('变更推送到 IM') }}</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">
+            {{ t('保存 ACL、回滚策略、批准路由、发布子网之后往群里发一条。发不出去不影响操作，审计里会记一笔') }}
+          </div>
+        </div>
+        <button class="switch" :class="{ on: cfg.notifyOnChange }"
+                @click="cfg.notifyOnChange = !cfg.notifyOnChange"></button>
+      </div>
+      <div class="row" style="gap:8px;align-items:flex-start">
+        <div style="width:118px;flex:none">
+          <Pick v-model="cfg.notifyKind" :options="notifyKinds" />
+        </div>
+        <input v-model="cfg.notifyURL" class="input mono" style="flex:1"
+               placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" />
+        <button class="btn sm" :disabled="notifyTesting" @click="testNotify">
+          <span v-if="notifyTesting" class="spinner"></span>{{ notifyTesting ? t('发送中…') : t('发一条试试') }}
+        </button>
+        <button class="btn sm primary" :disabled="notifyBusy" @click="saveNotify">{{ t('保存') }}</button>
+      </div>
+      <div class="faint" style="font-size:10.5px;margin-top:8px">
+        {{ t('企业微信和飞书都在群设置里加「群机器人」拿地址；Slack 用它给的 Incoming Webhook') }}
       </div>
     </div>
 

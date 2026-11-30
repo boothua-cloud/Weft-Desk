@@ -43,6 +43,7 @@ const form = reactive({
   group: props.host?.group || '',
   note: props.host?.note || '',
   viaHostId: props.host?.viaHostId || '',
+  record: props.host?.record || false,
 })
 const password = ref('')
 const passphrase = ref('')
@@ -311,6 +312,16 @@ async function test() {
         </div>
       </div>
 
+      <!-- 单台机器的录制开关。全局开着的时候这里勾不勾都录，
+           所以只在没开全局时给一句提示，不藏这一项 -->
+      <label class="hm-rec" style="margin-top:12px">
+        <input v-model="form.record" type="checkbox" />
+        <span>
+          <b>{{ t('录下这台机器的会话') }}</b>
+          <small>{{ t('输入输出按时间戳存到本机，之后能在终端页回放和导出文本。文件不上传') }}</small>
+        </span>
+      </label>
+
       <div class="hm-seg">
         <button :class="{ on: form.auth === 'password' }" @click="form.auth = 'password'">{{ t('密码登录') }}</button>
         <button :class="{ on: form.auth === 'key' }" @click="form.auth = 'key'">{{ t('私钥登录') }}</button>
@@ -458,4 +469,15 @@ async function test() {
 .hm-peer b { font-size: 11.5px; font-weight: 600; flex: 1; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .hm-peer small { font-size: 10px; color: var(--faint); }
+
+/* 录制开关：一行说明比一个孤零零的复选框清楚，用户得知道录了什么、存在哪 */
+.hm-rec {
+  display: flex; align-items: flex-start; gap: 9px;
+  padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.hm-rec input { margin-top: 2px; accent-color: var(--brand); }
+.hm-rec span { display: flex; flex-direction: column; gap: 2px; }
+.hm-rec b { font-size: 11.5px; font-weight: 600; }
+.hm-rec small { font-size: 10px; color: var(--faint); line-height: 1.5; }
 </style>

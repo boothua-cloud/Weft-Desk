@@ -28,6 +28,9 @@ type uiPrefsPatch struct {
 	// PreviewChannel 是预览计划开关。它不是纯界面偏好：更新源的选法跟着变，
 	// 所以下面要顺手通知更新模块，不能只落库。
 	PreviewChannel *bool `json:"previewChannel"`
+	// SshRecord 是「所有终端会话都录下来」。单台机器的开关在服务器编辑框里，
+	// 两者取或，所以这里关掉不会影响单独勾过的那几台。
+	SshRecord *bool `json:"sshRecord"`
 }
 
 // SetUIPrefs 只改偏好开关，不动 BaseURL / 引擎等需要重连的字段。
@@ -51,6 +54,9 @@ func (s *WeftService) SetUIPrefs(raw string) (string, error) {
 	}
 	if p.PreviewChannel != nil {
 		s.cfg.PreviewChannel = *p.PreviewChannel
+	}
+	if p.SshRecord != nil {
+		s.cfg.SshRecord = *p.SshRecord
 	}
 	cfg, hook := s.cfg, s.prefsHook
 	upd, preview := s.upd, s.cfg.PreviewChannel

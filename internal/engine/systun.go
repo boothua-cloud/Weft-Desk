@@ -290,11 +290,21 @@ func readPeers(srv *tsnet.Server) ([]model.PeerInfo, error) {
 		if !p.LastSeen.IsZero() {
 			last = p.LastSeen.Local().Format("01-02 15:04")
 		}
+		// 握手时间给「多久以前」而不是绝对时间：两端时钟不一定对得上，
+		// 而用户关心的是「链路是不是还活着」。
+		hs := int64(-1)
+		if !p.LastHandshake.IsZero() {
+			hs = int64(time.Since(p.LastHandshake).Seconds())
+			if hs < 0 {
+				hs = 0
+			}
+		}
 		out = append(out, model.PeerInfo{
 			Name: p.HostName, IP: ip, OS: p.OS,
 			Online: p.Online, LastSeen: last, Routes: routes, Allowed: allowed,
 			Relay: RelayLabel(p.Relay), CurAddr: p.CurAddr,
 			ExitNodeOption: p.ExitNodeOption, ExitNode: p.ExitNode,
+			RxBytes: p.RxBytes, TxBytes: p.TxBytes, HandshakeSec: hs,
 		})
 	}
 	// st.Peer 是 map，Go 的遍历顺序每次都不一样。界面每三秒刷一次状态，

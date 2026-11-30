@@ -407,6 +407,13 @@ export function ListUsers(): $CancellablePromise<string> {
     return $Call.ByID(1508020035);
 }
 
+/**
+ * NotifyTest 给设置页的「发一条试试」用。同步返回：用户要立刻知道通不通。
+ */
+export function NotifyTest(): $CancellablePromise<void> {
+    return $Call.ByID(2631714644);
+}
+
 export function OpenApp(id: string): $CancellablePromise<void> {
     return $Call.ByID(3482258332, id);
 }
@@ -510,6 +517,17 @@ export function PullSync(target: string, token: string, scopes: string[] | null,
  */
 export function PushSync(target: string, token: string, scopes: string[] | null, keys: string[] | null): $CancellablePromise<string> {
     return $Call.ByID(4168924806, target, token, scopes, keys);
+}
+
+/**
+ * PushTrayAlerts 接住界面算出来的巡检类提醒（路由没批、密钥快过期、
+ * 长期离线、Key 生成了没用）。
+ * 
+ * 这些判断本来就在总览页算，搬到后端等于把同一套规则写两遍；
+ * 界面每算一次就推一份过来，托盘只负责去重和计数。
+ */
+export function PushTrayAlerts(raw: string): $CancellablePromise<void> {
+    return $Call.ByID(673443770, raw);
 }
 
 /**
@@ -812,6 +830,23 @@ export function SetUIPrefs(raw: string): $CancellablePromise<string> {
 }
 
 /**
+ * SshBatchStart 开始一次批量执行，立刻返回每台机器的「等待中」快照。
+ * 
+ * 不等所有机器跑完再返回：十台机器最坏要 150 秒，界面会一直转圈；
+ * 先画出来，之后每台的结果用事件补进去。
+ */
+export function SshBatchStart(rawIDs: string, command: string, concurrency: number): $CancellablePromise<string> {
+    return $Call.ByID(3366836129, rawIDs, command, concurrency);
+}
+
+/**
+ * SshBatchStop 停止一次批量执行。已经在跑的机器会被断开，还没开始的标「已停止」。
+ */
+export function SshBatchStop(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1871468187, id);
+}
+
+/**
  * SshClose 关会话。界面关标签、退出应用都会调。
  */
 export function SshClose(sessionID: string): $CancellablePromise<void> {
@@ -904,6 +939,41 @@ export function SshPickKeyFile(): $CancellablePromise<string> {
  */
 export function SshReadLocalFile(p: string): $CancellablePromise<string> {
     return $Call.ByID(3779934294, p);
+}
+
+export function SshRecordingDelete(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2701723983, id);
+}
+
+/**
+ * SshRecordingExport 把一段录制导出成纯文本，落在下载目录。
+ */
+export function SshRecordingExport(id: string): $CancellablePromise<string> {
+    return $Call.ByID(2157623090, id);
+}
+
+/**
+ * SshRecordingPlay 读出一段录制，返回头信息和输出帧。
+ * 
+ * 输入帧不回放：远端本来就把输入回显进输出了，两边都放会看到每个字
+ * 打两遍。密码这类不回显的输入也就不会出现在回放里，和当时看到的一致。
+ */
+export function SshRecordingPlay(id: string): $CancellablePromise<string> {
+    return $Call.ByID(3036224398, id);
+}
+
+/**
+ * SshRecordings 列出本机的录制文件，新的排前面。
+ */
+export function SshRecordings(): $CancellablePromise<string> {
+    return $Call.ByID(3710903189);
+}
+
+/**
+ * SshRecordingsFolder 在文件管理器里打开录制目录，方便整批拷走。
+ */
+export function SshRecordingsFolder(): $CancellablePromise<void> {
+    return $Call.ByID(3480623853);
 }
 
 export function SshRemove(sessionID: string, target: string, isDir: boolean): $CancellablePromise<void> {
@@ -1056,6 +1126,14 @@ export function ToggleForward(id: string, enabled: boolean): $CancellablePromise
  */
 export function Traffic(): $CancellablePromise<string> {
     return $Call.ByID(2080293786);
+}
+
+/**
+ * TrayAlerts 是托盘要显示的那份，按时间排，新的在前。
+ * 顺带做一次设备状态扫描（内部有节流，托盘每 3 秒问一次不会每次都读引擎）。
+ */
+export function TrayAlerts(): $CancellablePromise<string> {
+    return $Call.ByID(3747294650);
 }
 
 export function UninstallHelper(): $CancellablePromise<string> {
