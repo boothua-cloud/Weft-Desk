@@ -276,32 +276,63 @@ func (s *WeftService) openInWindow(a model.AppBookmark) error {
 	if err != nil {
 		return err
 	}
-	// 先渲染一个加载页再导航：目标站点在内网，首字节可能要等一两秒，
-	// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
-	w := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            lang.F("%s · 云栈", a.Name),
-		Width:            1100,
-		Height:           720,
-		HTML:             appLoadingHTML(a.Name),
-		BackgroundColour: application.NewRGB(244, 246, 249),
-	})
-	if w == nil || w.ID() == 0 {
-		return lang.Errf("创建应用窗口失败")
+	if err := s.openAppWindow(a.Name, target); err != nil {
+		return err
 	}
-	// 页面里塞一个浮动菜单：刷新 / 后退 / 复制地址 / 调试器 / 关窗
-	s.attachOverlay(w)
-	w.Center()
-	w.Show()
-	w.Focus()
+	s.audit("打开应用", a.Name, nil)
+	// 记一次打开时间，总览页的「快捷应用」按它排
+	_ = s.store.MarkAppOpened(a.ID)
+	return nil
+}
+
+// openAppWindow 按最终地址开一个应用内窗口。target 必须是已经过 ResolveURL
+// 的地址：页面里点出来的新窗口本来就是 127.0.0.1 的代理地址，再过一次
+// ResolveURL 会把它当成新的内网 https 目标又包一层。
+func (s *WeftService) openAppWindow(name, target string) error {
+	// 自签证书在系统 WebView 里只会白屏，开窗前先探一次，有问题直接给说明页
+	if msg := s.tlsProbe(target); msg != "" {
+		html := appLoadingHTML(name)
+		if port := ensureControlServer(s); port > 0 {
+			html = appTLSProblemHTML(name, target, msg, port, ctrlToken)
+		}
+		_, err := s.newAppWindow(name, html)
+		return err
+	}
+	w, err := s.newAppWindow(name, appLoadingHTML(name))
+	if err != nil {
+		return err
+	}
 	go func(win *application.WebviewWindow, u string) {
 		// 让加载动画先完整露脸，再开始真正的导航
 		time.Sleep(700 * time.Millisecond)
 		win.SetURL(u)
 	}(w, target)
-	s.audit("打开应用", a.Name, nil)
-	// 记一次打开时间，总览页的「快捷应用」按它排
-	_ = s.store.MarkAppOpened(a.ID)
 	return nil
+}
+
+// newAppWindow 建窗口、挂菜单、居中显示。加载页和证书说明页共用。
+func (s *WeftService) newAppWindow(name, html string) (*application.WebviewWindow, error) {
+	if s.app == nil {
+		return nil, lang.Errf("应用窗口尚未就绪")
+	}
+	// HTML 先给一页本地内容：目标站点在内网，首字节可能要等一两秒，
+	// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
+	w := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            lang.F("%s · 云栈", name),
+		Width:            1100,
+		Height:           720,
+		HTML:             html,
+		BackgroundColour: application.NewRGB(244, 246, 249),
+	})
+	if w == nil || w.ID() == 0 {
+		return nil, lang.Errf("创建应用窗口失败")
+	}
+	// 页面里塞浮动菜单和右键菜单：刷新 / 缩放 / 钉住 / 检查器 / 关窗
+	s.attachOverlay(w)
+	w.Center()
+	w.Show()
+	w.Focus()
+	return w, nil
 }
 
 func (s *WeftService) OpenInBrowser(id string) error {
@@ -322,19 +353,25 @@ func (s *WeftService) OpenInBrowser(id string) error {
 		if err != nil {
 			return err
 		}
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", openURL)
-		case "windows":
-			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", openURL)
-		default:
-			cmd = exec.Command("xdg-open", openURL)
-		}
 		_ = s.store.MarkAppOpened(id)
-		return cmd.Start()
+		return openSystemURL(openURL)
 	}
 	return lang.Errf("未找到应用: %s", id)
+}
+
+// openSystemURL 交给系统默认浏览器打开。地址可能是内网 IP，
+// 也可能是本机代理（开了「信任自签证书」时）。
+func openSystemURL(raw string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", raw)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
+	default:
+		cmd = exec.Command("xdg-open", raw)
+	}
+	return cmd.Start()
 }
 
 func (s *WeftService) ListAudit() (string, error) {

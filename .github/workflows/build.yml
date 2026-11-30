@@ -82,7 +82,7 @@ jobs:
         # 必须带 gtk3 标签：Wails 默认走 GTK4 + WebKitGTK 6.0，Ubuntu 没有这个包
         run: |
           go mod download
-          CGO_ENABLED=1 go build -tags "production gtk3" \
+          CGO_ENABLED=1 go build -tags "production devtools gtk3" \
             -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft .
 
       - name: 编译 headless（无桌面服务器用）
@@ -224,7 +224,7 @@ jobs:
               -manifest build/windows/wails.exe.manifest \
               -info build/windows/info.json \
               -out wails_windows_$arch.syso
-            CGO_ENABLED=0 GOARCH=$arch go build -tags production \
+            CGO_ENABLED=0 GOARCH=$arch go build -tags "production devtools" \
               -trimpath -buildvcs=false -ldflags="-w -s -H windowsgui" -o bin/weft-$arch.exe .
             rm -f wails_windows_$arch.syso
           done

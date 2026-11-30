@@ -294,6 +294,21 @@ export interface WebBrowser {
   name: string
 }
 // ---------- 内置终端 ----------
+// 一条串口会话的参数。设备和参数都只在本机有意义，不参与同步。
+export interface SerialPort {
+  path: string
+  name: string
+  hint: string
+}
+export interface SerialConfig {
+  device: string
+  name: string
+  baud: number
+  dataBits: number
+  stopBits: number
+  // none | even | odd | mark | space
+  parity: string
+}
 export interface SshHost {
   id: string
   name: string
@@ -700,6 +715,10 @@ export const api = {
   // 下多半拿不到，后端会先试原生剪贴板，写不进去会真的报错，不再假成功
   clipboardRead: () => (WeftService as any).ClipboardRead() as Promise<string>,
   clipboardWrite: (text: string) => (WeftService as any).ClipboardWrite(text) as Promise<void>,
+  // 串口：设备列表是本机的，不跟着账号同步
+  serialPorts: () => parse<SerialPort[]>((WeftService as any).SerialPorts()),
+  serialOpen: (cfg: SerialConfig) =>
+    parse<SshOpenResult>((WeftService as any).SerialOpen(JSON.stringify(cfg))),
   sshPickDir: () => (WeftService as any).SshPickDir() as Promise<string>,
   // 后端没失败时返回 "[]"；老版本会返回 "null"，这里一并兜住
   sshUpload: async (sessionID: string, remoteDir: string, paths: string[]) =>

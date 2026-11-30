@@ -265,6 +265,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               <p style="margin-top:8px"> {{ t('标签条在最上面，') }}<span class="hl">+</span> {{ t('新建。标签上点右键：重连、断开连接、克隆标签、关闭、关闭其他、关闭左侧 / 右侧。 新建时那个框既能搜服务器，也能直接打') }} <span class="mono">{{ t('用户名@地址') }}</span> {{ t('连一台没登记过的机器。') }} </p>
               <p style="margin-top:8px"> {{ t('顶部两个开关管右侧栏：') }}<span class="hl">{{ t('服务器列表') }}</span>{{ t('（点哪台连哪台）和') }}<span class="hl">{{ t('文件面板') }}</span>{{ t('。 文件面板走 SFTP，能浏览远程目录、上传下载、新建目录、重命名、删除，改配置不用再开别的工具。') }} </p>
               <p style="margin-top:8px"> {{ t('第一次连要密码或私钥口令，可以勾「记住」存进系统钥匙串。主机指纹第一次连上自动记下； 往后对端指纹变了，顶上会出一条红带，写清原来和现在各是什么，确认「重新信任」才继续。 换机器、重装系统、中间有人转发都会触发，别顺手点过去。') }} </p>
+              <p style="margin-top:8px"> {{ t('清单里每台机器右侧两个按钮：左边复制连接信息（整条 ssh 命令、用户名@地址、地址:端口），右边编辑。清单展开时按') }} <span class="mono">{{ isMac ? '⌘C' : 'Ctrl+C' }}</span> {{ t('直接复制光标停的那台。密码不在复制内容里。') }} </p>
+              <p style="margin-top:8px"> {{ t('同一个') }}<span class="hl">+</span>{{ t('里还有「打开串口」：选本机的串口设备、波特率，点开就是一块终端，交换机、开发板都能接。 参数按设备分别记住，插拔之后点「刷新」重新扫描。串口没有文件传输，那条通道上是裸字节。') }} </p>
               <p style="margin-top:8px"> {{ t('终端配色跟应用主题各管各的，亮色界面里可以留一个暗色终端。字号用') }} <span class="mono">{{ isMac ? '⌘+' : 'Ctrl++' }}</span> {{ t('和') }} <span class="mono">{{ isMac ? '⌘-' : 'Ctrl+-' }}</span> {{ t('调，') }} <span class="mono">{{ isMac ? '⌘0' : 'Ctrl+0' }}</span> {{ t('复位。') }} </p>
             </section>
 
@@ -341,7 +343,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <li>{{ t('管理页整块消失或提示没配 Key：说明 API Key 无效或过期，去服务端') }} <span class="mono">headscale apikeys create</span> {{ t('换一把。') }}</li>
                 <li>{{ t('ACL 改完不生效：策略是整份替换，确认没覆盖掉别人的规则；保存前先点「校验」。文件模式的策略只能读，改服务器上的文件后执行') }} <span class="mono">systemctl reload headscale</span>。</li>
                 <li> {{ t('看详细日志：') }}<template v-if="isMac">{{ t('终端里跑') }} <span class="mono">{{ t('/Applications/云栈.app/Contents/MacOS/weft --diag') }}</span></template><template v-else>{{ t('在安装目录里用命令行启动') }} <span class="mono">weft.exe --diag</span></template>，<span class="mono">[system]</span> {{ t('开头的是节点日志，会打印每个对端的在线状态和 DERP。') }} </li>
-                <li>{{ t('应用内窗口白屏且地址是 https：打开服务端弹窗里的「信任内网应用的自签证书」，或改用系统浏览器。') }}</li>
+                <li>{{ t('应用内窗口白屏且地址是 https：打开服务端弹窗里的「信任内网应用的自签证书」，或改用系统浏览器。窗口里如果直接显示了「证书校验没通过」，照那页上的两个按钮办就行。') }}</li>
+                <li>{{ t('窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。') }}</li>
               </ul>
             </section>
 
@@ -352,6 +355,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <li>{{ t('不做 MagicDNS（统一用 IP）、不做 Exit Node、不做 Taildrop。') }}</li>
                 <li>{{ t('子网路由要在服务端批准后才生效；本机也可以在设备详情里勾选批准。') }}</li>
                 <li>{{ t('应用内窗口用的是系统 WebView，装不了浏览器扩展，也接不上密码自动填充；需要这些就把打开方式改成「浏览器应用窗口」。') }}</li>
+                <li>{{ t('应用内窗口没有地址栏，也没有浏览器自带的右键菜单。云栈补了右上角的页面菜单和一套右键菜单（复制、粘贴、在新窗口打开、检查器），但扩展、下载管理器、书签同步这些只有真浏览器才有。') }}</li>
                 <li>{{ t('Windows 的提权粒度是整个进程，WinTun 没有「把句柄传给非提权进程」的路径。') }}</li>
               </ul>
             </section>

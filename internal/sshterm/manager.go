@@ -13,7 +13,9 @@ import (
 
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/serialterm"
 	"github.com/pkg/sftp"
+	"go.bug.st/serial"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -40,14 +42,16 @@ func NewManager(onData func(string, []byte), onExit func(string, string)) *Manag
 	}
 }
 
-// Session 是一条活着的 SSH 连接。
+// Session 是一条活着的连接：SSH 的 shell，或者一条本机串口。
 type Session struct {
 	ID     string
 	HostID string
 	Name   string
 	User   string
 	Addr   string
-	// Fingerprint 是这次连接实际用到的主机密钥指纹。
+	// Kind 是 ssh 或 serial，界面按它决定要不要显示文件面板。
+	Kind string
+	// Fingerprint 是这次连接实际用到的主机密钥指纹（串口为空）。
 	Fingerprint string
 	KeyType     string
 	Home        string
@@ -55,6 +59,7 @@ type Session struct {
 	client    *ssh.Client
 	sess      *ssh.Session
 	stdin     io.WriteCloser
+	port      serial.Port
 	out       chan []byte
 	done      chan struct{}
 	closeOnce sync.Once
@@ -175,6 +180,7 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		Name:        t.Name,
 		User:        t.User,
 		Addr:        addr,
+		Kind:        "ssh",
 		Fingerprint: seen.fingerprint,
 		KeyType:     seen.keyType,
 		client:      client,
@@ -214,6 +220,46 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		}
 	}
 	return res
+}
+
+// OpenSerial 打开一条本机串口，和 SSH 会话放在同一个表里。
+//
+// 为什么不另起一个 Manager：界面上它们是一回事——一个标签、一块 xterm、
+// 一套「断开 / 重连 / 复制」。混在一个表里，写键盘输入、改尺寸、关标签
+// 这些绑定都不用分叉。
+func (m *Manager) OpenSerial(c serialterm.Config, name string) model.SshOpenResult {
+	port, err := serialterm.Open(c)
+	if err != nil {
+		return model.SshOpenResult{Code: "unreachable", Message: err.Error()}
+	}
+	if strings.TrimSpace(name) == "" {
+		name = serialterm.DisplayName(c.Device)
+	}
+	s := &Session{
+		ID:      fmt.Sprintf("s%d", m.seq.Add(1)),
+		Name:    name,
+		User:    serialterm.Label(c),
+		Addr:    c.Device,
+		Kind:    "serial",
+		port:    port,
+		out:     make(chan []byte, 256),
+		done:    make(chan struct{}),
+		manager: m,
+	}
+	m.mu.Lock()
+	m.sessions[s.ID] = s
+	m.mu.Unlock()
+
+	go func() {
+		for b := range s.out {
+			if m.onData != nil {
+				m.onData(s.ID, b)
+			}
+		}
+	}()
+	go s.pump(port)
+	// 串口没有心跳可言：设备被拔掉时 Read 会立刻报错，不需要别的探活手段。
+	return model.SshOpenResult{OK: true, SessionID: s.ID}
 }
 
 // buildAuths 按配置组出认证方法。
@@ -309,7 +355,11 @@ func (s *Session) pump(r io.Reader) {
 		}
 		if err != nil {
 			if err != io.EOF && !isClosed(err) {
-				reason = lang.F("连接断了：%s", err)
+				if s.port != nil {
+					reason = lang.F("串口断开了：%s", err)
+				} else {
+					reason = lang.F("连接断了：%s", err)
+				}
 			}
 			break
 		}
@@ -323,6 +373,9 @@ func (s *Session) pump(r io.Reader) {
 // 服务器不支持这个扩展时会回 ok=false，那不算错——只有请求本身
 // 发不出去（连接已经死了）才说明断了。
 func (s *Session) keepAlive() {
+	if s.client == nil {
+		return
+	}
 	t := time.NewTicker(keepAliveEvery)
 	defer t.Stop()
 	for {
@@ -343,8 +396,15 @@ func (s *Session) keepAlive() {
 func (s *Session) finish(reason string) {
 	s.closeOnce.Do(func() {
 		close(s.done)
-		_ = s.sess.Close()
-		_ = s.client.Close()
+		if s.port != nil {
+			_ = s.port.Close()
+		}
+		if s.sess != nil {
+			_ = s.sess.Close()
+		}
+		if s.client != nil {
+			_ = s.client.Close()
+		}
 		s.mu.Lock()
 		s.closed = true
 		s.mu.Unlock()
@@ -372,13 +432,18 @@ func (s *Session) Write(b []byte) error {
 	if closed {
 		return nil
 	}
+	if s.port != nil {
+		_, err := s.port.Write(b)
+		return err
+	}
 	_, err := s.stdin.Write(b)
 	return err
 }
 
 // Resize 改终端尺寸。窗口拖大拖小、或者换屏幕都会调。
+// 串口没有窗口尺寸这一说，直接当成功。
 func (s *Session) Resize(cols, rows int) error {
-	if cols <= 0 || rows <= 0 {
+	if cols <= 0 || rows <= 0 || s.port != nil {
 		return nil
 	}
 	s.mu.Lock()

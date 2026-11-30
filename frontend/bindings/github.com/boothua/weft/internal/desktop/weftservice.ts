@@ -693,6 +693,24 @@ export function SelfCheck(): $CancellablePromise<string> {
 }
 
 /**
+ * SerialOpen 打开一条串口会话。
+ * 
+ * 参数从界面按 JSON 传：波特率、数据位、校验、停止位都是自由输入，
+ * 拆成五个位置参数过一遍绑定层没有意义。
+ * 返回的仍然是 SshOpenResult，前端可以直接复用 SSH 那套「连上了 / 失败原因」的处理。
+ */
+export function SerialOpen(raw: string): $CancellablePromise<string> {
+    return $Call.ByID(2360827809, raw);
+}
+
+/**
+ * SerialPorts 列出本机串口。插拔转接头之后界面点一下刷新就是这里。
+ */
+export function SerialPorts(): $CancellablePromise<string> {
+    return $Call.ByID(265304455);
+}
+
+/**
  * SetAdvertise 改本机对外提供的东西：routes 是子网列表，serveExit 表示
  * 整台机器当出口节点。两者互斥：0.0.0.0/0 已经盖住所有网段，
  * 再列子网没有意义，服务端也只认那一条。

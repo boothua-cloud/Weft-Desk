@@ -20,6 +20,9 @@ import (
 // 单独一个 channel 而不复用 shell 那条：shell 那条被 PTY 占着，
 // 混着传文件会让两边互相卡。
 func (s *Session) SFTP() (*sftp.Client, error) {
+	if s.client == nil {
+		return nil, lang.Errf("串口会话没有文件传输")
+	}
 	s.sftpMu.Lock()
 	defer s.sftpMu.Unlock()
 	if s.sftp != nil {

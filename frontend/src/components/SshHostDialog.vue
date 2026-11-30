@@ -11,6 +11,9 @@ import { t } from '../i18n'
 const props = defineProps<{
   host?: SshHost | null
   peers?: { name: string; ip: string; online: boolean; os: string }[]
+  // 已有的分组，用来做下拉候选：手打一遍「内网」很容易打成「内网 」「内网组」，
+  // 同一个组散成好几段。
+  groups?: string[]
 }>()
 const emit = defineEmits<{
   (e: 'close'): void
@@ -41,13 +44,35 @@ const pasteMode = ref(!!props.host?.keyData)
 const saving = ref(false)
 const testing = ref<null | { state: 'busy' | 'ok' | 'bad'; text: string }>(null)
 const peerOpen = ref(false)
+// 分组下拉：展开后列出已有分组，按输入过滤；输入框本身照样能打新名字
+const groupOpen = ref(false)
 const isEdit = computed(() => !!props.host?.id)
 const hasSavedPw = computed(() => !!props.host?.hasPassword)
 
-// Esc 先收起「从设备里选」那个下拉，再关窗；正在保存时不打断
+const groupOptions = computed(() => {
+  const seen = new Set<string>()
+  const q = form.group.trim().toLowerCase()
+  const out: string[] = []
+  for (const g of props.groups || []) {
+    const v = (g || '').trim()
+    if (!v || seen.has(v)) continue
+    seen.add(v)
+    if (q && !v.toLowerCase().includes(q)) continue
+    out.push(v)
+  }
+  return out
+})
+
+function pickGroup(g: string) {
+  form.group = g
+  groupOpen.value = false
+}
+
+// Esc 先收起展开的下拉，再关窗；正在保存时不打断
 const { root } = useEsc(() => {
   if (saving.value) return
   if (peerOpen.value) { peerOpen.value = false; return }
+  if (groupOpen.value) { groupOpen.value = false; return }
   emit('close')
 })
 
@@ -173,10 +198,27 @@ async function test() {
           <input v-model="form.name" class="input" :placeholder="t('留空就用 用户名@地址')" />
         </label>
 
-        <label class="hm-f">
+        <!-- 这里不能用 label 包：label 的默认行为会把焦点推回输入框，
+             刚选完分组下拉又立刻弹开。 -->
+        <div class="hm-f">
           <span>{{ t('分组') }}</span>
-          <input v-model="form.group" class="input" :placeholder="t('可选，比如「内网」')" />
-        </label>
+          <div class="hm-group">
+            <input v-model="form.group" class="input" :placeholder="t('可选，比如「内网」')"
+                   @focus="groupOpen = true" @input="groupOpen = true"
+                   @blur="groupOpen = false" />
+            <button type="button" class="hm-drop" :title="t('从已有分组里选')"
+                    @mousedown.prevent @click="groupOpen = !groupOpen">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                   stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5" /></svg>
+            </button>
+            <div v-if="groupOpen && groupOptions.length" class="hm-groups">
+              <button v-for="g in groupOptions" :key="g" type="button"
+                      @mousedown.prevent @click="pickGroup(g)">
+                <span>{{ g }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
 
         <label class="hm-f hm-wide">
           <span>{{ t('地址') }}</span>
@@ -309,6 +351,29 @@ async function test() {
 .hm-test.busy { background: var(--line-soft); color: var(--muted); }
 .hm-test.ok { background: var(--ok-soft); color: var(--ok); }
 .hm-test.bad { background: var(--danger-soft); color: var(--danger); }
+
+/* 分组：可输入的下拉。候选浮在输入框下面，不撑开弹窗高度 */
+.hm-group { position: relative; display: flex; align-items: center; }
+.hm-group .input { flex: 1; padding-right: 26px; }
+.hm-drop {
+  position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: var(--faint); cursor: pointer; border-radius: 5px;
+}
+.hm-drop:hover { background: var(--line-soft); color: var(--text); }
+.hm-drop svg { width: 12px; height: 12px; }
+.hm-groups {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 6;
+  max-height: 190px; overflow-y: auto;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; padding: 4px; box-shadow: var(--shadow-pop);
+}
+.hm-groups button {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  padding: 6px 9px; border-radius: 6px; cursor: pointer;
+  font-size: 11.5px; color: var(--text);
+}
+.hm-groups button:hover { background: var(--surface-3); }
 
 .hm-peers {
   position: absolute; right: 0; top: calc(100% + 4px); z-index: 5;

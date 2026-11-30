@@ -37,7 +37,7 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 
 echo "==> 构建（CGO + gtk3）"
 (cd frontend && npm ci --include=dev && npm run build)
-CGO_ENABLED=1 go build -tags "production gtk3" -trimpath -buildvcs=false \
+CGO_ENABLED=1 go build -tags "production devtools gtk3" -trimpath -buildvcs=false \
   -ldflags="-w -s" -o bin/weft .
 
 echo "==> 构建 headless（无桌面服务器用，纯静态，不链 gtk / webkit）"

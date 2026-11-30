@@ -7,9 +7,10 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
-import { api, type SshHost, type SshOpenResult } from '../api'
+import { api, type SshHost, type SshOpenResult, type SerialConfig } from '../api'
 import { ZmodemLink } from '../zmodem'
 import SshHostDialog from '../components/SshHostDialog.vue'
+import SerialDialog from '../components/SerialDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -35,6 +36,10 @@ type Tab = {
   addr: string
   state: 'connecting' | 'open' | 'closed' | 'error'
   err: string
+  // ssh 走服务器清单，serial 是本机串口：两者的重连路径不一样
+  kind: 'ssh' | 'serial'
+  // 串口标签留着打开时的参数，重连时原样再来一次
+  serial?: SerialConfig
   // 这台地址上的机器换了密钥。终端里写字说一遍，上面再挂一条能点重试的横幅：
   // 提示写在终端里滚两屏就找不到了。
   keyChanged?: boolean
@@ -127,7 +132,17 @@ function togglePicker() {
   void nextTick(() => pickerInput.value?.focus())
 }
 
-function closePicker() { pickerOpen.value = false }
+function closePicker() { pickerOpen.value = false; closeHostMenu() }
+
+// 已有分组：新建服务器时的下拉候选，省得每次手打
+const knownGroups = computed(() => {
+  const set = new Set<string>()
+  for (const h of hosts.value) {
+    const g = (h.group || '').trim()
+    if (g) set.add(g)
+  }
+  return [...set]
+})
 
 function filteredHosts() {
   const q = pickerQuery.value.trim().toLowerCase()
@@ -183,6 +198,14 @@ function moveCursor(dir: 1 | -1) {
 
 function onPickerKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); closePicker(); return }
+  // 光标停在哪台就复制哪台：清单展开时按 ⌘C 拿到的应该是「这台的连接方式」
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) {
+    const cur = flat.value.find((h) => h.id === pickerCursor.value)
+    if (!cur) return
+    e.preventDefault()
+    void copyText(sshCommand(cur))
+    return
+  }
   if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); return }
   if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); return }
   if (e.key !== 'Enter') return
@@ -267,7 +290,7 @@ function onFontKey(e: KeyboardEvent) {
 // （刚点过标签栏、工具按钮）。输入框和弹窗里的按键不算，免得打字打到一半被拽走。
 function onAnyKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape') return
-  if (dialogOpen.value || authAsk.value || asking.value) return
+  if (dialogOpen.value || authAsk.value || asking.value || serialDialog.value) return
   // 只在终端页露着的时侯接管按键，切到别的页按空格不该在后台偷偷重连
   if (!canvas.value || canvas.value.offsetWidth < 60) return
   const el = e.target as HTMLElement | null
@@ -363,6 +386,54 @@ function openTabMenu(e: MouseEvent, id: string) {
 }
 
 function closeTabMenu() { tabMenu.value = null }
+
+// ---------- 复制服务器信息 ----------
+//
+// 从清单里捞一条连接信息，粘到别人的终端、工单、聊天窗口里。
+// 命令按这台机器的实际配置拼：非 22 端口带 -p，私钥登录带 -i。
+// 密码不进去（在钥匙串里，复制出来也不该是明文）。
+const hostMenu = ref<{ x: number; y: number; host: SshHost } | null>(null)
+
+function sshCommand(h: SshHost) {
+  const port = h.port && h.port !== 22 ? ` -p ${h.port}` : ''
+  const key = h.auth === 'key' && h.keyPath ? ` -i ${h.keyPath}` : ''
+  return `ssh${port}${key} ${h.user}@${h.host}`
+}
+
+function openHostMenu(e: MouseEvent, h: SshHost) {
+  e.preventDefault()
+  e.stopPropagation()
+  const w = 186
+  const hgt = 116
+  hostMenu.value = {
+    x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
+    y: Math.max(8, Math.min(e.clientY, window.innerHeight - hgt - 8)),
+    host: h,
+  }
+}
+
+function closeHostMenu() { hostMenu.value = null }
+
+async function copyText(text: string) {
+  try {
+    await api.clipboardWrite(text)
+    emit('notify', tr('已复制 ') + text)
+  } catch (e: any) {
+    emit('notify', tr('复制失败：') + (e?.message ?? e))
+  }
+}
+
+async function copyHostInfo(what: 'cmd' | 'addr' | 'ipport') {
+  const h = hostMenu.value?.host
+  closeHostMenu()
+  if (!h) return
+  const text = what === 'cmd'
+    ? sshCommand(h)
+    : what === 'addr'
+      ? `${h.user}@${h.host}`
+      : `${h.host}:${h.port || 22}`
+  await copyText(text)
+}
 
 const tabMenuIndex = computed(() =>
   tabMenu.value ? tabs.value.findIndex((t) => t.id === tabMenu.value!.id) : -1)
@@ -605,6 +676,7 @@ async function connect(h: SshHost, password = '', force = false) {
   const tab: Tab = {
     id: 't' + ++seq, sessionId: '', hostId: h.id, name: h.name,
     user: h.user, addr: `${h.host}:${h.port}`, state: 'connecting', err: '', keyChanged: false,
+    kind: 'ssh',
   }
   tabs.value.push(tab)
   activeId.value = tab.id
@@ -689,6 +761,85 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
   it?.term.write(`\r\n\x1b[31m${res.message || tr('连接失败')}\x1b[0m\r\n`)
 }
 
+// ---------- 串口 ----------
+//
+// 串口和 SSH 在界面上是同一种东西：一个标签、一块终端、一套断开重连。
+// 区别只在参数从哪来、重连时要不要再走一遍服务器清单。
+
+const serialDialog = ref(false)
+const serialLast = ref<SerialConfig | null>(readSerialLast())
+
+function readSerialLast(): SerialConfig | null {
+  try {
+    const raw = localStorage.getItem('weft.serial.last')
+    return raw ? JSON.parse(raw) as SerialConfig : null
+  } catch { return null }
+}
+
+function rememberSerial(c: SerialConfig) {
+  try {
+    localStorage.setItem('weft.serial.last', JSON.stringify(c))
+    // 按设备各记一份：交换机 9600 和开发板 115200 会互相覆盖
+    localStorage.setItem('weft.serial.' + c.device, JSON.stringify(c))
+  } catch { /* 隐私模式下 localStorage 可能不可写，不影响连接 */ }
+}
+
+function deviceName(path: string) {
+  const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return i >= 0 ? path.slice(i + 1) : path
+}
+
+function parityLetter(p: string) {
+  return p === 'even' ? 'E' : p === 'odd' ? 'O' : p === 'mark' ? 'M' : p === 'space' ? 'S' : 'N'
+}
+
+// 标签上的副标题：SSH 是 用户@地址，串口是 9600 8N1 · /dev/cu.usbserial
+function tabSubtitle(t: Tab) {
+  return t.kind === 'serial' ? `${t.user} · ${t.addr}` : `${t.user}@${t.addr}`
+}
+
+async function connectSerial(cfg: SerialConfig) {
+  const live = tabs.value.find((t) => t.kind === 'serial' && t.serial?.device === cfg.device
+    && (t.state === 'open' || t.state === 'connecting'))
+  if (live) { activeId.value = live.id; return }
+
+  const tab: Tab = {
+    id: 't' + ++seq, sessionId: '', hostId: '',
+    name: (cfg.name || '').trim() || deviceName(cfg.device),
+    user: `${cfg.baud} ${cfg.dataBits}${parityLetter(cfg.parity)}${cfg.stopBits}`,
+    addr: cfg.device, state: 'connecting', err: '', kind: 'serial',
+    serial: { ...cfg },
+  }
+  tabs.value.push(tab)
+  activeId.value = tab.id
+  await nextTick()
+  makeTerm(tab)
+  showTab(tab.id)
+
+  let res: SshOpenResult
+  try {
+    res = await api.serialOpen(cfg)
+  } catch (e: any) {
+    res = { ok: false, code: 'other', message: String(e?.message ?? e) } as SshOpenResult
+  }
+  applyResult(tab, res, '')
+  if (res.ok) rememberSerial(cfg)
+}
+
+// 重连：SSH 回清单里找配置，串口按标签里存的参数原样再来一次
+function retryTab(id: string) {
+  const t = tabs.value.find((x) => x.id === id)
+  if (!t) return
+  if (t.kind === 'serial') {
+    if (!t.serial) return
+    const cfg = t.serial
+    closeTab(id)
+    void connectSerial(cfg)
+    return
+  }
+  retryHost(t.hostId)
+}
+
 // 密码/口令提交后重连。错的密码不写进钥匙串——只有登成功才存。
 async function submitAuth(value: string) {
   const ask = authAsk.value
@@ -723,8 +874,16 @@ function cancelAuth(hostId: string) {
 // 重连一个已经打开的标签：旧会话先断，再按同一份配置连一次
 function reconnectTab(id: string) {
   const t = tabs.value.find((x) => x.id === id)
-  const h = t ? hosts.value.find((x) => x.id === t.hostId) : undefined
-  if (!t || !h) return
+  if (!t) return
+  if (t.kind === 'serial') {
+    if (!t.serial) return
+    const cfg = t.serial
+    closeTab(id)
+    void connectSerial(cfg)
+    return
+  }
+  const h = hosts.value.find((x) => x.id === t.hostId)
+  if (!h) return
   closeTab(id)
   void connect(h, '', true)
 }
@@ -732,7 +891,12 @@ function reconnectTab(id: string) {
 // 克隆：同一台机器再开一条，原标签不动
 function cloneTab(id: string) {
   const t = tabs.value.find((x) => x.id === id)
-  const h = t ? hosts.value.find((x) => x.id === t.hostId) : undefined
+  if (!t) return
+  if (t.kind === 'serial') {
+    if (t.serial) void connectSerial(t.serial)
+    return
+  }
+  const h = hosts.value.find((x) => x.id === t.hostId)
   if (!h) return
   void connect(h, '', true)
 }
@@ -996,7 +1160,7 @@ function fmtSize(n: number): string {
             <span class="tt-dot" :class="t.state"></span>
             <span class="tt-name">{{ t.name }}</span>
             <button v-if="t.state === 'closed' || t.state === 'error'" class="tt-act" :title="tr('重连')"
-                    @click.stop="retryHost(t.hostId)">
+                    @click.stop="retryTab(t.id)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                    stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
             </button>
@@ -1034,8 +1198,9 @@ function fmtSize(n: number): string {
               <path d="M13.5 9.6A5.9 5.9 0 1 1 6.4 2.5a4.7 4.7 0 0 0 7.1 7.1z" />
             </svg>
           </button>
-          <button class="icon-btn" :class="{ active: filesOpen }" :title="tr('文件面板')"
-                  :disabled="!activeTab || activeTab.state !== 'open'" @click="filesOpen = !filesOpen">
+          <button class="icon-btn" :class="{ active: filesOpen }" :title="activeTab?.kind === 'serial' ? tr('串口没有文件传输') : tr('文件面板')"
+                  :disabled="!activeTab || activeTab.state !== 'open' || activeTab.kind === 'serial'"
+                  @click="filesOpen = !filesOpen">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
                  stroke-linejoin="round"><path d="M2 4.2c0-.6.4-1 1-1h3l1.3 1.5H13c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.2z" /></svg>
           </button>
@@ -1065,7 +1230,7 @@ function fmtSize(n: number): string {
         <!-- 连接中的蒙层：不往终端里写字，连上后第一屏就是服务器的原始输出 -->
         <div v-if="activeTab && activeTab.state === 'connecting'" class="term-veil">
           <span class="spinner"></span>
-          <span>{{ activeTab.user }}@{{ activeTab.addr }}</span>
+          <span>{{ activeTab && tabSubtitle(activeTab) }}</span>
         </div>
 
         <SshFiles v-if="filesOpen && activeTab && activeTab.state === 'open'"
@@ -1156,16 +1321,37 @@ function fmtSize(n: number): string {
             <b>{{ tr('新建服务器') }}</b>
           </button>
 
+          <button class="hp-act" @click="closePicker(); serialDialog = true">
+            <span class="hp-ico">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 5.5h10v3a1.5 1.5 0 01-1.5 1.5h-7A1.5 1.5 0 013 8.5v-3z" />
+                <path d="M5.5 2.5v3M8 2.5v3M10.5 2.5v3" />
+                <path d="M8 10v3.5" />
+              </svg>
+            </span>
+            <b>{{ tr('打开串口') }}</b>
+          </button>
+
           <template v-for="g in grouped" :key="g[0] || '_'">
             <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
                  :class="{ on: pickerCursor === h.id, live: onlineIds.has(h.id), busy: busyHost === h.id }"
-                 @click="startHost(h)" @mouseenter="pickerCursor = h.id">
+                 @click="startHost(h)" @mouseenter="pickerCursor = h.id"
+                 @contextmenu="openHostMenu($event, h)">
               <span class="hp-dot" :class="{ on: onlineIds.has(h.id) }"></span>
               <div class="hp-text">
                 <b>{{ h.name }}</b>
                 <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
               </div>
+              <button class="hp-more line" :title="tr('复制连接信息')"
+                      @click.stop="openHostMenu($event, h)">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                     stroke-linejoin="round">
+                  <rect x="5.5" y="5.5" width="7" height="7" rx="1.4" />
+                  <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" />
+                </svg>
+              </button>
               <button class="hp-more" :title="tr('设置')" @click.stop="editHost(h)">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
                   <circle cx="8" cy="3.4" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="8" cy="12.6" r="1.1" />
@@ -1187,7 +1373,27 @@ function fmtSize(n: number): string {
       </div>
     </template>
 
+    <!-- 复制连接信息：命令 / user@host / IP:端口 -->
+    <template v-if="hostMenu">
+      <div class="hp-mask" @click="closeHostMenu" @contextmenu.prevent="closeHostMenu"></div>
+      <div class="tp-menu" :style="{ left: hostMenu.x + 'px', top: hostMenu.y + 'px' }">
+        <div class="tp-menu-head">{{ hostMenu.host.name }}</div>
+        <button @click="copyHostInfo('cmd')">
+          <span>{{ tr('复制 ssh 命令') }}</span>
+          <small class="mono">{{ sshCommand(hostMenu.host) }}</small>
+        </button>
+        <button @click="copyHostInfo('addr')">{{ tr('只复制 用户名@地址') }}</button>
+        <button @click="copyHostInfo('ipport')">{{ tr('只复制 地址:端口') }}</button>
+      </div>
+    </template>
+
+    <SerialDialog v-if="serialDialog" :last="serialLast"
+                  @close="serialDialog = false"
+                  @open="(cfg: SerialConfig) => { serialDialog = false; serialLast = cfg; connectSerial(cfg) }"
+                  @notify="(m: string) => emit('notify', m)" />
+
     <SshHostDialog v-if="dialogOpen" :host="dialogHost" :peers="props.state?.peers ?? []"
+                   :groups="knownGroups"
                    @close="dialogOpen = false"
                    @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
                    @trusted="loadHosts()" />
@@ -1343,6 +1549,8 @@ function fmtSize(n: number): string {
   cursor: pointer; padding: 0; flex: none;
 }
 .hp-more svg { width: 13px; height: 13px; fill: currentColor; stroke: none; }
+/* 复制图标是描边画法，不能跟着上面那条被填成实心 */
+.hp-more.line svg { fill: none; stroke: currentColor; }
 .hp-row.on .hp-more, .hp-row:hover .hp-more { display: flex; }
 .hp-more:hover { background: var(--line-soft); color: var(--text); }
 .hp-empty { padding: 18px 10px 20px; text-align: center; color: var(--faint); font-size: 11.5px; }
@@ -1489,5 +1697,27 @@ function fmtSize(n: number): string {
 }
 :deep(.xterm .xterm-scrollable-element > .scrollbar > .slider.active) {
   background: color-mix(in srgb, var(--text) 44%, transparent) !important;
+}
+
+/* 复制连接信息的小菜单：和标签右键菜单同一套观感 */
+.tp-menu {
+  position: fixed; z-index: 41; width: 178px;
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 9px; padding: 4px; box-shadow: var(--shadow-pop);
+}
+.tp-menu-head {
+  padding: 5px 9px 6px; font-size: 10.5px; color: var(--faint);
+  border-bottom: 1px solid var(--line-soft); margin-bottom: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tp-menu button {
+  display: block; width: 100%; text-align: left; border: 0; background: transparent;
+  padding: 7px 9px; border-radius: 6px; cursor: pointer;
+  font-size: 11.5px; color: var(--text); line-height: 1.35;
+}
+.tp-menu button:hover { background: var(--surface-3); }
+.tp-menu button small {
+  display: block; margin-top: 2px; font-size: 10px; color: var(--faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 </style>
