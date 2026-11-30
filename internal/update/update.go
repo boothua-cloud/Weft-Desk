@@ -220,9 +220,8 @@ func archSuffix() string {
 // pickUpdateAsset 决定每个平台下载哪个附件。
 //
 // 不能用框架默认的匹配规则：它按文件名里有没有 goos 字样来挑，而我们的
-// mac 产物叫 macos（不是 darwin）；更要紧的是它会把便携版 zip 选中 ——
-// 那个包里是 weft.exe + wintun.dll 两个顶层条目，而替换逻辑要求压缩包
-// 解出来只能有一个顶层文件。
+// mac 产物叫 macos（不是 darwin）；更要紧的是它只认后缀，会把安装包也
+// 算进来 —— 替换逻辑要求压缩包里恰有一个顶层文件，安装包不满足。
 func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int {
 	pick := func(match func(name string) bool) int {
 		for i, a := range assets {
@@ -257,8 +256,8 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 		// 界面会去 pickInstaller 拿对应架构的 deb，下载完交给系统装。
 	}
 	// 找不到专用附件就返回 -1，让 Check 报「no asset」，走上面的兜底
-	// 分支显示「有新版但需要手动装」。不要退回默认规则：它很可能选中
-	// 便携版 zip，那个包里有两个顶层文件，解压替换一定会失败。
+	// 分支显示「有新版但需要手动装」。不要退回默认规则：它按后缀猜，
+	// 可能挑中两个顶层条目的包，解压替换一定会失败。
 	return -1
 }
 
