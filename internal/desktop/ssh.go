@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -100,6 +101,14 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 	}
 	if h.Port <= 0 || h.Port > 65535 {
 		h.Port = 22
+	}
+	if h.ViaHostID == h.ID && h.ID != "" {
+		return "", lang.Errf("不能把一台机器设成它自己的跳板机")
+	}
+	if h.ViaHostID != "" {
+		if err := s.checkViaChain(h); err != nil {
+			return "", err
+		}
 	}
 	if h.Auth != "key" {
 		h.Auth = "password"
@@ -206,18 +215,62 @@ func (s *WeftService) SshScanConfig() (string, error) {
 		seen[strings.ToLower(h.Host)+"|"+fmt.Sprint(h.Port)+"|"+h.User] = true
 	}
 
+	// ProxyJump 写的是别名或地址，能对上本机清单里的哪台就自动接上：
+	// 用户多半已经在终端里配过那台跳板机，再让他导入后手动选一次很蠢。
+	byAddr := make(map[string]model.SshHost, len(hosts))
+	for _, h := range hosts {
+		byAddr[strings.ToLower(h.Host)] = h
+	}
+	alias := make(map[string]string, len(entries))
+	for _, e := range entries {
+		alias[strings.ToLower(e.Name)] = e.Host
+	}
+
 	items := make([]model.SshImportItem, 0, len(entries))
 	for _, e := range entries {
 		key := strings.ToLower(e.Host) + "|" + fmt.Sprint(e.Port) + "|" + e.User
 		dup := seen[key]
 		seen[key] = true // 同一个文件里写了两遍也只算一次
+		via, viaName := matchJump(e, alias, byAddr)
 		items = append(items, model.SshImportItem{
 			Name: e.Name, Host: e.Host, Port: e.Port, User: e.User,
 			IdentityFile: e.IdentityFile, Group: e.Group, ProxyJump: e.ProxyJump,
+			ViaHostID: via, ViaName: viaName,
 			Exists: dup, Line: e.Line,
 		})
 	}
 	return toJSON(model.SshConfigPreview{Path: path, Items: items})
+}
+
+// matchJump 把 config 里的 ProxyJump 解析成清单里的一台机器。
+// 只接一跳：终端目前也只支持一跳，多跳原样留着让人自己拆。
+func matchJump(e sshcfg.Entry, alias map[string]string, byAddr map[string]model.SshHost) (string, string) {
+	pj := strings.TrimSpace(e.ProxyJump)
+	if pj == "" || strings.Contains(pj, ",") {
+		return "", ""
+	}
+	// user@host:port 只取 host 部分
+	hop := pj
+	if i := strings.LastIndex(hop, "@"); i >= 0 {
+		hop = hop[i+1:]
+	}
+	if h, _, err := net.SplitHostPort(hop); err == nil {
+		hop = h
+	}
+	// 先按同一份 config 里的别名展开，再按地址找
+	addr := hop
+	if v, ok := alias[strings.ToLower(hop)]; ok {
+		addr = v
+	}
+	j, ok := byAddr[strings.ToLower(addr)]
+	if !ok {
+		return "", ""
+	}
+	// 别把一台机器接到它自己身上
+	if strings.EqualFold(j.Host, e.Host) && j.Port == e.Port && j.User == e.User {
+		return "", ""
+	}
+	return j.ID, j.Name
 }
 
 func (s *WeftService) SshDeleteHost(id string) error {
@@ -283,6 +336,70 @@ func (s *WeftService) resetVia(hostID string) {
 
 // ---------- 连接 ----------
 
+// targetOf 把库里的一份配置转成握手表单。
+func targetOf(h model.SshHost) sshterm.Target {
+	return sshterm.Target{
+		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
+		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
+		Fingerprint: h.Fingerprint,
+	}
+}
+
+// jumpFor 把目标机选的那台跳板机读成可直接连的一份凭据。
+// 跳板机自己也是清单里的一条配置，密码和口令各在各的钥匙串里。
+func (s *WeftService) jumpFor(h model.SshHost) (sshterm.Jump, model.SshOpenResult, bool) {
+	if h.ViaHostID == "" {
+		return sshterm.Jump{}, model.SshOpenResult{}, true
+	}
+	j, err := s.store.SshHost(h.ViaHostID)
+	if err != nil {
+		return sshterm.Jump{}, model.SshOpenResult{
+			Code:    "other",
+			Message: lang.T("配的跳板机已经不在了，打开这台机器重新选一台"),
+		}, false
+	}
+	return sshterm.Jump{
+		Target: targetOf(j),
+		Auth: sshterm.Auth{
+			Password:   secret.Get(sshPwKey(j.ID)),
+			Passphrase: secret.Get(sshPpKey(j.ID)),
+		},
+	}, model.SshOpenResult{}, true
+}
+
+// checkViaChain 挡住自己指自己、以及 A→B→A 这种圈：真连的时候会一直
+// 在跳板机之间打转，界面上只会看到「连接超时」，很难看出是配错了。
+func (s *WeftService) checkViaChain(h model.SshHost) error {
+	list, err := s.store.ListSshHosts()
+	if err != nil {
+		return err
+	}
+	byID := make(map[string]model.SshHost, len(list))
+	for _, x := range list {
+		byID[x.ID] = x
+	}
+	if _, ok := byID[h.ViaHostID]; !ok {
+		return lang.E("选的跳板机已经不在了，刷新一下清单再选")
+	}
+	seen := map[string]bool{}
+	if h.ID != "" {
+		seen[h.ID] = true
+	}
+	cur := h.ViaHostID
+	for i := 0; cur != ""; i++ {
+		if seen[cur] || i > 16 {
+			return lang.E("跳板机绕成了一个圈，换一台")
+		}
+		seen[cur] = true
+		nxt, ok := byID[cur]
+		if !ok {
+			return nil
+		}
+		cur = nxt.ViaHostID
+	}
+	return nil
+}
+
 // SshOpen 建连。密码优先用传入的，没有就用钥匙串里存的。
 //
 // 返回 SshOpenResult 而不是抛错：界面要按 Code 分头处理，
@@ -298,11 +415,15 @@ func (s *WeftService) SshOpen(hostID, password string, cols, rows int) (string, 
 	}
 	pp := secret.Get(sshPpKey(hostID))
 
-	res := s.sshManager().Open(sshterm.Target{
-		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
-		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
-		Fingerprint: h.Fingerprint,
-	}, sshterm.Auth{Password: pw, Passphrase: pp}, cols, rows)
+	auth := sshterm.Auth{Password: pw, Passphrase: pp}
+	res := model.SshOpenResult{}
+	if jump, jres, ok := s.jumpFor(h); !ok {
+		res = jres
+	} else if h.ViaHostID != "" {
+		res = s.sshManager().OpenJump(targetOf(h), auth, jump, cols, rows)
+	} else {
+		res = s.sshManager().Open(targetOf(h), auth, cols, rows)
+	}
 
 	if res.OK {
 		// 第一次连上：记下指纹。这是 TOFU，之后必须一致。
@@ -332,11 +453,15 @@ func (s *WeftService) SshTest(hostID, password string) (string, error) {
 		pw = secret.Get(sshPwKey(hostID))
 	}
 	m := s.sshManager()
-	res := m.Open(sshterm.Target{
-		ID: h.ID, Name: h.Name, Host: h.Host, Port: h.Port, User: h.User,
-		Auth: h.Auth, KeyPath: h.KeyPath, KeyData: h.KeyData,
-		Fingerprint: h.Fingerprint,
-	}, sshterm.Auth{Password: pw, Passphrase: secret.Get(sshPpKey(hostID))}, 80, 24)
+	auth := sshterm.Auth{Password: pw, Passphrase: secret.Get(sshPpKey(hostID))}
+	res := model.SshOpenResult{}
+	if jump, jres, ok := s.jumpFor(h); !ok {
+		res = jres
+	} else if h.ViaHostID != "" {
+		res = m.OpenJump(targetOf(h), auth, jump, 80, 24)
+	} else {
+		res = m.Open(targetOf(h), auth, 80, 24)
+	}
 	if res.OK {
 		if sess := m.Get(res.SessionID); sess != nil {
 			sess.Close("测试完成")

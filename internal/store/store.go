@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS ssh_hosts (
   key_path TEXT NOT NULL DEFAULT '', key_data TEXT NOT NULL DEFAULT '',
   grp TEXT NOT NULL DEFAULT '', color TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
   fingerprint TEXT NOT NULL DEFAULT '', key_type TEXT NOT NULL DEFAULT '',
+  via_host_id TEXT NOT NULL DEFAULT '',
   last_used TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT ''
 );
@@ -114,6 +115,8 @@ CREATE TABLE IF NOT EXISTS forwards (
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 终端服务器同样：同步时要判断同一台机器哪边的配置更新
 	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
+	// 终端主机可选经一台跳板机（等价 ssh -J），空表示直连
+	_, _ = s.db.Exec(`ALTER TABLE ssh_hosts ADD COLUMN via_host_id TEXT NOT NULL DEFAULT ''`)
 	// 转发规则可选经由一台 SSH 主机（等价 ssh -L），空表示直连 tailnet
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN via_host_id TEXT NOT NULL DEFAULT ''`)
 	// 审计补列：profile 记这条操作属于哪台服务端，target 记对象，

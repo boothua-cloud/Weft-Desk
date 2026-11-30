@@ -22,29 +22,15 @@ type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 // 它和终端走的是同一套认证（密码 / 私钥 / 口令）和同一套主机密钥校验，
 // 分两份写迟早会一边松一边紧。错误码与 Open 保持一致，界面按 Code 分支处理。
 func DialClient(t Target, a Auth, dial DialFunc) (*ssh.Client, model.SshOpenResult, bool) {
-	if strings.TrimSpace(t.Host) == "" {
-		return nil, model.SshOpenResult{Code: "other", Message: lang.T("没填地址")}, false
+	if res, ok := checkTarget(t); !ok {
+		return nil, res, false
 	}
-	if strings.TrimSpace(t.User) == "" {
-		return nil, model.SshOpenResult{Code: "other", Message: lang.T("没填用户名")}, false
-	}
-	auths, res, ok := buildAuths(t, a)
+	// 认证材料在拨号之前就要备好：私钥加密但没给口令时应当直接说清楚，
+	// 而不是先去连、连不上再报「端口没开」，让人以为方向错了。
+	cfg, seen, res, ok := clientConfig(t, a)
 	if !ok {
 		return nil, res, false
 	}
-
-	cb, seen := hostKeyCheck(t.Fingerprint)
-	cfg := &ssh.ClientConfig{
-		User:            t.User,
-		Auth:            auths,
-		HostKeyCallback: cb,
-		// 下面这个已经由 HostKeyCallback 管，留着是为了让默认值不生效
-		Timeout: dialTimeout,
-		// 老服务器可能只认这些老算法（内网常见），放宽是为了「能连上」，
-		// 认证与主机密钥校验本身没有放松。
-		HostKeyAlgorithms: supportedHostKeys(),
-	}
-
 	addr := t.Addr()
 	var raw net.Conn
 	var err error
@@ -58,7 +44,46 @@ func DialClient(t Target, a Auth, dial DialFunc) (*ssh.Client, model.SshOpenResu
 	if err != nil {
 		return nil, model.SshOpenResult{Code: "unreachable", Message: DescribeDialErr(err, addr)}, false
 	}
+	return handshake(raw, addr, t, cfg, seen)
+}
 
+// DialClientOver 在一条已经通了（或被跳板机带出来）的 TCP 连接上握手。
+// 终端经跳板机连目标时，连接来自跳板机的 Dial，不需要再拨一次。
+func DialClientOver(raw net.Conn, t Target, a Auth) (*ssh.Client, model.SshOpenResult, bool) {
+	if res, ok := checkTarget(t); !ok {
+		_ = raw.Close()
+		return nil, res, false
+	}
+	cfg, seen, res, ok := clientConfig(t, a)
+	if !ok {
+		_ = raw.Close()
+		return nil, res, false
+	}
+	return handshake(raw, t.Addr(), t, cfg, seen)
+}
+
+// clientConfig 备好认证材料与主机密钥校验，拨号前后都用同一份。
+// seen 必须和回调是同一次创建的：握手失败时要靠它告诉用户实际见到的是哪个指纹。
+func clientConfig(t Target, a Auth) (*ssh.ClientConfig, *keySeen, model.SshOpenResult, bool) {
+	auths, res, ok := buildAuths(t, a)
+	if !ok {
+		return nil, nil, res, false
+	}
+	cb, seen := hostKeyCheck(t.Fingerprint)
+	return &ssh.ClientConfig{
+		User:            t.User,
+		Auth:            auths,
+		HostKeyCallback: cb,
+		// 下面这个已经由 HostKeyCallback 管，留着是为了让默认值不生效
+		Timeout: dialTimeout,
+		// 老服务器可能只认这些老算法（内网常见），放宽是为了「能连上」，
+		// 认证与主机密钥校验本身没有放松。
+		HostKeyAlgorithms: supportedHostKeys(),
+	}, seen, model.SshOpenResult{}, true
+}
+
+// handshake 在一条已建立的 TCP 连接上跑 SSH 握手。
+func handshake(raw net.Conn, addr string, t Target, cfg *ssh.ClientConfig, seen *keySeen) (*ssh.Client, model.SshOpenResult, bool) {
 	conn, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
 	if err != nil {
 		_ = raw.Close()
@@ -79,8 +104,19 @@ func DialClient(t Target, a Auth, dial DialFunc) (*ssh.Client, model.SshOpenResu
 		return nil, model.SshOpenResult{Code: "other", Message: lang.F("握手失败：%s", err)}, false
 	}
 
-	res = model.SshOpenResult{Fingerprint: seen.fingerprint, KeyType: seen.keyType}
+	res := model.SshOpenResult{Fingerprint: seen.fingerprint, KeyType: seen.keyType}
 	return ssh.NewClient(conn, chans, reqs), res, true
+}
+
+// checkTarget 是两边共用的前置校验：地址和用户名不能空。
+func checkTarget(t Target) (model.SshOpenResult, bool) {
+	if strings.TrimSpace(t.Host) == "" {
+		return model.SshOpenResult{Code: "other", Message: lang.T("没填地址")}, false
+	}
+	if strings.TrimSpace(t.User) == "" {
+		return model.SshOpenResult{Code: "other", Message: lang.T("没填用户名")}, false
+	}
+	return model.SshOpenResult{}, true
 }
 
 // KeepAlive 探一次活。返回错误说明这条连接已经不可用了。

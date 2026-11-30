@@ -56,7 +56,10 @@ type Session struct {
 	KeyType     string
 	Home        string
 
-	client    *ssh.Client
+	client *ssh.Client
+	// jump 是经跳板机连的那条上游连接：会话结束时一起关掉，
+	// 不然每开一次终端，跳板机那头就多一条不会自己消失的会话。
+	jump      *ssh.Client
 	sess      *ssh.Session
 	stdin     io.WriteCloser
 	port      serial.Port
@@ -79,6 +82,24 @@ type Session struct {
 // 失败不返回 error，而是返回带 Code 的结果：界面要按原因分头处理
 // （补密码、改配置、还是直接拦住），用一个字符串错误去匹配文本太脆。
 func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
+	return m.open(t, a, nil, cols, rows)
+}
+
+// Jump 是终端要经过的一台跳板机：先登录它，再从它连目标（等价 ssh -J）。
+type Jump struct {
+	Target Target
+	Auth   Auth
+}
+
+// OpenJump 先连跳板机，再在跳板机开出的通道上握手目标。
+//
+// 不用端口转发那种长连接池：终端是一开一关的，跳板机会话跟着终端标签走
+// 更符合预期（关掉标签，跳板机上也退干净）。代价是每次都要重新认证一次。
+func (m *Manager) OpenJump(t Target, a Auth, jump Jump, cols, rows int) model.SshOpenResult {
+	return m.open(t, a, &jump, cols, rows)
+}
+
+func (m *Manager) open(t Target, a Auth, jump *Jump, cols, rows int) model.SshOpenResult {
 	if strings.TrimSpace(t.Host) == "" {
 		return model.SshOpenResult{Code: "other", Message: lang.T("没填地址")}
 	}
@@ -93,15 +114,56 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 	}
 
 	// 握手、认证、主机密钥校验都在 DialClient 里，终端和跳板机走同一份
-	client, res, ok := DialClient(t, a, nil)
+	var client, jc *ssh.Client
+	var res model.SshOpenResult
+	var ok bool
+	if jump == nil {
+		client, res, ok = DialClient(t, a, nil)
+	} else {
+		jumpName := jump.Target.Name
+		if jumpName == "" {
+			jumpName = jump.Target.Addr()
+		}
+		jc, res, ok = DialClient(jump.Target, jump.Auth, nil)
+		if ok {
+			raw, derr := jc.Dial("tcp", t.Addr())
+			if derr != nil {
+				_ = jc.Close()
+				return model.SshOpenResult{
+					Code:    "unreachable",
+					Message: lang.F("经跳板机 %s 连 %s 失败：%v", jumpName, t.Addr(), derr),
+				}
+			}
+			client, res, ok = DialClientOver(raw, t, a)
+		} else {
+			// 跳板机自己的失败码不能原样往上传：界面会把 bad-password 当成
+			// 目标机密码错了，弹框让人重输目标机密码，怎么输都还是失败。
+			res = model.SshOpenResult{
+				Code:    "other",
+				Message: lang.F("跳板机 %s 连不上：%s", jumpName, res.Message),
+			}
+		}
+		if !ok {
+			if jc != nil {
+				_ = jc.Close()
+			}
+			return res
+		}
+	}
 	if !ok {
 		return res
 	}
 	addr := t.Addr()
+	closeAll := func() {
+		_ = client.Close()
+		if jc != nil {
+			_ = jc.Close()
+		}
+	}
 
 	sess, err := client.NewSession()
 	if err != nil {
-		_ = client.Close()
+		closeAll()
 		return model.SshOpenResult{Code: "other", Message: lang.F("连上了但开不了会话：%s", err)}
 	}
 
@@ -114,26 +176,26 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 	}
 	if err := sess.RequestPty("xterm-256color", rows, cols, modes); err != nil {
 		_ = sess.Close()
-		_ = client.Close()
+		closeAll()
 		return model.SshOpenResult{Code: "other", Message: lang.F("服务器不给分配终端（可能禁止了 PTY）：%s", err)}
 	}
 
 	stdin, err := sess.StdinPipe()
 	if err != nil {
 		_ = sess.Close()
-		_ = client.Close()
+		closeAll()
 		return model.SshOpenResult{Code: "other", Message: err.Error()}
 	}
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
 		_ = sess.Close()
-		_ = client.Close()
+		closeAll()
 		return model.SshOpenResult{Code: "other", Message: err.Error()}
 	}
 	// PTY 下 stderr 已经并进 stdout，这里再挂一次会重复，所以不设 sess.Stderr。
 	if err := sess.Shell(); err != nil {
 		_ = sess.Close()
-		_ = client.Close()
+		closeAll()
 		return model.SshOpenResult{Code: "other", Message: lang.F("起不了 shell：%s", err)}
 	}
 
@@ -147,6 +209,7 @@ func (m *Manager) Open(t Target, a Auth, cols, rows int) model.SshOpenResult {
 		Fingerprint: res.Fingerprint,
 		KeyType:     res.KeyType,
 		client:      client,
+		jump:        jc,
 		sess:        sess,
 		stdin:       stdin,
 		out:         make(chan []byte, 256),
@@ -367,6 +430,10 @@ func (s *Session) finish(reason string) {
 		}
 		if s.client != nil {
 			_ = s.client.Close()
+		}
+		// 目标连接关掉之后跳板机上那条才真正空闲，顺序不能反
+		if s.jump != nil {
+			_ = s.jump.Close()
 		}
 		s.mu.Lock()
 		s.closed = true

@@ -17,6 +17,7 @@ const props = defineProps<{
   host?: SshHost | null
   peers?: { name: string; ip: string; online: boolean; os: string }[]
   groups?: string[]
+  hosts?: SshHost[]
   // 串口上次用的参数
   serialLast?: Partial<SerialConfig> | null
 }>()
@@ -65,7 +66,7 @@ const { root } = useEsc(() => emit('close'))
            外面这层 div 不能省：两个子组件都是多根节点（后面还挂着一个
            确认框），v-show 落到碎片上会失效，两套表单会一起显示。 -->
       <div v-show="kind === 'ssh'">
-        <SshHostDialog inline :host="host" :peers="peers" :groups="groups"
+        <SshHostDialog inline :host="host" :peers="peers" :groups="groups" :jumps="hosts"
                        @saved="(h: SshHost) => emit('saved', h)"
                        @notify="(m: string) => emit('notify', m)"
                        @trusted="emit('trusted')"

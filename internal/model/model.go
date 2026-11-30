@@ -679,8 +679,12 @@ type SshImportItem struct {
 	User         string `json:"user"`
 	IdentityFile string `json:"identityFile"`
 	Group        string `json:"group"`
-	// ProxyJump 原样带出来只是提示：终端目前不支持经另一台机器连。
+	// ProxyJump 原样带出来：能在已有清单里找到对应机器就自动接上，
+	// 找不到就还是只作提示，让人自己选。
 	ProxyJump string `json:"proxyJump,omitempty"`
+	// ViaHostID / ViaName 是 ProxyJump 对应到清单里的那台机器。
+	ViaHostID string `json:"viaHostId,omitempty"`
+	ViaName   string `json:"viaName,omitempty"`
 	// Exists 表示清单里已经有同地址、同端口、同用户的一台，
 	// 默认不勾，避免导入后出现两条一样的。
 	Exists bool `json:"exists"`
@@ -712,6 +716,9 @@ type SshHost struct {
 	// Fingerprint 是首次连上时记下的主机密钥指纹（SHA256:xxx）。
 	// 之后的连接必须与它一致，不一致直接拒绝：中间人改不了已信任的机器。
 	Fingerprint string `json:"fingerprint"`
+	// ViaHostID 非空表示先登录这台服务器，再从它连目标（等价 ssh -J）。
+	// 跳板机本身仍是清单里的一条普通配置，认证、指纹校验照旧。
+	ViaHostID   string `json:"viaHostId"`
 	KeyType     string `json:"keyType"`
 	LastUsed    string `json:"lastUsed"`
 	Sort        int    `json:"sort"`

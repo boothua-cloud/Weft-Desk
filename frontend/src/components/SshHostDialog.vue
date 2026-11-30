@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { api, type SshHost } from '../api'
 import { useEsc } from '../esc'
 import ConfirmDialog from './ConfirmDialog.vue'
+import Pick from './Pick.vue'
 import { useConfirm } from '../confirm'
 import { t } from '../i18n'
 
@@ -16,6 +17,8 @@ const props = defineProps<{
   // 已有的分组，用来做下拉候选：手打一遍「内网」很容易打成「内网 」「内网组」，
   // 同一个组散成好几段。
   groups?: string[]
+  // 清单里的所有机器，「经由服务器」从这里选一台。
+  jumps?: SshHost[]
 }>()
 const emit = defineEmits<{
   (e: 'close'): void
@@ -39,6 +42,7 @@ const form = reactive({
   keyData: props.host?.keyData || '',
   group: props.host?.group || '',
   note: props.host?.note || '',
+  viaHostId: props.host?.viaHostId || '',
 })
 const password = ref('')
 const passphrase = ref('')
@@ -109,6 +113,15 @@ function retrust() {
 
 const peerList = computed(() => (props.peers || []).filter((p) => p.ip))
 
+// 跳板机候选：不能选自己，编辑时也要排掉自己
+const jumpOptions = computed(() => [
+  { value: '', label: t('不经过，直接连') },
+  ...(props.jumps || [])
+    .filter((h) => h.id !== props.host?.id)
+    .map((h) => ({ value: h.id, label: `${h.name} · ${h.user}@${h.host}` })),
+])
+const jumpHost = computed(() => (props.jumps || []).find((h) => h.id === form.viaHostId) || null)
+
 function pickPeer(p: { name: string; ip: string }) {
   form.host = p.ip
   if (!form.name) form.name = p.name
@@ -176,6 +189,7 @@ async function copyConfig() {
   lines.push(`  HostName ${host}`)
   lines.push(`  User ${form.user.trim()}`)
   lines.push(`  Port ${Number(form.port) || 22}`)
+  if (jumpHost.value) lines.push(`  ProxyJump ${jumpHost.value.host}`)
   if (form.auth === 'key' && form.keyPath.trim()) lines.push(`  IdentityFile ${form.keyPath.trim()}`)
   else if (form.auth === 'key') lines.push('  # 私钥内容存在本机，粘过去要自己放一份')
   else lines.push('  # 密码存在本机钥匙串，粘过去要自己输一次')
@@ -284,6 +298,17 @@ async function test() {
           <span>{{ t('用户名') }}</span>
           <input v-model="form.user" class="input mono" placeholder="root" />
         </label>
+      </div>
+
+      <!-- 内网机器常常只有某一台能到，先登它再连目标，不用为每条规则单独配转发 -->
+      <div class="hm-f hm-wide" style="margin-top:12px">
+        <span>{{ t('经由服务器') }}</span>
+        <Pick v-model="form.viaHostId" :options="jumpOptions" :placeholder="t('不经过，直接连')" />
+        <div class="faint" style="font-size:10.5px;margin-top:4px">
+          {{ jumpHost
+            ? t('先登录 {name}，再由它去连 {addr}。地址按跳板机内网里看到的填', { name: jumpHost.name, addr: form.host || t('目标') })
+            : t('目标只有另一台机器能到时选它，地址按那台机器内网里看到的填') }}
+        </div>
       </div>
 
       <div class="hm-seg">

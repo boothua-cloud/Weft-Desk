@@ -507,6 +507,11 @@ export const EN: Record<string, Translation> = {
   '编辑规则': 'Edit rule',
   '生产数据库': 'Production database',
   '经由服务器': 'Route through',
+  '不经过，直接连': 'Direct, no jump host',
+  '先登录 {name}，再由它去连 {addr}。地址按跳板机内网里看到的填':
+    'Signs in to {name} first, then reaches {addr}. Use the address that host sees on its own network',
+  '目标只有另一台机器能到时选它，地址按那台机器内网里看到的填':
+    'Pick one when only another machine can reach the target, and use the address that machine sees',
   '不经过，直连 tailnet': 'Direct, no jump host',
   '直连 tailnet：目标要能在 tailnet 上访问到': 'Direct: the target must be reachable on the tailnet',
   '目标地址由这台机器去连，填它内网里看到的地址就行':
@@ -1476,8 +1481,11 @@ export const EN: Record<string, Translation> = {
   '私钥': 'Key',
   '已有': 'Already added',
   '需手动': 'Needs work',
-  '这一条在 config 里写了 ProxyJump，导入后要自己改成经由那台机器':
-    'This entry uses ProxyJump in your config. After importing, route it through that host yourself',
+  '经': 'via',
+  'config 里写了 ProxyJump，导入后经这台机器连':
+    'ProxyJump in your config. It will connect through this host',
+  'config 里写了 ProxyJump，但那台机器不在清单里，导入后要自己选一台跳板机':
+    'ProxyJump in your config, but that host is not in your list. Pick a jump host after importing',
   '私钥路径按本机保存，配置不会跟着同步': 'Key paths stay on this machine and are not synced',
   '导入中…': 'Importing…',
   '导入 {n} 台': 'Import {n}',

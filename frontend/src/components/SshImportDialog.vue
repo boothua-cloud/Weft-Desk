@@ -60,6 +60,8 @@ async function run() {
         // 写了 IdentityFile 就按私钥登录，否则留成密码登录、等用户自己填一次
         auth: it.identityFile ? 'key' : 'password',
         keyPath: it.identityFile, keyData: '', group: it.group, color: '', note: '',
+        // config 里写了 ProxyJump 且已经对上清单里的某台机器：导入后直接经它连
+        viaHostId: it.viaHostId || '',
       }))
       ok++
     } catch {
@@ -116,7 +118,8 @@ async function run() {
               <span v-if="it.group" class="tag">{{ it.group }}</span>
               <span class="tag" :class="it.identityFile ? 'green' : ''">{{ it.identityFile ? t('私钥') : t('密码') }}</span>
               <span v-if="it.exists" class="tag amber">{{ t('已有') }}</span>
-              <span v-if="it.proxyJump" class="tag" :title="t('这一条在 config 里写了 ProxyJump，导入后要自己改成经由那台机器')">{{ t('需手动') }}</span>
+              <span v-if="it.viaName" class="tag green" :title="t('config 里写了 ProxyJump，导入后经这台机器连')">{{ t('经') }} {{ it.viaName }}</span>
+              <span v-else-if="it.proxyJump" class="tag" :title="t('config 里写了 ProxyJump，但那台机器不在清单里，导入后要自己选一台跳板机')">{{ t('需手动') }}</span>
             </div>
           </div>
         </div>

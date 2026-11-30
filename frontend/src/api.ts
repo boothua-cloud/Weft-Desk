@@ -322,6 +322,8 @@ export interface SshHost {
   group: string
   color: string
   note: string
+  // 先登录这台服务器，再从它连目标（等价 ssh -J），空表示直连
+  viaHostId?: string
   // 首次连上记下的主机密钥指纹，为空表示还没连过
   fingerprint: string
   keyType: string
@@ -448,6 +450,8 @@ export interface HelperStatus {
 export interface SshImportItem {
   name: string; host: string; port: number; user: string
   identityFile: string; group: string; proxyJump?: string
+  // config 里的 ProxyJump 已经对上清单里的某台机器时带出来
+  viaHostId?: string; viaName?: string
   exists: boolean; line: number
 }
 export interface SshConfigPreview { path: string; items: SshImportItem[] }

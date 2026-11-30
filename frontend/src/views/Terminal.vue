@@ -151,6 +151,12 @@ const knownGroups = computed(() => {
   return [...set]
 })
 
+// 这台机器要经过哪台跳板机，行里标一下：不然内网地址看着像直连
+function jumpName(h: SshHost) {
+  if (!h.viaHostId) return ''
+  return hosts.value.find((x) => x.id === h.viaHostId)?.name || ''
+}
+
 function filteredHosts() {
   const q = pickerQuery.value.trim().toLowerCase()
   if (!q) return hosts.value
@@ -1325,7 +1331,7 @@ function fmtSize(n: number): string {
               <span class="hp-dot" :class="{ on: onlineIds.has(h.id) }"></span>
               <div class="hp-text">
                 <b>{{ h.name }}</b>
-                <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
+                <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span><span v-if="jumpName(h)"> · {{ tr('经') }} {{ jumpName(h) }}</span></small>
               </div>
               <button class="hp-more line" :title="tr('复制成新的连接')"
                       @click.stop="cloneHost(h)">
@@ -1363,7 +1369,8 @@ function fmtSize(n: number): string {
                      @notify="(m: string) => emit('notify', m)" />
 
     <CreateDialog v-if="createOpen" :kind="createKind" :host="dialogHost"
-                  :peers="props.state?.peers ?? []" :groups="knownGroups" :serial-last="serialLast"
+                  :peers="props.state?.peers ?? []" :groups="knownGroups" :hosts="hosts"
+                  :serial-last="serialLast"
                   @close="createOpen = false"
                   @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
                   @trusted="loadHosts()"
@@ -1371,7 +1378,7 @@ function fmtSize(n: number): string {
                   @serial="onSerialOpen" />
 
     <SshHostDialog v-if="dialogOpen" :host="dialogHost" :peers="props.state?.peers ?? []"
-                   :groups="knownGroups"
+                   :groups="knownGroups" :jumps="hosts"
                    @close="dialogOpen = false"
                    @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
                    @trusted="loadHosts()"

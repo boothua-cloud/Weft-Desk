@@ -112,6 +112,40 @@ func (s *testServer) handle(nc net.Conn, cfg *ssh.ServerConfig) {
 	}
 	go ssh.DiscardRequests(reqs)
 	for newCh := range chans {
+		// 经跳板机连的时候，跳板机那头收到的是 direct-tcpip：
+		// 测跳板机就得真把这个通道实现出来，不然只能 mock 掉半条链路。
+		if newCh.ChannelType() == "direct-tcpip" {
+			var dst struct {
+				Host       string
+				Port       uint32
+				OriginHost string
+				OriginPort uint32
+			}
+			if err := ssh.Unmarshal(newCh.ExtraData(), &dst); err != nil {
+				_ = newCh.Reject(ssh.ConnectionFailed, "bad direct-tcpip")
+				continue
+			}
+			nc, err := net.Dial("tcp", net.JoinHostPort(dst.Host, fmt.Sprint(dst.Port)))
+			if err != nil {
+				_ = newCh.Reject(ssh.ConnectionFailed, err.Error())
+				continue
+			}
+			ch, reqs, err := newCh.Accept()
+			if err != nil {
+				_ = nc.Close()
+				continue
+			}
+			go ssh.DiscardRequests(reqs)
+			go func() {
+				_, _ = io.Copy(nc, ch)
+				_ = nc.Close()
+			}()
+			go func() {
+				_, _ = io.Copy(ch, nc)
+				_ = ch.Close()
+			}()
+			continue
+		}
 		if newCh.ChannelType() != "session" {
 			_ = newCh.Reject(ssh.UnknownChannelType, "only session")
 			continue
@@ -436,4 +470,53 @@ func TestEncryptedKeyNeedsPassphrase(t *testing.T) {
 	if !strings.Contains(res.Message, "口令") {
 		t.Fatalf("口令错时提示不对: %q", res.Message)
 	}
+}
+
+// 经跳板机连：目标机根本不直接可达也没关系，只要跳板机能到它。
+// 这里两台都是本机上的假服务器，走的是真的 direct-tcpip 通道。
+func TestOpenJumpThroughAnotherHost(t *testing.T) {
+	dir := t.TempDir()
+	jump := newTestServer(t, dir)
+	target := newTestServer(t, dir)
+	c := &collect{}
+	m := newManager(c)
+
+	res := m.OpenJump(targetFor(target, ""), Auth{Password: "s3cret"},
+		Jump{Target: targetFor(jump, ""), Auth: Auth{Password: "s3cret"}}, 100, 30)
+	if !res.OK {
+		t.Fatalf("经跳板机连接失败: %s / %s", res.Code, res.Message)
+	}
+	defer m.CloseAll()
+
+	sess := m.Get(res.SessionID)
+	if sess == nil {
+		t.Fatal("没拿到会话")
+	}
+	if err := sess.Write([]byte("ping\n")); err != nil {
+		t.Fatalf("写入失败: %v", err)
+	}
+	c.wait(t, "ping", 2*time.Second)
+}
+
+// 跳板机自己的密码错了，要明说是跳板机，不能报成目标机的密码错
+// （界面看到 bad-password 会弹目标机的密码框，怎么输都没用）。
+func TestOpenJumpReportsJumpAuthFailure(t *testing.T) {
+	dir := t.TempDir()
+	jump := newTestServer(t, dir)
+	target := newTestServer(t, dir)
+	m := newManager(&collect{})
+
+	res := m.OpenJump(targetFor(target, ""), Auth{Password: "s3cret"},
+		Jump{Target: targetFor(jump, ""), Auth: Auth{Password: "wrong"}}, 80, 24)
+	if res.OK {
+		m.CloseAll()
+		t.Fatal("跳板机密码错的时候不该连上")
+	}
+	if res.Code != "other" {
+		t.Fatalf("跳板机失败不该回 %q，会让人以为目标机密码错了", res.Code)
+	}
+	if !strings.Contains(res.Message, "跳板机") {
+		t.Fatalf("错误信息要指明是跳板机: %q", res.Message)
+	}
+	m.CloseAll()
 }
