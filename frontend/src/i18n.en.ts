@@ -1480,10 +1480,9 @@ export const EN: Record<string, Translation> = {
   '停止位': 'Stop bits',
   '读不到串口列表：': "Couldn't list serial ports: ",
   '先选一个串口': 'Pick a serial port first',
-  '复制连接信息': 'Copy connection info',
-  '复制 ssh 命令': 'Copy ssh command',
-  '只复制 用户名@地址': 'Copy user@address only',
-  '只复制 地址:端口': 'Copy address:port only',
+  '复制配置': 'Copy config',
+  '可直接粘进 ~/.ssh/config': 'Paste straight into ~/.ssh/config',
+  '整份配置': 'the whole config',
   '已复制 ': 'Copied ',
   '从已有分组里选': 'Pick from existing groups',
 

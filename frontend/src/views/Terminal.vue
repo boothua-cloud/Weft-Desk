@@ -198,12 +198,12 @@ function moveCursor(dir: 1 | -1) {
 
 function onPickerKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); closePicker(); return }
-  // 光标停在哪台就复制哪台：清单展开时按 ⌘C 拿到的应该是「这台的连接方式」
+  // 光标停在哪台就复制哪台：清单里按 ⌘C 拿到的应该是这台的整份配置
   if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) {
     const cur = flat.value.find((h) => h.id === pickerCursor.value)
     if (!cur) return
     e.preventDefault()
-    void copyText(sshCommand(cur))
+    void copyText(hostConfig(cur), tr('整份配置'))
     return
   }
   if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); return }
@@ -387,24 +387,33 @@ function openTabMenu(e: MouseEvent, id: string) {
 
 function closeTabMenu() { tabMenu.value = null }
 
-// ---------- 复制服务器信息 ----------
+// ---------- 复制配置 ----------
 //
-// 从清单里捞一条连接信息，粘到别人的终端、工单、聊天窗口里。
-// 命令按这台机器的实际配置拼：非 22 端口带 -p，私钥登录带 -i。
-// 密码不进去（在钥匙串里，复制出来也不该是明文）。
+// 要的是整份配置，不是从里面摘一两个字段。
+// 输出一段能直接粘进 ~/.ssh/config 的 Host 段：名字、分组、备注放注释里，
+// 端口和私钥一并带上。密码留在钥匙串，不复制明文。
 const hostMenu = ref<{ x: number; y: number; host: SshHost } | null>(null)
 
-function sshCommand(h: SshHost) {
-  const port = h.port && h.port !== 22 ? ` -p ${h.port}` : ''
-  const key = h.auth === 'key' && h.keyPath ? ` -i ${h.keyPath}` : ''
-  return `ssh${port}${key} ${h.user}@${h.host}`
+function hostConfig(h: SshHost) {
+  const title = h.group ? `${h.name}（${h.group}）` : h.name
+  const lines = [`# ${title}`]
+  for (const l of (h.note || '').split('\n')) {
+    if (l.trim()) lines.push(`# ${l.trim()}`)
+  }
+  lines.push(`Host ${h.host}`)
+  lines.push(`  HostName ${h.host}`)
+  lines.push(`  User ${h.user}`)
+  lines.push(`  Port ${h.port || 22}`)
+  if (h.auth === 'key' && h.keyPath) lines.push(`  IdentityFile ${h.keyPath}`)
+  else lines.push('  # 密码存在本机钥匙串，粘过去要自己输一次')
+  return lines.join('\n')
 }
 
 function openHostMenu(e: MouseEvent, h: SshHost) {
   e.preventDefault()
   e.stopPropagation()
-  const w = 186
-  const hgt = 116
+  const w = 248
+  const hgt = 96
   hostMenu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - hgt - 8)),
@@ -414,25 +423,20 @@ function openHostMenu(e: MouseEvent, h: SshHost) {
 
 function closeHostMenu() { hostMenu.value = null }
 
-async function copyText(text: string) {
+async function copyText(text: string, label = '') {
   try {
     await api.clipboardWrite(text)
-    emit('notify', tr('已复制 ') + text)
+    emit('notify', tr('已复制') + (label || ' ' + text))
   } catch (e: any) {
     emit('notify', tr('复制失败：') + (e?.message ?? e))
   }
 }
 
-async function copyHostInfo(what: 'cmd' | 'addr' | 'ipport') {
+async function copyHostConfig() {
   const h = hostMenu.value?.host
   closeHostMenu()
   if (!h) return
-  const text = what === 'cmd'
-    ? sshCommand(h)
-    : what === 'addr'
-      ? `${h.user}@${h.host}`
-      : `${h.host}:${h.port || 22}`
-  await copyText(text)
+  await copyText(hostConfig(h), tr('整份配置'))
 }
 
 const tabMenuIndex = computed(() =>
@@ -1344,7 +1348,7 @@ function fmtSize(n: number): string {
                 <b>{{ h.name }}</b>
                 <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
               </div>
-              <button class="hp-more line" :title="tr('复制连接信息')"
+              <button class="hp-more line" :title="tr('复制配置')"
                       @click.stop="openHostMenu($event, h)">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
                      stroke-linejoin="round">
@@ -1373,17 +1377,15 @@ function fmtSize(n: number): string {
       </div>
     </template>
 
-    <!-- 复制连接信息：命令 / user@host / IP:端口 -->
+    <!-- 复制整份配置：一段能直接粘进 ~/.ssh/config 的 Host 段 -->
     <template v-if="hostMenu">
       <div class="hp-mask" @click="closeHostMenu" @contextmenu.prevent="closeHostMenu"></div>
       <div class="tp-menu" :style="{ left: hostMenu.x + 'px', top: hostMenu.y + 'px' }">
         <div class="tp-menu-head">{{ hostMenu.host.name }}</div>
-        <button @click="copyHostInfo('cmd')">
-          <span>{{ tr('复制 ssh 命令') }}</span>
-          <small class="mono">{{ sshCommand(hostMenu.host) }}</small>
+        <button @click="copyHostConfig">
+          <span>{{ tr('复制配置') }}</span>
+          <small>{{ tr('可直接粘进 ~/.ssh/config') }}</small>
         </button>
-        <button @click="copyHostInfo('addr')">{{ tr('只复制 用户名@地址') }}</button>
-        <button @click="copyHostInfo('ipport')">{{ tr('只复制 地址:端口') }}</button>
       </div>
     </template>
 
