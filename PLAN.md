@@ -410,15 +410,37 @@ https://github.com/boothua-cloud/Weft-Desk/releases/tag/v0.1.5
 
 ## 1.4.0
 
-主题：应用窗口别只当画框。
+主题：应用窗口按用途选壳，终端补齐三件。
 
 现在用的是 Wails v3 的系统 WebView（macOS 是 WKWebView，Windows 是 WebView2，
-Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。问题不在内核，在 Wails 只做到
-「能把页面显示出来」，没做「能当浏览器用」：查 3.0.0 的 `webview_window_darwin.m`，
-没有 `createWebViewWithConfiguration`、没有下载委托、没有右键菜单，正式包连检查器都没有。
+Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。
 
-这些都不改 Wails 内核，全部走已有的 overlay 注入（`attachOverlay` 每 1.5 秒幂等注入一次）
-加 Go 侧小端点，风险可控。
+系统 WebView 有两个硬边界，补不出来：**不支持浏览器扩展**，**接不上 macOS 的密码自动填充**。
+（Windows 的 WebView2 同样不开放扩展 API。）所以「插件和记住密码」不靠改 Wails 解决，
+而是让每个书签自己选壳：日常内网页面继续用内嵌窗口，需要扩展和密码管理器的走浏览器应用窗口。
+
+### 一、三种打开方式
+
+- [ ] 打开方式三选一
+  - 书签表单里那个「用系统浏览器打开」开关换成三选一：应用内窗口 / 浏览器应用窗口 / 浏览器标签。
+  - 默认应用内；每个书签记住自己的选择。旧数据里 `Browser=true` 的按「浏览器标签」迁过来。
+  - 启动时探测 Chrome、Edge 的安装位置（macOS 看 `/Applications`，Windows 查注册表与常见路径）；
+    都没装时「浏览器应用窗口」置灰，并说明要装哪个。
+  - 验：三种方式都能开；没装 Chrome 的机器上选项置灰且不报错。
+
+- [ ] 浏览器应用窗口
+  - macOS `open -a "Google Chrome" --args --app=<url>`，Windows `chrome.exe --app=<url>`，
+    Edge 同样支持 `--app`。
+  - 用用户自己的浏览器配置，扩展、密码自动填充、下载、开发者工具全部跟着有。
+  - 代价要写在界面上：这扇窗不归 Weft 管，钉最前和「关掉所有应用窗口」对它无效。
+  - 地址仍过 `ResolveURL`，开了自签证书例外时给本地代理地址，不然浏览器会拦证书。
+  - 验：Chrome 里装的密码管理器能在窗口里自动填充；关掉 Weft 后窗口还在，说明确实不归我们管。
+
+### 二、内嵌窗口补齐
+
+给不装 Chrome 的场景兜底。全部走已有的 overlay 注入（`attachOverlay` 每 1.5 秒幂等注入一次）
+加 Go 侧小端点，不改 Wails 内核。查 3.0.0 的 `webview_window_darwin.m` 确认：没有
+`createWebViewWithConfiguration`、没有下载委托、没有右键菜单，正式包连检查器都是空实现。
 
 - [ ] 新窗口
   - 在注入脚本里用 capture 阶段拦 click 和 `window.open`，把目标地址交给 Go 侧新开一个应用窗口。
@@ -453,9 +475,7 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。问题不在内核
   - CI 的 release 构建加 `-tags devtools`。
   - 验：release 包能开检查器，看到目标页的 console 报错和失败请求。
 
-## 1.5.0
-
-主题：终端补齐。
+### 三、终端补齐
 
 - [ ] 复制服务器信息
   - 列表项 `⋯` 展开菜单：复制 `ssh -p 2222 user@host`、只复制地址、只复制 `IP:端口`。
@@ -478,7 +498,7 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。问题不在内核
   - 串口设备是本机的，不进 appsync 同步，只记最近用过的几个。
   - 验：接一块开发板能收日志、能发命令；拔掉后给「设备已断开」而不是卡死；换设备参数各自保持。
 
-## 1.6.0
+## 1.5.0
 
 主题：从跳板机进它背后的内网。
 
@@ -493,7 +513,7 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。问题不在内核
   - 验：连一台只有它能到的 MySQL，本机 `mysql -h 127.0.0.1 -P 13306` 能连上；
     跳板机断线后在 30 秒内自动恢复；指纹变了的机器不建立连接。
 
-## 1.7.0
+## 1.6.0
 
 主题：主机多起来之后还能管。
 
@@ -515,7 +535,7 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。问题不在内核
   - 默认关，按主机或全局开；录制文件不进同步。
   - 验：一段会话回放速度和原来一致；导出文本能贴进工单。
 
-## 1.8.0
+## 1.7.0
 
 主题：回答「为什么慢」和「谁改了什么」。
 
