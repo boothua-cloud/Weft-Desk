@@ -435,7 +435,7 @@ var en = map[string]string{
 	"Linux 自己配 NAT，不走内核":                    "Linux sets up NAT itself, without going through the kernel",
 	"这个平台还不能自动配 NAT":                        "This platform cannot set up NAT automatically yet",
 	"Windows 上不会自动配转发和 NAT，对端能看到路由但连不通，需要自己在系统防火墙上配":     "On Windows forwarding and NAT are not configured automatically. Peers will see the route but cannot reach it, so set it up in the system firewall",
-	"本机有个 TUN 模式的代理（%s）在接管流量，先把它的 TUN 关掉，或在代理里把 %s 设为直连": "A TUN-mode proxy (%s) is taking over traffic on this machine. Turn off its TUN mode, or set %s to direct in the proxy",
+	"本机有 TUN 模式的代理（%s）在跑，隧道已经绕开它直连，连不上请检查服务端地址和密钥": "A TUN-mode proxy (%s) is running. The tunnel already bypasses it and goes out the physical interface, so check the server address and auth key",
 	"%q 不是 IPv4 地址，出口节点要填设备列表里那个 100.x":                  "%q is not an IPv4 address; the exit node must be the 100.x shown in the device list",
 	"0.0.0.0/0 是出口节点，要单独打开「本机作为出口节点」":                    "0.0.0.0/0 is an exit node; turn on \"Serve as an exit node\" instead",
 }

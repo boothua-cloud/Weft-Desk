@@ -104,21 +104,19 @@ func newSystemTUNEngineLegacy() *systemTUNEngine { return &systemTUNEngine{} }
 //   - 有第三方 TUN、自己又不用出口节点：不绑，交给系统路由，跟浏览器一样走代理；
 //   - 其余情况：沿用 tailscale 的绑定，避免出口节点把控制连接绕回自己。
 func (e *systemTUNEngine) syncBindPolicy() {
-	e.mu.Lock()
-	proxy, exit := e.proxyTUN, strings.TrimSpace(e.cfg.ExitNodeIP)
-	e.mu.Unlock()
-	off := proxy != "" && exit == ""
-	netns.SetDisableBindConnToInterface(log.Printf, off)
-	if off {
-		hlog("检测到 TUN 代理（%s）接管默认路由，出站不绑默认网卡", proxy)
-	}
+	// 永远绑默认路由网卡，和官方 tailscale 一样。
+	//
+	// 唯一能做到「和第三方 VPN 互不影响」的路子就是这条：出站包从物理网卡
+	// 直接发出去，不查别人的路由表。代理开 TUN 也好、只开系统代理也好、
+	// 全关也好，隧道都走自己那条链路，不用跟着别人的开关走。
+	//
+	// 前提是解析也得走物理网卡，否则会拿到代理的 fake-ip（198.18.x），
+	// 绑了网卡反而没人接。解析通道由 InstallBoundResolver 一并换掉。
+	netns.SetDisableBindConnToInterface(log.Printf, false)
 }
 
-// refreshProxyTUN 重新看一眼默认路由落在哪块网卡，有变化就改绑定策略。
-//
-// 只在 Up 时探一次不够：梯子可能比本应用起得晚，或者连上之后才打开。
-// 那种情况下第一次探测拿到的是物理网卡，等代理把路由装好时早就探完了，
-// 于是出站仍然被绑在物理网卡上，控制连接被代理劫走之后回不来。
+// refreshProxyTUN 重新看一眼默认路由落在哪块网卡。现在只用于界面提示和故障
+// 说明，不再影响出站绑定：策略恒定绑物理网卡，代理什么时候开都不改。
 //
 // 返回当前的第三方隧道网卡名（没有就是空串）。
 func (e *systemTUNEngine) refreshProxyTUN() string {
@@ -138,9 +136,10 @@ func (e *systemTUNEngine) refreshProxyTUN() string {
 	if name == prev {
 		return name
 	}
-	e.syncBindPolicy()
-	if name == "" {
-		hlog("默认路由不再经过第三方 TUN，出站恢复绑定默认网卡")
+	if name != "" {
+		hlog("检测到 TUN 代理（%s），隧道仍从物理网卡出，两边互不影响", name)
+	} else {
+		hlog("第三方 TUN 已撤，出站继续走物理网卡")
 	}
 	return name
 }
@@ -482,18 +481,16 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	if host == "" {
 		host = appinfo.DefaultHostname()
 	}
-	// 本机开着 TUN 模式的代理时，tailscale 那套「把出站连接绑到默认网卡」
-	// 会把控制连接绑到代理的 utun 上：包进了代理的用户态栈，回程没人接，
-	// 表现就是死活连不上服务端。这里改成普通应用的走法，交给系统路由，
-	// 让代理按自己的规则转发（浏览器在同样的环境下是能用的）。
+	// 先把出站和解析都钉到物理网卡上，再建节点。
 	//
-	// 梯子刚打开时路由可能还没装好，探到的是物理网卡。给它两秒，等它配完。
-	if e.refreshProxyTUN() == "" {
-		for i := 0; i < 5 && e.ProxyTUN() == ""; i++ {
-			time.Sleep(400 * time.Millisecond)
-			e.refreshProxyTUN()
-		}
-	}
+	// 顺序不能反：tsnet 一 Start 就去连控制面，那次解析必须已经走我们的通道，
+	// 否则会从系统 DNS 拿到代理的 fake-ip，后面绑网卡也救不回来。
+	//
+	// 解析通道是进程级的，只在这里装一次；断开时由 Down 还原。
+	e.syncBindPolicy()
+	InstallBoundResolver()
+	// 探测只用于日志和故障提示：导出给界面看本机有没有 TUN 代理在跑。
+	e.refreshProxyTUN()
 
 	srv := &tsnet.Server{
 		Dir:       dir,
@@ -523,6 +520,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	}
 	if err := srv.Start(); err != nil {
 		router.Cleanup()
+		RestoreResolver()
 		e.mu.Lock()
 		e.lastErr = lang.F("启动内嵌节点失败: %s", err)
 		e.mu.Unlock()
@@ -672,9 +670,9 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 				lang.T("连不上 %s（等了 %d 秒还没上线）。检查网络，或确认服务端地址、Auth Key 是否正确"),
 				target, int(time.Since(startedAt).Round(time.Second)/time.Second))
 			if pt := e.ProxyTUN(); pt != "" {
-				// 这种情况用户自己很难想到是代理的锅：浏览器能上网，
-				// 只有这个应用的隧道连不上。
-				msg += " " + lang.F("本机有个 TUN 模式的代理（%s）在接管流量，先把它的 TUN 关掉，或在代理里把 %s 设为直连", pt, target)
+				// 隧道已经绕开代理直连了，还连不上就不是代理的锅，
+				// 别让人白关一遍代理。
+				msg += " " + lang.F("本机有 TUN 模式的代理（%s）在跑，隧道已经绕开它直连，连不上请检查服务端地址和密钥", pt)
 			}
 			e.abandon(srv, router, msg)
 			return
@@ -809,6 +807,9 @@ func (e *systemTUNEngine) abandon(srv *tsnet.Server, router osRouter, msg string
 		router.Cleanup() // 先撤路由再关网卡，别留下指向已消失接口的路由
 	}
 	_ = srv.Close()
+	// 放弃重试等于一次断开：解析通道还给系统，别让进程一直钉在物理网卡上
+	// 解析（那样关掉应用后其他功能也会被这个设置带着走）。
+	RestoreResolver()
 	hlog("停止重试：%s", msg)
 }
 
@@ -1083,6 +1084,8 @@ func prefixStrings(ps []netip.Prefix) []string {
 }
 
 func (e *systemTUNEngine) Down() error {
+	// 无论从哪条路径退出，解析通道都要还给系统。
+	defer RestoreResolver()
 	e.mu.Lock()
 	srv, router, cancel, subnet := e.srv, e.router, e.cancel, e.subnet
 	e.srv, e.dev, e.router, e.cancel, e.subnet = nil, nil, nil, nil, nil
@@ -1111,8 +1114,8 @@ func (e *systemTUNEngine) Down() error {
 			return err
 		}
 	}
-	// 网卡拆完再探：断开后默认路由回到物理网卡，绑定策略跟着恢复，
-	// 别把开关留在关闭状态影响下一次连接。
+	// 网卡拆完再探一次，用于界面显示本机还有没有 TUN 代理在跑。
+	// 绑定策略不用动：从头到尾都是物理网卡。
 	e.refreshProxyTUN()
 	return nil
 }

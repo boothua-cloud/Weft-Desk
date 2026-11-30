@@ -1,0 +1,147 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os/exec"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+)
+
+// 本进程的域名解析通道。
+//
+// tailscale 官方客户端在 macOS 上把所有出站 socket 都绑到「默认路由那块网卡」，
+// 包括解析自己服务端域名的那次 DNS 查询。绑了网卡就等于绕过路由表，第三方代理
+// 的 TUN 插的那些精确路由（1/8、2/7……）拦不到它，于是能拿到真实地址。
+//
+// tsnet 是个库，连控制面走标准库 net.Dialer + 系统 resolver，这条路老老实实查
+// 路由表。代理一开 TUN 模式，53 端口连同 TCP 查询都被劫到 fake-ip 池，域名变成
+// 198.18.x，再谈绑网卡就没意义了：那个地址只存在于代理的用户态栈里。
+//
+// 这里把默认 resolver 换掉，查询同样绑默认路由网卡发出去，拿回真实地址。这样
+// 两边各走各的链路：代理开 TUN 也好、只开系统代理也好、全关也好，隧道都照常。
+
+var (
+	resolverMu        sync.Mutex
+	resolverInstalled bool
+	savedResolver     *net.Resolver
+
+	dnsMu   sync.Mutex
+	dnsAt   time.Time
+	dnsList []string
+)
+
+// dnsTTL 是系统 DNS 列表的缓存时间。切换 Wi-Fi 或公司网络会换 DNS，
+// 五分钟重读一次足够，也不必每次查询都 fork 一个 scutil。
+const dnsTTL = 5 * time.Minute
+
+var errNoDNSServer = errors.New("没有可用的 DNS 服务器")
+
+// InstallBoundResolver 让本进程的解析走物理网卡。连接前调用。
+func InstallBoundResolver() {
+	resolverMu.Lock()
+	defer resolverMu.Unlock()
+	if resolverInstalled {
+		return
+	}
+	if !canBindPhysical() {
+		return
+	}
+	savedResolver = net.DefaultResolver
+	net.DefaultResolver = &net.Resolver{
+		PreferGo:     true,
+		StrictErrors: false,
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialBoundDNS(ctx, network)
+		},
+	}
+	resolverInstalled = true
+	hlog("域名解析改走物理网卡，不再受第三方代理的 fake-ip 影响")
+}
+
+// RestoreResolver 还原系统解析。断开连接时调用。
+func RestoreResolver() {
+	resolverMu.Lock()
+	defer resolverMu.Unlock()
+	if !resolverInstalled {
+		return
+	}
+	net.DefaultResolver = savedResolver
+	savedResolver = nil
+	resolverInstalled = false
+}
+
+// dialBoundDNS 按顺序试系统 DNS，每个都绑在物理网卡上发。
+func dialBoundDNS(ctx context.Context, network string) (net.Conn, error) {
+	var lastErr error
+	for _, srv := range dnsServers() {
+		d := &net.Dialer{Timeout: 4 * time.Second, Control: bindToPhysical}
+		conn, err := d.DialContext(ctx, network, srv)
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = errNoDNSServer
+	}
+	return nil, lastErr
+}
+
+// dnsServers 返回系统当前配置的 DNS，带 TTL 缓存，末尾补公共 DNS 兜底。
+func dnsServers() []string {
+	dnsMu.Lock()
+	defer dnsMu.Unlock()
+	if len(dnsList) > 0 && time.Since(dnsAt) < dnsTTL {
+		return dnsList
+	}
+
+	var out []string
+	seen := make(map[string]bool, 6)
+	add := func(host string) {
+		host = strings.TrimSpace(host)
+		if host == "" || seen[host] {
+			return
+		}
+		seen[host] = true
+		if !strings.Contains(host, ":") {
+			host = net.JoinHostPort(host, "53")
+		}
+		out = append(out, host)
+	}
+
+	switch runtime.GOOS {
+	case "darwin":
+		// /etc/resolv.conf 在 macOS 上不参与解析，真值只在 scutil 里。
+		if b, err := exec.Command("scutil", "--dns").Output(); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				line = strings.TrimSpace(line)
+				i := strings.Index(line, "nameserver[")
+				if i < 0 {
+					continue
+				}
+				if j := strings.Index(line[i:], ":"); j >= 0 {
+					add(line[i+j+1:])
+				}
+			}
+		}
+	case "linux":
+		if b, err := exec.Command("sh", "-c", "grep '^nameserver' /etc/resolv.conf | awk '{print $2}'").Output(); err == nil {
+			for _, line := range strings.Split(string(b), "\n") {
+				add(line)
+			}
+		}
+	}
+
+	// 系统 DNS 一个都没读到，或者被代理接管过：公共 DNS 垫底，
+	// 至少要让隧道能连上。
+	for _, h := range []string{"223.5.5.5", "119.29.29.29", "1.1.1.1"} {
+		add(h)
+	}
+
+	dnsList, dnsAt = out, time.Now()
+	return out
+}
