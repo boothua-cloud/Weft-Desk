@@ -7,6 +7,8 @@ import { t } from '../i18n'
 // 打开一个本机串口。参数按设备分别记住：换一块板子不该把上一块板的
 // 115200 带过去，网络设备那边通常又是 9600。
 const props = defineProps<{
+  // 嵌在「新建」页里当表单用：不要自己的遮罩、标题栏和 Esc 处理
+  inline?: boolean
   // 这台机器上次用的参数（外面从 localStorage 读出来），没有就按 115200 8N1
   last?: Partial<SerialConfig> | null
 }>()
@@ -33,6 +35,7 @@ const bauds = [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]
 const current = computed(() => ports.value.find((p) => p.path === form.device) || null)
 
 const { root } = useEsc(() => {
+  if (props.inline) return
   if (advOpen.value) { advOpen.value = false; return }
   emit('close')
 })
@@ -76,9 +79,10 @@ function submit() {
 </script>
 
 <template>
-  <div ref="root" data-esc class="modal-mask" @click.self="emit('close')">
-    <div class="modal serial-modal">
-      <div class="spread" style="margin-bottom:16px">
+  <div ref="root" :data-esc="inline ? undefined : true"
+       :class="inline ? 'embed-root' : 'modal-mask'" @click.self="!inline && emit('close')">
+    <div class="modal serial-modal" :class="{ 'embed-card': inline }">
+      <div v-if="!inline" class="spread" style="margin-bottom:16px">
         <div>
           <b style="font-size:14px">{{ t('打开串口') }}</b>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
@@ -170,6 +174,11 @@ function submit() {
 
 <style scoped>
 .serial-modal { width: min(460px, 100%); }
+.embed-root { display: block; }
+.embed-card {
+  width: 100%; max-height: none; padding: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; overflow: visible;
+}
 .sm-f { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .sm-label {
   display: flex; align-items: center; justify-content: space-between;

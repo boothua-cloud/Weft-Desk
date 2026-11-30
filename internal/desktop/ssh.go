@@ -133,6 +133,52 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 	return toJSON(saved)
 }
 
+// SshDuplicateHost 照着一台机器再复制一条配置出来，返回新的那条。
+//
+// 密码和私钥口令按 id 存在钥匙串里，只复制条目的话新那份第一次连还要
+// 再输一遍密码，所以这边一并搬过去。名字重名时往后排「副本 2、副本 3」，
+// 不然清单里两行长得一模一样，分不清哪条是哪条。
+func (s *WeftService) SshDuplicateHost(id string) (string, error) {
+	src, err := s.store.SshHost(id)
+	if err != nil {
+		return "", lang.Errf("找不到这台服务器")
+	}
+	list, err := s.store.ListSshHosts()
+	if err != nil {
+		return "", err
+	}
+	used := make(map[string]bool, len(list))
+	for _, h := range list {
+		used[h.Name] = true
+	}
+	name := src.Name + " 副本"
+	for i := 2; used[name]; i++ {
+		name = fmt.Sprintf("%s 副本 %d", src.Name, i)
+	}
+
+	dup := src
+	dup.ID = "ssh-" + randHex(8)
+	dup.Name = name
+	dup.Sort = len(list) + 1
+	if err := s.store.SaveSshHost(dup); err != nil {
+		return "", err
+	}
+	if pw := secret.Get(sshPwKey(id)); pw != "" {
+		_ = secret.Set(sshPwKey(dup.ID), pw)
+	}
+	if pp := secret.Get(sshPpKey(id)); pp != "" {
+		_ = secret.Set(sshPpKey(dup.ID), pp)
+	}
+
+	saved, err := s.store.SshHost(dup.ID)
+	if err != nil {
+		saved = dup
+	}
+	saved.HasPassword = secret.Get(sshPwKey(saved.ID)) != ""
+	s.audit("终端主机", "复制 "+src.Name+" → "+saved.Name, nil)
+	return toJSON(saved)
+}
+
 func (s *WeftService) SshDeleteHost(id string) error {
 	h, _ := s.store.SshHost(id)
 	secret.Delete(sshPwKey(id))

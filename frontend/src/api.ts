@@ -679,6 +679,8 @@ export const api = {
   // 内置终端
   sshHosts: () => parse<SshHost[]>((WeftService as any).SshHosts()),
   sshSaveHost: (raw: string) => parse<SshHost>((WeftService as any).SshSaveHost(raw)),
+  // 照着一条再复制一条出来，密码和口令一并搬过去
+  sshDuplicateHost: (id: string) => parse<SshHost>((WeftService as any).SshDuplicateHost(id)),
   sshDeleteHost: (id: string) => (WeftService as any).SshDeleteHost(id),
   sshSetPassword: (id: string, password: string) => (WeftService as any).SshSetPassword(id, password),
   sshSetPassphrase: (id: string, passphrase: string) => (WeftService as any).SshSetPassphrase(id, passphrase),

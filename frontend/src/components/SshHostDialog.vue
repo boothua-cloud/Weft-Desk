@@ -9,6 +9,8 @@ import { t } from '../i18n'
 // 添加/编辑一台服务器的配置。密码和私钥口令不在这里显示已有值：
 // 钥匙串里的密码不会再传出来，编辑时留空表示「不改」。
 const props = defineProps<{
+  // 嵌在「新建」页里当表单用：不要自己的遮罩、标题栏和 Esc 处理
+  inline?: boolean
   host?: SshHost | null
   peers?: { name: string; ip: string; online: boolean; os: string }[]
   // 已有的分组，用来做下拉候选：手打一遍「内网」很容易打成「内网 」「内网组」，
@@ -22,6 +24,8 @@ const emit = defineEmits<{
   (e: 'notify', m: string): void
   // 重新信任过：外面的主机清单要重读，指纹已经变了
   (e: 'trusted'): void
+  // 要删这台：确认框在外层（终端页/新建页）弹，这里只报意愿
+  (e: 'remove', host: SshHost): void
 }>()
 
 const form = reactive({
@@ -70,6 +74,8 @@ function pickGroup(g: string) {
 
 // Esc 先收起展开的下拉，再关窗；正在保存时不打断
 const { root } = useEsc(() => {
+  // 嵌在「新建」页里时，Esc 交给外层那个弹窗收
+  if (props.inline) return
   if (saving.value) return
   if (peerOpen.value) { peerOpen.value = false; return }
   if (groupOpen.value) { groupOpen.value = false; return }
@@ -159,6 +165,33 @@ async function save() {
   emit('saved', saved)
 }
 
+// 整份配置贴到别处：一段能直接进 ~/.ssh/config 的 Host 段。
+// 按界面上填的当前值拼，刚改完还没保存的内容也能带走。
+async function copyConfig() {
+  const host = form.host.trim()
+  if (!host) { emit('notify', t('地址是空的')); return }
+  const title = form.name.trim() || `${form.user}@${host}`
+  const lines = [`# ${form.group.trim() ? title + '（' + form.group.trim() + '）' : title}`]
+  lines.push(`Host ${host}`)
+  lines.push(`  HostName ${host}`)
+  lines.push(`  User ${form.user.trim()}`)
+  lines.push(`  Port ${Number(form.port) || 22}`)
+  if (form.auth === 'key' && form.keyPath.trim()) lines.push(`  IdentityFile ${form.keyPath.trim()}`)
+  else if (form.auth === 'key') lines.push('  # 私钥内容存在本机，粘过去要自己放一份')
+  else lines.push('  # 密码存在本机钥匙串，粘过去要自己输一次')
+  try {
+    await api.clipboardWrite(lines.join('\n'))
+    emit('notify', t('已复制整份配置'))
+  } catch (e: any) {
+    emit('notify', t('复制失败：') + (e?.message ?? e))
+  }
+}
+
+function remove() {
+  if (!props.host?.id) return
+  emit('remove', props.host)
+}
+
 // 测试连接会真的建一条会话再关掉。第一次连会顺手记下主机密钥指纹，
 // 所以「测试」这一步之后直接连也不会有额外的确认。
 async function test() {
@@ -177,9 +210,11 @@ async function test() {
 </script>
 
 <template>
-  <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
-    <div class="modal host-modal">
-      <div class="spread" style="margin-bottom:18px">
+  <div ref="root" :data-esc="inline ? undefined : true"
+       :class="inline ? 'embed-root' : 'modal-mask'"
+       @click.self="!inline && !saving && emit('close')">
+    <div class="modal host-modal" :class="{ 'embed-card': inline }">
+      <div v-if="!inline" class="spread" style="margin-bottom:18px">
         <div>
           <b style="font-size:14px">{{ isEdit ? t('编辑服务器') : t('添加服务器') }}</b>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
@@ -298,6 +333,8 @@ async function test() {
       <div class="row" style="justify-content:space-between;margin-top:20px">
         <div class="row" style="gap:8px">
           <button class="btn" :disabled="saving || testing?.state === 'busy'" @click="test">{{ t('测试连接') }}</button>
+          <button class="btn" :disabled="saving" @click="copyConfig">{{ t('复制配置') }}</button>
+          <button v-if="isEdit" class="btn danger" :disabled="saving" @click="remove">{{ t('删除') }}</button>
         </div>
         <div class="row" style="gap:8px">
           <button class="btn" :disabled="saving" @click="emit('close')">{{ t('取消') }}</button>
@@ -314,6 +351,12 @@ async function test() {
 
 <style scoped>
 .host-modal { width: min(560px, 100%); }
+/* 嵌进「新建」页：不要遮罩，也不要自己那层卡片外观 */
+.embed-root { display: block; }
+.embed-card {
+  width: 100%; max-height: none; padding: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; overflow: visible;
+}
 .hm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .hm-f { display: flex; flex-direction: column; gap: 5px; }
 .hm-f > span { font-size: 10.5px; color: var(--faint); }

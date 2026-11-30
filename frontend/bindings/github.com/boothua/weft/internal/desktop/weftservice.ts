@@ -836,6 +836,17 @@ export function SshDownload(sessionID: string, remotePath: string, localDir: str
     return $Call.ByID(61605201, sessionID, remotePath, localDir);
 }
 
+/**
+ * SshDuplicateHost 照着一台机器再复制一条配置出来，返回新的那条。
+ * 
+ * 密码和私钥口令按 id 存在钥匙串里，只复制条目的话新那份第一次连还要
+ * 再输一遍密码，所以这边一并搬过去。名字重名时往后排「副本 2、副本 3」，
+ * 不然清单里两行长得一模一样，分不清哪条是哪条。
+ */
+export function SshDuplicateHost(id: string): $CancellablePromise<string> {
+    return $Call.ByID(1709201320, id);
+}
+
 export function SshHosts(): $CancellablePromise<string> {
     return $Call.ByID(1211422076);
 }

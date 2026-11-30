@@ -11,6 +11,7 @@ import { api, type SshHost, type SshOpenResult, type SerialConfig } from '../api
 import { ZmodemLink } from '../zmodem'
 import SshHostDialog from '../components/SshHostDialog.vue'
 import SerialDialog from '../components/SerialDialog.vue'
+import CreateDialog from '../components/CreateDialog.vue'
 import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -51,6 +52,9 @@ const activeId = ref('')
 const filesOpen = ref(false)
 const canvas = ref<HTMLElement | null>(null)
 const dialogOpen = ref(false)
+// 「新建」页：SSH 和串口都在里面，入口只有一个
+const createOpen = ref(false)
+const createKind = ref<'ssh' | 'serial'>('ssh')
 const editing = ref<SshHost | null>(null)
 const authAsk = ref<{ hostId: string; host: string; kind: 'password' | 'passphrase'; message: string } | null>(null)
 const busyHost = ref('')
@@ -132,7 +136,7 @@ function togglePicker() {
   void nextTick(() => pickerInput.value?.focus())
 }
 
-function closePicker() { pickerOpen.value = false; closeHostMenu() }
+function closePicker() { pickerOpen.value = false }
 
 // 已有分组：新建服务器时的下拉候选，省得每次手打
 const knownGroups = computed(() => {
@@ -198,14 +202,6 @@ function moveCursor(dir: 1 | -1) {
 
 function onPickerKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); closePicker(); return }
-  // 光标停在哪台就复制哪台：清单里按 ⌘C 拿到的应该是这台的整份配置
-  if ((e.metaKey || e.ctrlKey) && (e.key === 'c' || e.key === 'C')) {
-    const cur = flat.value.find((h) => h.id === pickerCursor.value)
-    if (!cur) return
-    e.preventDefault()
-    void copyText(hostConfig(cur), tr('整份配置'))
-    return
-  }
   if (e.key === 'ArrowDown') { e.preventDefault(); moveCursor(1); return }
   if (e.key === 'ArrowUp') { e.preventDefault(); moveCursor(-1); return }
   if (e.key !== 'Enter') return
@@ -290,7 +286,7 @@ function onFontKey(e: KeyboardEvent) {
 // （刚点过标签栏、工具按钮）。输入框和弹窗里的按键不算，免得打字打到一半被拽走。
 function onAnyKey(e: KeyboardEvent) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.key === 'Escape') return
-  if (dialogOpen.value || authAsk.value || asking.value || serialDialog.value) return
+  if (dialogOpen.value || createOpen.value || authAsk.value || asking.value) return
   // 只在终端页露着的时侯接管按键，切到别的页按空格不该在后台偷偷重连
   if (!canvas.value || canvas.value.offsetWidth < 60) return
   const el = e.target as HTMLElement | null
@@ -387,56 +383,19 @@ function openTabMenu(e: MouseEvent, id: string) {
 
 function closeTabMenu() { tabMenu.value = null }
 
-// ---------- 复制配置 ----------
+// ---------- 复制一条配置 ----------
 //
-// 要的是整份配置，不是从里面摘一两个字段。
-// 输出一段能直接粘进 ~/.ssh/config 的 Host 段：名字、分组、备注放注释里，
-// 端口和私钥一并带上。密码留在钥匙串，不复制明文。
-const hostMenu = ref<{ x: number; y: number; host: SshHost } | null>(null)
-
-function hostConfig(h: SshHost) {
-  const title = h.group ? `${h.name}（${h.group}）` : h.name
-  const lines = [`# ${title}`]
-  for (const l of (h.note || '').split('\n')) {
-    if (l.trim()) lines.push(`# ${l.trim()}`)
-  }
-  lines.push(`Host ${h.host}`)
-  lines.push(`  HostName ${h.host}`)
-  lines.push(`  User ${h.user}`)
-  lines.push(`  Port ${h.port || 22}`)
-  if (h.auth === 'key' && h.keyPath) lines.push(`  IdentityFile ${h.keyPath}`)
-  else lines.push('  # 密码存在本机钥匙串，粘过去要自己输一次')
-  return lines.join('\n')
-}
-
-function openHostMenu(e: MouseEvent, h: SshHost) {
-  e.preventDefault()
-  e.stopPropagation()
-  const w = 248
-  const hgt = 96
-  hostMenu.value = {
-    x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
-    y: Math.max(8, Math.min(e.clientY, window.innerHeight - hgt - 8)),
-    host: h,
-  }
-}
-
-function closeHostMenu() { hostMenu.value = null }
-
-async function copyText(text: string, label = '') {
+// 这里的「复制」是把整条连接复制成新的一条，不是往剪贴板塞文本：
+// 清单里点开一台改两个字段就要另存一份的场景，比贴到别处更常见。
+// 整份配置要贴给别人时走编辑框里的「复制配置」。
+async function cloneHost(h: SshHost) {
   try {
-    await api.clipboardWrite(text)
-    emit('notify', tr('已复制') + (label || ' ' + text))
+    const copy = await api.sshDuplicateHost(h.id)
+    await loadHosts()
+    emit('notify', tr('已复制为「{name}」', { name: copy.name }))
   } catch (e: any) {
     emit('notify', tr('复制失败：') + (e?.message ?? e))
   }
-}
-
-async function copyHostConfig() {
-  const h = hostMenu.value?.host
-  closeHostMenu()
-  if (!h) return
-  await copyText(hostConfig(h), tr('整份配置'))
 }
 
 const tabMenuIndex = computed(() =>
@@ -770,7 +729,6 @@ function applyResult(tab: Tab, res: SshOpenResult, password: string) {
 // 串口和 SSH 在界面上是同一种东西：一个标签、一块终端、一套断开重连。
 // 区别只在参数从哪来、重连时要不要再走一遍服务器清单。
 
-const serialDialog = ref(false)
 const serialLast = ref<SerialConfig | null>(readSerialLast())
 
 function readSerialLast(): SerialConfig | null {
@@ -1003,12 +961,13 @@ const dialogHost = computed<SshHost | null>(() => {
   } as SshHost
 })
 
-function addHost() {
+function addHost(kind: 'ssh' | 'serial' = 'ssh') {
   editing.value = null
   seed.value = null
   connectAfterSave.value = false
+  createKind.value = kind
   closePicker()
-  dialogOpen.value = true
+  createOpen.value = true
 }
 
 function editHost(h: SshHost) {
@@ -1025,8 +984,9 @@ function pickQuick() {
   editing.value = null
   seed.value = { host: a.host, port: a.port, user: a.user, name: '' }
   connectAfterSave.value = true
+  createKind.value = 'ssh'
   closePicker()
-  dialogOpen.value = true
+  createOpen.value = true
 }
 
 function removeHost(h: SshHost) {
@@ -1045,12 +1005,27 @@ function removeHost(h: SshHost) {
 
 async function onHostSaved(h?: SshHost) {
   dialogOpen.value = false
+  createOpen.value = false
   await loadHosts()
   if (connectAfterSave.value && h?.id) {
     connectAfterSave.value = false
     startHost(h)
   }
   seed.value = null
+}
+
+// 串口参数记下来，下次打开「新建」还停在串口那页、还填着上次的
+function onSerialOpen(cfg: SerialConfig) {
+  createOpen.value = false
+  serialLast.value = cfg
+  void connectSerial(cfg)
+}
+
+// 编辑框里点删除：确认框还是走终端页这一套，删完把两个弹窗都收掉
+function onHostRemove(h: SshHost) {
+  createOpen.value = false
+  dialogOpen.value = false
+  removeHost(h)
 }
 
 function startHost(h: SshHost) {
@@ -1317,48 +1292,37 @@ function fmtSize(n: number): string {
               v-if="quickAddr.port !== 22">:{{ quickAddr.port }}</template></span></b>
           </button>
 
-          <button class="hp-act" @click="addHost">
+          <button class="hp-act" @click="addHost('ssh')">
             <span class="hp-ico">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
                    stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9" /></svg>
             </span>
-            <b>{{ tr('新建服务器') }}</b>
-          </button>
-
-          <button class="hp-act" @click="closePicker(); serialDialog = true">
-            <span class="hp-ico">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
-                   stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 5.5h10v3a1.5 1.5 0 01-1.5 1.5h-7A1.5 1.5 0 013 8.5v-3z" />
-                <path d="M5.5 2.5v3M8 2.5v3M10.5 2.5v3" />
-                <path d="M8 10v3.5" />
-              </svg>
-            </span>
-            <b>{{ tr('打开串口') }}</b>
+            <b>{{ tr('新建') }}</b>
+            <small class="hp-act-note">{{ tr('SSH 或串口') }}</small>
           </button>
 
           <template v-for="g in grouped" :key="g[0] || '_'">
             <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
                  :class="{ on: pickerCursor === h.id, live: onlineIds.has(h.id), busy: busyHost === h.id }"
-                 @click="startHost(h)" @mouseenter="pickerCursor = h.id"
-                 @contextmenu="openHostMenu($event, h)">
+                 :title="tr('点一下编辑')"
+                 @click="editHost(h)" @mouseenter="pickerCursor = h.id">
               <span class="hp-dot" :class="{ on: onlineIds.has(h.id) }"></span>
               <div class="hp-text">
                 <b>{{ h.name }}</b>
                 <small>{{ h.user }}@{{ h.host }}<span v-if="h.port && h.port !== 22">:{{ h.port }}</span></small>
               </div>
-              <button class="hp-more line" :title="tr('复制配置')"
-                      @click.stop="openHostMenu($event, h)">
+              <button class="hp-more line" :title="tr('复制成新的连接')"
+                      @click.stop="cloneHost(h)">
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
                      stroke-linejoin="round">
                   <rect x="5.5" y="5.5" width="7" height="7" rx="1.4" />
                   <path d="M10.5 5.5V4a1.5 1.5 0 00-1.5-1.5H4A1.5 1.5 0 002.5 4v5A1.5 1.5 0 004 10.5h1.5" />
                 </svg>
               </button>
-              <button class="hp-more" :title="tr('设置')" @click.stop="editHost(h)">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-                  <circle cx="8" cy="3.4" r="1.1" /><circle cx="8" cy="8" r="1.1" /><circle cx="8" cy="12.6" r="1.1" />
+              <button class="hp-more play" :title="tr('连接')" @click.stop="startHost(h)">
+                <svg viewBox="0 0 16 16" fill="currentColor" stroke="none">
+                  <path d="M5.6 3.6l6.6 4.4-6.6 4.4z" />
                 </svg>
               </button>
             </div>
@@ -1377,28 +1341,21 @@ function fmtSize(n: number): string {
       </div>
     </template>
 
-    <!-- 复制整份配置：一段能直接粘进 ~/.ssh/config 的 Host 段 -->
-    <template v-if="hostMenu">
-      <div class="hp-mask" @click="closeHostMenu" @contextmenu.prevent="closeHostMenu"></div>
-      <div class="tp-menu" :style="{ left: hostMenu.x + 'px', top: hostMenu.y + 'px' }">
-        <div class="tp-menu-head">{{ hostMenu.host.name }}</div>
-        <button @click="copyHostConfig">
-          <span>{{ tr('复制配置') }}</span>
-          <small>{{ tr('可直接粘进 ~/.ssh/config') }}</small>
-        </button>
-      </div>
-    </template>
 
-    <SerialDialog v-if="serialDialog" :last="serialLast"
-                  @close="serialDialog = false"
-                  @open="(cfg: SerialConfig) => { serialDialog = false; serialLast = cfg; connectSerial(cfg) }"
-                  @notify="(m: string) => emit('notify', m)" />
+    <CreateDialog v-if="createOpen" :kind="createKind" :host="dialogHost"
+                  :peers="props.state?.peers ?? []" :groups="knownGroups" :serial-last="serialLast"
+                  @close="createOpen = false"
+                  @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
+                  @trusted="loadHosts()"
+                  @remove="onHostRemove"
+                  @serial="onSerialOpen" />
 
     <SshHostDialog v-if="dialogOpen" :host="dialogHost" :peers="props.state?.peers ?? []"
                    :groups="knownGroups"
                    @close="dialogOpen = false"
                    @saved="onHostSaved" @notify="(m: string) => emit('notify', m)"
-                   @trusted="loadHosts()" />
+                   @trusted="loadHosts()"
+                   @remove="onHostRemove" />
 
     <SshAuthPrompt v-if="authAsk" :host="authAsk.host" :kind="authAsk.kind"
                    :message="authAsk.message"
@@ -1510,6 +1467,8 @@ function fmtSize(n: number): string {
 .hp-act:hover { background: var(--surface-3); }
 .hp-act b { font-size: 11.5px; font-weight: 600; }
 .hp-act.quick b { color: var(--brand); }
+/* 「新建」后面那句说明：只是提示里面包含 SSH 和串口，不抢标题 */
+.hp-act-note { margin-left: auto; font-size: 10px; color: var(--faint); }
 .hp-ico {
   width: 16px; height: 16px; flex: none; display: flex; align-items: center;
   justify-content: center; color: var(--faint);
@@ -1555,6 +1514,9 @@ function fmtSize(n: number): string {
 .hp-more.line svg { fill: none; stroke: currentColor; }
 .hp-row.on .hp-more, .hp-row:hover .hp-more { display: flex; }
 .hp-more:hover { background: var(--line-soft); color: var(--text); }
+/* 连接是这一行唯一的主动作，不能等鼠标移上来才出现 */
+.hp-more.play { display: flex; }
+.hp-row:hover .hp-more.play { color: var(--brand); }
 .hp-empty { padding: 18px 10px 20px; text-align: center; color: var(--faint); font-size: 11.5px; }
 .hp-foot {
   display: flex; gap: 12px; padding: 7px 12px;
@@ -1702,24 +1664,4 @@ function fmtSize(n: number): string {
 }
 
 /* 复制连接信息的小菜单：和标签右键菜单同一套观感 */
-.tp-menu {
-  position: fixed; z-index: 41; width: 178px;
-  background: var(--surface); border: 1px solid var(--line);
-  border-radius: 9px; padding: 4px; box-shadow: var(--shadow-pop);
-}
-.tp-menu-head {
-  padding: 5px 9px 6px; font-size: 10.5px; color: var(--faint);
-  border-bottom: 1px solid var(--line-soft); margin-bottom: 3px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.tp-menu button {
-  display: block; width: 100%; text-align: left; border: 0; background: transparent;
-  padding: 7px 9px; border-radius: 6px; cursor: pointer;
-  font-size: 11.5px; color: var(--text); line-height: 1.35;
-}
-.tp-menu button:hover { background: var(--surface-3); }
-.tp-menu button small {
-  display: block; margin-top: 2px; font-size: 10px; color: var(--faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
 </style>

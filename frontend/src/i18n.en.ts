@@ -1456,7 +1456,15 @@ export const EN: Record<string, Translation> = {
   '关闭左侧': 'Close to the left',
   '关闭右侧': 'Close to the right',
   '搜索服务器，或输入 用户名@地址': 'Search servers, or type user@address',
-  '新建服务器': 'New server',
+  '新建': 'New',
+  'SSH 或串口': 'SSH or serial',
+  'SSH 服务器': 'SSH server',
+  '选一种连接方式，填完就能连': 'Pick a connection type and fill in the details',
+  '点一下编辑': 'Click to edit',
+  '复制成新的连接': 'Copy as a new connection',
+  '已复制为「{name}」': 'Copied as "{name}"',
+  '地址是空的': 'Address is empty',
+  '已复制整份配置': 'Copied the whole config',
   '没有匹配的服务器': 'No matching server',
   '还没有服务器，先新建一台': 'No servers yet, add one first',
 
@@ -1481,9 +1489,6 @@ export const EN: Record<string, Translation> = {
   '读不到串口列表：': "Couldn't list serial ports: ",
   '先选一个串口': 'Pick a serial port first',
   '复制配置': 'Copy config',
-  '可直接粘进 ~/.ssh/config': 'Paste straight into ~/.ssh/config',
-  '整份配置': 'the whole config',
-  '已复制 ': 'Copied ',
   '从已有分组里选': 'Pick from existing groups',
 
   // ---------- 数据传输 ----------
