@@ -271,8 +271,10 @@ async function uninstallHelper() {
       </div>
     </div>
 
-    <!-- 内核在跑就只留一行状态；出问题（没装 / 装了没跑 / 指向旧路径）才展开整块 -->
-    <div v-if="helper?.running" class="card tight row" style="margin-bottom:14px">
+    <!-- 内核在跑就只留一行状态；出问题（没装 / 装了没跑 / 指向旧路径）才展开整块。
+         Windows 上「运行中」等于「本进程是管理员」，没配登录自启也会满足，
+         所以还要看 installed：没装过就没有东西可移除。 -->
+    <div v-if="helper?.running && helper?.installed" class="card tight row" style="margin-bottom:14px">
       <span style="font-size:11.5px">{{ t('内核') }}</span>
       <span class="tag green">{{ t('运行中') }}</span>
       <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('建虚拟网卡、改路由都不会再弹授权') }}</span>

@@ -135,9 +135,19 @@ func UninstallHelper() error {
 		}
 		return nil
 	}
-	out, err := hiddenCommand("schtasks", "/Delete", "/F", "/TN", winTaskName).CombinedOutput()
-	if err != nil {
-		return lang.Errf("删除登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
+	// 任务可能压根没装（设置页在「以管理员运行但没配登录自启」时也会露移除），
+	// 也可能被用户自己在任务计划程序里删了。这两种情况下 schtasks /Delete
+	// 会回一句「系统找不到指定的文件」——本地化过的系统错误，不是移除失败。
+	if winTaskExists() {
+		if out, err := hiddenCommand("schtasks", "/Delete", "/F", "/TN", winTaskName).CombinedOutput(); err != nil {
+			// 删的瞬间被别的东西删掉也会走到这里，复查一次再决定报不报
+			if winTaskExists() {
+				return lang.Errf("删除登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out)))
+			}
+			log.Printf("[helper] 任务已不存在，按移除成功处理：%s", strings.TrimSpace(decodeConsole(out)))
+		}
+	} else {
+		log.Printf("[helper] 没有登录自启任务，只清残留文件")
 	}
 	_ = os.Remove(helperInstallExe())
 	_ = os.Remove(helperTargetFile())
