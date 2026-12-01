@@ -550,7 +550,7 @@ function clearLog() {
       <div class="devbar">
         <div class="dev">
           <span class="dot" :class="target ? 'ok' : 'off'"></span>
-          <input v-model="target" class="devip mono" :placeholder="tr('对方地址，或从右边选一台')" spellcheck="false" />
+          <input v-model="target" class="devip mono" :placeholder="tr('对方地址，换过端口就写 100.x:4160')" spellcheck="false" />
           <button v-if="peers.length" class="devcaret" :title="tr('在线设备')" @click="peerMenu = !peerMenu">▾</button>
           <div v-if="peerMenu" class="peermenu">
             <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">

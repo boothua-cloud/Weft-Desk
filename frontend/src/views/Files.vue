@@ -28,6 +28,8 @@ const listening = computed(() => !!state.value?.listening)
 const headLabel = computed(() => {
   const s = state.value
   if (!s?.enabled) return t('不接收')
+  // 监听成功不等于别人发得进来：Windows 防火墙没放行时包在 TCP 之前就没了
+  if (s.firewall) return t('防火墙没放行 {port}', { port: s.port })
   if (s.listening) return t('正在接收')
   return s.error ? t('接收端没起来') : t('等隧道连上')
 })
@@ -262,7 +264,10 @@ onUnmounted(() => {
         </div>
 
         <p class="fx-hint">
-          <template v-if="!listening && state?.enabled && state?.error">
+          <template v-if="state?.firewall">
+            {{ state.firewall }}
+          </template>
+          <template v-else-if="!listening && state?.enabled && state?.error">
             {{ t('接收端没起来：{e}', { e: state.error }) }}
           </template>
           <template v-else-if="!listening && state?.enabled">

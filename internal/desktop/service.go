@@ -49,6 +49,9 @@ type WeftService struct {
 	prefsHook func(model.Config)
 	// revealHook 把启动时隐藏的主窗口显示出来，由前端在启动画面画好后调用。
 	revealHook func()
+	// showWindowHook 把主窗口叫到前面，用于「有人来请求同步」。与 revealHook
+	// 的区别是不止执行一次：窗口收起来之后还得再叫得回来。
+	showWindowHook func()
 	// devToolsHook 打开主窗口的 WebView 检查器。
 	devToolsHook func()
 	// autoPending 表示启动时的自动连接还没结束，界面据此显示加载态。
@@ -149,6 +152,17 @@ func (s *WeftService) RevealWindow() error {
 	return nil
 }
 
+// bringToFront 把主窗口叫到前面。窗口关掉只是收起来（macOS 点红叉、装了托盘
+// 的 Windows 点叉都是），确认框会弹在看不见的地方，那台设备就一直等到超时。
+func (s *WeftService) bringToFront() {
+	s.mu.Lock()
+	hook := s.showWindowHook
+	s.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+}
+
 func New(store *store.Store) *WeftService {
 	cfg, err := store.GetConfig()
 	if err != nil {
@@ -170,6 +184,9 @@ func New(store *store.Store) *WeftService {
 		if app != nil {
 			app.Event.Emit("weft:sync-request", req)
 		}
+		// 窗口收着的时候确认框弹在看不见的地方，对方只能干等到超时。
+		// 有人要读或写本机数据，这时候打断用户是应该的。
+		s.bringToFront()
 	})
 	// 别人往本机写完数据（网络传输、配置文件导入）要告诉界面。
 	// 端口转发和应用书签靠 3 秒一次的轮询自己会更新，终端服务器是单独的

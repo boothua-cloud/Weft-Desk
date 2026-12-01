@@ -81,7 +81,7 @@ func TestPullRejectsWrongToken(t *testing.T) {
 	defer srv.Close()
 
 	local := New(testStore(t), func() string { return "" }, func() (string, string) { return "", "self" }, nil)
-	if _, err := local.Pull(srv.URL, "AAAA-BBBB-CCCC-DDDD", nil, nil); err == nil || err.Error() != "同步码不对" {
+	if _, err := local.Pull(srv.URL, "AAAA-BBBB-CCCC-DDDD", nil, nil); err == nil || err.Error() != "同步码不对，或者这次授权已经过期" {
 		t.Fatalf("应当报「同步码不对」，实际：%v", err)
 	}
 }
@@ -283,6 +283,10 @@ func TestURLAddsPort(t *testing.T) {
 		"http://peer.example:4160/":   "http://peer.example:4160",
 		"peer.example/path/ignored":   "http://peer.example:4160",
 		"http://peer.example:4160/v1": "http://peer.example:4160",
+		// 裸 IPv6 含冒号但不是端口，不能因此漏补端口
+		"fd7a:115c:a1e0::1":      "http://[fd7a:115c:a1e0::1]:4160",
+		"[fd7a:115c:a1e0::1]":    "http://[fd7a:115c:a1e0::1]:4160",
+		"[fd7a:115c:a1e0::1]:80": "http://[fd7a:115c:a1e0::1]:80",
 	}
 	for in, want := range cases {
 		got, err := URL(in)

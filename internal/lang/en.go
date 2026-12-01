@@ -445,6 +445,7 @@ var en = map[string]string{
 	"系统不允许连 %s（防火墙规则或权限问题）":  "The system does not allow connecting to %s (firewall rules or permissions)",
 	"连不上 %s：%s":              "Could not connect to %s: %s",
 	"同步码不对":                  "Wrong sync code",
+	"同步码不对，或者这次授权已经过期":      "Wrong sync code, or the one-off approval has expired",
 	"内容读不出来: %s":             "Could not read the body: %s",
 	"生成请求编号失败":               "Could not generate a request id",
 	"这边还有没处理的请求，等一会儿再试":      "There is still an unanswered request on this side, try again in a moment",

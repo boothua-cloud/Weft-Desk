@@ -209,6 +209,7 @@ func Run(opt Options) error {
 	svc.mu.Lock()
 	svc.prefsHook = func(cfg model.Config) { ui.applyTray(cfg.MinimizeToTray) }
 	svc.revealHook = ui.reveal
+	svc.showWindowHook = ui.showWindow
 	svc.devToolsHook = func() {
 		if w != nil {
 			w.OpenDevTools()

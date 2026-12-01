@@ -431,6 +431,8 @@ export interface FileXferState {
   enabled: boolean; listening: boolean; error?: string
   port: number; inbox: string; self: string
   peers: FilePeer[]; items: FileXfer[]
+  // 只在 Windows 上有值：防火墙没放行端口时对端发不过来
+  firewall?: string
 }
 // 服务发现：扫的是 tailnet 里在线设备的常见端口
 export interface ScanOpen { port: number; service: string; kind: string; ms: number }

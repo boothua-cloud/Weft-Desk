@@ -64,6 +64,9 @@ func (s *WeftService) GetFileXfer() (string, error) {
 	if srv != nil {
 		st.Listening, st.Error = srv.State()
 	}
+	if st.Enabled {
+		st.Firewall = ensureInbound(st.Port)
+	}
 	if eng != nil {
 		_, st.Self, _ = eng.Status()
 		self := eng.TailnetUser()
@@ -271,11 +274,19 @@ func (s *WeftService) watchListeners() {
 		if !connected {
 			continue
 		}
+		// 隧道换过地址（换 tailnet、节点删了重加）之后，旧监听还挂在那儿，
+		// 界面一路显示「正在监听」，对端按新地址连过来却是超时。
+		selfIP, _ := s.selfPlace()
 
 		if xsrv != nil {
 			want := s.fileXferOn()
 			listening, _ := xsrv.State()
+			bound := xsrv.BoundIP()
 			switch {
+			case want && listening && movedAddr(bound, selfIP):
+				log.Printf("[xfer] 本机地址从 %s 变成 %s，重新绑定", bound, selfIP)
+				s.stopXferServer()
+				s.startXferServer()
 			case want && !listening && !xsrv.Pending():
 				log.Printf("[xfer] 接收端没在监听，重新拉起")
 				s.startXferServer()
@@ -286,7 +297,12 @@ func (s *WeftService) watchListeners() {
 
 		if ssrv != nil {
 			listening, _ := ssrv.State()
+			bound := ssrv.BoundIP()
 			switch {
+			case syncOn && listening && movedAddr(bound, selfIP):
+				log.Printf("[sync] 本机地址从 %s 变成 %s，重新绑定", bound, selfIP)
+				ssrv.Stop()
+				s.startSyncServer()
 			case syncOn && !listening && !ssrv.Pending():
 				log.Printf("[sync] 接收端没在监听，重新拉起")
 				s.startSyncServer()
@@ -295,6 +311,12 @@ func (s *WeftService) watchListeners() {
 			}
 		}
 	}
+}
+
+// movedAddr 判断监听绑的地址是不是已经过期。两边都非空且不一样才算：
+// 隧道正在切换时 Status 可能一时报不出地址，那时不该动它。
+func movedAddr(bound, now string) bool {
+	return bound != "" && now != "" && bound != now
 }
 
 func (s *WeftService) stopXferServer() {

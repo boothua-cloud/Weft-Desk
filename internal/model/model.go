@@ -433,6 +433,9 @@ type FileXferState struct {
 	Self      string     `json:"self"`
 	Peers     []FilePeer `json:"peers"`
 	Items     []FileXfer `json:"items"`
+	// Firewall 同 SyncInfo：只在 Windows 上有值，端口没被防火墙放行时
+	// 发文件连不上，而这边看着一切正常
+	Firewall string `json:"firewall,omitempty"`
 }
 
 // ForwardRule 一条固定本地端口映射。LocalPort 持久化，重启 App 不变，

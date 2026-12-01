@@ -111,6 +111,11 @@ func (u *appUI) showWindow() {
 	if u.win == nil {
 		return
 	}
+	// 最小化的窗口 IsVisible 仍然是 true，只 Show 不会把它还原出来，
+	// 看着就像点了没反应。
+	if u.win.IsMinimised() {
+		u.win.UnMinimise()
+	}
 	if !u.win.IsVisible() {
 		u.win.Show()
 	}

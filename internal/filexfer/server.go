@@ -61,6 +61,9 @@ type Server struct {
 	ln     net.Listener
 	srv    *http.Server
 	err    string
+	// addr 是当前监听绑定的地址。隧道换过地址后旧监听还在，但那个地址
+	// 已经不属于本机，需要按它判断要不要重绑。
+	addr string
 	// gen 是启动代次。每次 Start/Stop 都加一，用来判定一次还在等待中的
 	// 启动是否已经被后来的替换掉，避免旧的那次失败时把新状态覆盖掉。
 	gen int
@@ -120,6 +123,10 @@ func (s *Server) Start(port int) {
 			return
 		}
 		s.ln, s.srv = ln, srv
+		s.addr = ""
+		if a, ok := ln.Addr().(*net.TCPAddr); ok {
+			s.addr = a.IP.String()
+		}
 		s.mu.Unlock()
 		log.Printf("[xfer] 已在 tailnet 监听 :%d", port)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -138,6 +145,7 @@ func (s *Server) fail(gen int, err error) {
 	log.Printf("[xfer] 监听失败: %v", err)
 	s.err = err.Error()
 	s.ln, s.srv, s.cancel = nil, nil, nil
+	s.addr = ""
 	s.mu.Unlock()
 }
 
@@ -145,6 +153,7 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	cancel, h, ln := s.cancel, s.srv, s.ln
 	s.cancel, s.srv, s.ln = nil, nil, nil
+	s.addr = ""
 	s.gen++
 	s.mu.Unlock()
 	if cancel != nil {
@@ -170,6 +179,13 @@ func (s *Server) Pending() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cancel != nil && s.ln == nil
+}
+
+// BoundIP 返回当前监听绑在哪个地址上，没在监听时是空串。
+func (s *Server) BoundIP() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addr
 }
 
 func (s *Server) Mux() http.Handler {

@@ -61,6 +61,9 @@ type Server struct {
 	srv    *http.Server
 	cancel context.CancelFunc
 	err    string
+	// addr 是当前监听绑定的地址。隧道重新分配地址后旧监听还挂着，但那个
+	// 地址已经不属于本机了，需要按它判断要不要重绑。
+	addr string
 	// gen 是启动代次，用来判定一次还在等待中的启动是否已被后来的替换，
 	// 免得旧的那次失败时把新状态覆盖掉。与 filexfer 里同名同义。
 	gen int
@@ -156,6 +159,10 @@ func (s *Server) Start(port int) {
 			return
 		}
 		s.ln, s.srv = ln, srv
+		s.addr = ""
+		if a, ok := ln.Addr().(*net.TCPAddr); ok {
+			s.addr = a.IP.String()
+		}
 		s.mu.Unlock()
 		log.Printf("[sync] 已在 tailnet 监听 :%d", port)
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -173,6 +180,7 @@ func (s *Server) fail(gen int, err error) {
 	log.Printf("[sync] 监听失败: %v", err)
 	s.err = err.Error()
 	s.ln, s.srv, s.cancel = nil, nil, nil
+	s.addr = ""
 	s.mu.Unlock()
 }
 
@@ -180,6 +188,7 @@ func (s *Server) Stop() {
 	s.mu.Lock()
 	cancel, h, ln := s.cancel, s.srv, s.ln
 	s.cancel, s.srv, s.ln = nil, nil, nil
+	s.addr = ""
 	s.gen++
 	s.mu.Unlock()
 	if cancel != nil {
@@ -204,6 +213,15 @@ func (s *Server) Pending() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cancel != nil && s.ln == nil
+}
+
+// BoundIP 返回当前监听绑在哪个地址上，没在监听时是空串。
+// 调用方拿它和本机现在的 tailnet 地址比对：不一致说明隧道换过地址，
+// 旧监听已经收不到东西了。
+func (s *Server) BoundIP() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addr
 }
 
 // ---------- 同步码 ----------
@@ -268,7 +286,9 @@ func (s *Server) Mux() http.Handler {
 func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.authed(r) {
-			writeErr(w, http.StatusUnauthorized, lang.T("同步码不对"))
+			// 「点同意」拿到的通行证也会走这条路，所以不能只说同步码不对：
+			// 挑条目挑过 5 分钟才点取回，看到「同步码不对」会去翻密码
+			writeErr(w, http.StatusUnauthorized, lang.T("同步码不对，或者这次授权已经过期"))
 			return
 		}
 		next(w, r)
@@ -928,6 +948,21 @@ func (s *Server) ask(target, kind string, scopes, keys []string) (string, error)
 	return "", lang.Errf("对方一直没确认，这次同步取消了")
 }
 
+// doClient 是所有对端请求共用的连接池。之前每发一次请求就新建一个 Client，
+// 连接不复用，对端每次都要重新握手。
+//
+// 连接超时单独压到 8 秒：对方防火墙把包丢掉的时候 SYN 要一直等到总超时才
+// 判失败，界面上就是转半分钟才报「连不上」。长轮询的等待用的是已经建好的
+// 连接，不受这条影响，30 秒的总超时对它仍然够用。
+var doClient = &http.Client{
+	Timeout: 30 * time.Second,
+	Transport: &http.Transport{
+		DialContext:     (&net.Dialer{Timeout: 8 * time.Second}).DialContext,
+		MaxIdleConns:    8,
+		IdleConnTimeout: 90 * time.Second,
+	},
+}
+
 // do 发一次请求。地址可以是 100.x、MagicDNS 名，带不带端口都行；
 // path 由数据项决定，token 为同步码或临时通行证。
 func (s *Server) do(method, target, path, token string, body []byte) ([]byte, error) {
@@ -952,9 +987,7 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// 超时要比长轮询的 wait 长：那一头可能挂着 20 秒等本机点确认
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Do(req)
+	resp, err := doClient.Do(req)
 	if err != nil {
 		// 超时和「拒绝」的成因完全相反，得分开说：超时是包到了但没人应，
 		// 十有八九被那台的防火墙丢了（Windows 默认就是这样）；拒绝是端口上
@@ -1019,8 +1052,13 @@ func URL(target string) (string, error) {
 	if i := strings.IndexByte(t, '/'); i >= 0 {
 		t = t[:i]
 	}
-	if !strings.Contains(t, ":") {
-		t = net.JoinHostPort(t, strconv.Itoa(appinfo.DefaultSyncPort))
+	// 带端口的原样用。不能用「含冒号就算有端口」判断：裸 IPv6 地址
+	// （fd7a:115c::1）也含冒号，那样会漏补端口，最后请求根本没发出去。
+	if _, _, err := net.SplitHostPort(t); err != nil {
+		// 写成 [fd7a::1] 却没带端口的，先脱掉方括号再交给 JoinHostPort，
+		// 否则会拼成 [[fd7a::1]]:4160
+		host := strings.TrimSuffix(strings.TrimPrefix(t, "["), "]")
+		t = net.JoinHostPort(host, strconv.Itoa(appinfo.DefaultSyncPort))
 	}
 	return scheme + "://" + t, nil
 }
