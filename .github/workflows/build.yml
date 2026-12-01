@@ -64,6 +64,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="${APP_VERSION}"; fi
           echo "VER=$V" >> $GITHUB_ENV
           echo "版本号: $V"
+          # 版本号只有 internal/appinfo 一处，构建前按 tag 对齐一次。
+          # 靠人发版时手改，漏一次就会「更新装上了、界面还是旧版本号」，
+          # 看着像没更新成功。BSD/GNU 的 sed 都认 -i.bak 这种写法。
+          sed -i.bak 's|^var Version = ".*"|var Version = "'"$V"'"|' internal/appinfo/appinfo.go
+          rm -f internal/appinfo/appinfo.go.bak
+          grep -m1 '^var Version' internal/appinfo/appinfo.go
 
       - name: 系统依赖
         run: |
@@ -123,6 +129,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="${APP_VERSION}"; fi
           echo "VER=$V" >> $GITHUB_ENV
           echo "版本号: $V"
+          # 版本号只有 internal/appinfo 一处，构建前按 tag 对齐一次。
+          # 靠人发版时手改，漏一次就会「更新装上了、界面还是旧版本号」，
+          # 看着像没更新成功。BSD/GNU 的 sed 都认 -i.bak 这种写法。
+          sed -i.bak 's|^var Version = ".*"|var Version = "'"$V"'"|' internal/appinfo/appinfo.go
+          rm -f internal/appinfo/appinfo.go.bak
+          grep -m1 '^var Version' internal/appinfo/appinfo.go
 
       - uses: actions/setup-go@v5
         with:
@@ -197,6 +209,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="${APP_VERSION}"; fi
           echo "VER=$V" >> $GITHUB_ENV
           echo "版本号: $V"
+          # 版本号只有 internal/appinfo 一处，构建前按 tag 对齐一次。
+          # 靠人发版时手改，漏一次就会「更新装上了、界面还是旧版本号」，
+          # 看着像没更新成功。BSD/GNU 的 sed 都认 -i.bak 这种写法。
+          sed -i.bak 's|^var Version = ".*"|var Version = "'"$V"'"|' internal/appinfo/appinfo.go
+          rm -f internal/appinfo/appinfo.go.bak
+          grep -m1 '^var Version' internal/appinfo/appinfo.go
 
       - name: 安装 wails3
         shell: bash
@@ -325,6 +343,12 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then V="${GITHUB_REF_NAME#v}"; else V="${APP_VERSION}"; fi
           echo "VER=$V" >> $GITHUB_ENV
           echo "版本号: $V"
+          # 版本号只有 internal/appinfo 一处，构建前按 tag 对齐一次。
+          # 靠人发版时手改，漏一次就会「更新装上了、界面还是旧版本号」，
+          # 看着像没更新成功。BSD/GNU 的 sed 都认 -i.bak 这种写法。
+          sed -i.bak 's|^var Version = ".*"|var Version = "'"$V"'"|' internal/appinfo/appinfo.go
+          rm -f internal/appinfo/appinfo.go.bak
+          grep -m1 '^var Version' internal/appinfo/appinfo.go
 
       - name: 构建并合成 universal 包
         # 两种芯片各编一份再 lipo 合起来，用户不用挑架构，自动更新也只管一个包。

@@ -27,6 +27,19 @@ var Version = "1.1.2"
 // 比如 `weft upgrade` 只该换服务器版，桌面版的更新走界面里那套。
 var Headless = false
 
+// UpdateHelperEnv 是 Wails 更新助手用的环境变量。
+//
+// 自动更新不额外发一个替换程序，而是把同一条命令再启动一次，靠这个变量
+// 让新进程改走「等旧进程退出 → 替换文件 → 重新拉起」的分支。
+// 名字取自 Wails 的 updater 包，改那边就得跟着改。
+const UpdateHelperEnv = "WAILS_UPDATER_HELPER"
+
+// InUpdateHelper 判断自己是不是那个助手进程。
+//
+// 启动流程里必须在单实例检查之前问一句：助手启动时旧进程还活着，锁正被占着，
+// 按普通启动处理会直接退出，更新就永远装不上。
+func InUpdateHelper() bool { return os.Getenv(UpdateHelperEnv) == "1" }
+
 // DefaultSyncPort 是应用书签同步服务的默认端口。
 const DefaultSyncPort = 4160
 

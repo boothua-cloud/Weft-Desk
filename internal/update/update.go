@@ -210,11 +210,22 @@ func (m *Manager) PreviewEnabled() bool {
 
 // archSuffix 是本进程所在的 CPU 架构，产物文件名里带的就是这个（amd64 / arm64）。
 // 挑包时必须对上：给 arm64 机器下一个 amd64 的二进制，装完起不来。
+//
+// 只给没有 CheckRequest 的路径用（比如手动下载安装包）。更新包本身要按
+// req.Arch 挑：框架允许调用方覆盖平台和架构，那时候本进程的架构不作数。
 func archSuffix() string {
 	if runtime.GOARCH == "" {
 		return "amd64"
 	}
 	return runtime.GOARCH
+}
+
+// wantArch 取这次检查该按哪个架构挑包，缺省才退回本进程。
+func wantArch(req updater.CheckRequest) string {
+	if req.Arch != "" {
+		return req.Arch
+	}
+	return archSuffix()
 }
 
 // pickUpdateAsset 决定每个平台下载哪个附件。
@@ -236,7 +247,7 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 		// 更新包里只有一个 weft.exe，架构必须对上：arm64 机器去下 amd64 的
 		// 二进制，装完直接起不来。
 		if i := pick(func(n string) bool {
-			return strings.HasSuffix(n, "-windows-"+archSuffix()+"-update.zip")
+			return strings.HasSuffix(n, "-windows-"+wantArch(req)+"-update.zip")
 		}); i >= 0 {
 			return i
 		}
@@ -269,6 +280,8 @@ func (m *Manager) CheckUpdate() (string, error) {
 
 func (m *Manager) checkUpdate() UpdateStatus {
 	st := UpdateStatus{CurrentVersion: appinfo.Version, State: "idle", Preview: m.PreviewEnabled()}
+	log.Printf("[update] 检查更新：当前 v%s，平台 %s/%s，预览=%v",
+		appinfo.Version, runtime.GOOS, runtime.GOARCH, st.Preview)
 	up := m.updater()
 	if up == nil {
 		st.State = "error"
@@ -286,6 +299,7 @@ func (m *Manager) checkUpdate() UpdateStatus {
 	if err != nil {
 		// 发布里没有可替换的附件，或者网络抖动。退回直接查 GitHub API：
 		// 至少让用户看到「有新版本」并能手动下载，而不是只看到一句报错。
+		log.Printf("[update] 查更新包失败，改查发布信息：%v", err)
 		st.CanAutoUpdate = false
 		st.ManualReason = ""
 		if latest, ferr := fetchLatest(ctx, st.Preview); ferr == nil && latest != nil {
@@ -307,11 +321,14 @@ func (m *Manager) checkUpdate() UpdateStatus {
 		return st
 	}
 	if rel == nil {
+		log.Printf("[update] 已是最新（v%s）", appinfo.Version)
 		st.State = "latest"
 		return st
 	}
 
 	m.setRelease(rel)
+	log.Printf("[update] 发现新版 v%s，更新包 %s（%d 字节），可自动安装=%v",
+		rel.Version, rel.Artifact.Filename, rel.Artifact.Size, st.CanAutoUpdate)
 	st.HasUpdate = true
 	st.State = "available"
 	st.LatestVersion = rel.Version
@@ -334,8 +351,10 @@ func (m *Manager) DownloadUpdate() (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
+	log.Printf("[update] 开始下载更新包")
 	if err := up.DownloadAndInstall(ctx); err != nil {
-		return "", err
+		log.Printf("[update] 下载失败：%v", err)
+		return "", downloadErr(err)
 	}
 	m.mu.Lock()
 	m.ready = true
@@ -343,6 +362,25 @@ func (m *Manager) DownloadUpdate() (string, error) {
 	log.Printf("[update] 新版已暂存，等待重启安装")
 	st := m.statusSnapshot()
 	return jsonString(st), nil
+}
+
+// downloadErr 把下载阶段的网络错误翻成能照着办的话。
+//
+// GitHub 的 API 和附件不是同一个域名：api.github.com 常能通，附件却要经
+// github.com 跳一次到 objects.githubusercontent.com。代理只放行了前者时，
+// 检查更新一切正常，一点下载就 502 —— 直接把这串英文抛给用户，只会以为是
+// 程序坏了。
+func downloadErr(err error) error {
+	s := strings.ToLower(err.Error())
+	netish := []string{"bad gateway", "502", "503", "connection reset",
+		"connection refused", "timeout", "deadline exceeded", "no such host",
+		"tls handshake", "unexpected eof", "broken pipe"}
+	for _, k := range netish {
+		if strings.Contains(s, k) {
+			return lang.Errf("下载被网络中断了（%s）。多半是代理或网络拦了 GitHub 的下载地址，换个节点再试，或者到发布页手动下载", err.Error())
+		}
+	}
+	return err
 }
 
 // ApplyUpdate 用后台助手替换旧文件并重新拉起应用。调用后本进程会退出。

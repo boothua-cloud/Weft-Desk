@@ -17,3 +17,7 @@ func runDesktop() error {
 }
 
 func maybeRunDiag() bool { return false }
+
+// runUpdateHelper 在无界面构建里没有意义：服务器版不带 Wails 更新器，
+// 升级走 `weft upgrade`。
+func runUpdateHelper() {}

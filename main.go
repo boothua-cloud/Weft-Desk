@@ -25,6 +25,16 @@ func main() {
 
 	setupLogFile()
 
+	// 更新助手：Wails 把同一条命令再启动一次，让它在旧进程退出后替换文件。
+	// 这一支必须排在单实例检查和数据库打开之前 —— 助手启动时旧进程还活着，
+	// 按普通启动走下去会被互斥体挡回去（Windows），或者先去抢正被占用的
+	// SQLite（三平台都这样），主进程等不到就绪信号，只能报更新失败。
+	if appinfo.InUpdateHelper() {
+		log.Printf("[boot] 以更新助手身份启动，等旧进程退出后替换文件")
+		runUpdateHelper()
+		return
+	}
+
 	// 菜单栏左上角的应用名。必须在 NSApplication 创建之前设置：
 	// 系统在启动时就把进程名写进了菜单标题，之后再改不会生效。
 	setPlatformAppName("云栈")
@@ -42,6 +52,8 @@ func main() {
 	// 同一个 SQLite 文件、同一个 tsnet 状态目录。
 	// 提权重启（--elevate-connect）是替换上一个进程：旧进程正在退出并已交锁，
 	// 这里短暂等待接管即可，不能直接判定「已有实例」。
+	//
+	// 更新助手在同一条命令的第二次启动里由上面那一支接管，走不到这里。
 	if engine.IsReplaceLaunch() {
 		if !engine.AcquireSingleInstanceWait(6 * time.Second) {
 			log.Printf("[boot] 提权重启后仍没能接管单实例锁，退出")
