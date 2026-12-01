@@ -2557,6 +2557,8 @@ export const EN: Record<string, Translation> = {
   '数据怎么出去': 'Where the data goes',
   '只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。':
     'Nothing leaves the machine until you press send. Device lists, policy and probe results are stripped of credentials locally first; private keys, passwords and tokens are always blocked.',
+  '为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。':
+    'When it checks a port for you, it really opens one TCP connection to that device, same as pressing check on the diagnose page.',
   '对话只存在本机，不上传，也不用来训练。':
     'Conversations stay on this machine. They are not uploaded and not used for training.',
   '最近的对话': 'Recent conversations',

@@ -274,7 +274,7 @@ function close() {
 </script>
 
 <template>
-  <aside class="ai-panel" :class="{ on: open }" v-show="open" aria-label="内置助手">
+  <aside class="ai-panel" :class="{ on: open }" aria-label="内置助手">
     <header class="ai-head">
       <span class="ai-mark">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
@@ -359,6 +359,7 @@ function close() {
         <div class="ai-note">
           <b>{{ t('数据怎么出去') }}</b>
           <p>{{ t('只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。') }}</p>
+          <p>{{ t('为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。') }}</p>
           <p>{{ t('对话只存在本机，不上传，也不用来训练。') }}</p>
         </div>
       </div>
@@ -492,9 +493,10 @@ function close() {
   box-shadow: var(--shadow-pop);
   z-index: 45; overflow: hidden;
   opacity: 0; transform: translateX(14px);
-  transition: opacity .16s ease, transform .16s ease;
+  visibility: hidden; pointer-events: none;
+  transition: opacity .16s ease, transform .16s ease, visibility .16s;
 }
-.ai-panel.on { opacity: 1; transform: none; }
+.ai-panel.on { opacity: 1; transform: none; visibility: visible; pointer-events: auto; }
 
 .ai-head {
   display: flex; align-items: center; gap: 10px;

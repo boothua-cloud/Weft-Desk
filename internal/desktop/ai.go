@@ -222,13 +222,9 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 	if sessionID == "" {
 		sessionID = newAIID()
 	}
-	title := ""
-	if prev, err := s.store.ListAIMessages(sessionID, 1); err == nil && len(prev) == 0 {
-		title = shortTitle(text)
-	}
-	if title == "" {
-		title = shortTitle(text)
-	}
+	// 标题取第一句用户消息的前 24 字。UpsertAISession 只在插入时写标题，
+	// 后面再问什么都保留最开始那个话题。
+	title := shortTitle(text)
 	_ = s.store.UpsertAISession(sessionID, title)
 	_ = s.store.SaveAIMessage(sessionID, ai.RoleUser, text, nil, nil)
 
@@ -445,6 +441,9 @@ func aiToolDefs() []ai.Tool {
 // runAITool 执行一次工具调用。任何失败都变成一段文字返回给模型，
 // 而不是中断整个对话：模型看到「查不到」能换个方法，用户也能看到卡在哪。
 func (s *WeftService) runAITool(ctx context.Context, name, rawArgs string) toolOutcome {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var args struct {
 		Name  string `json:"name"`
 		Port  int    `json:"port"`
@@ -898,12 +897,12 @@ func (s *WeftService) AIDelete(sessionID string) error {
 }
 
 // AIClear 清空全部对话与出口记录。设置里的「删除全部记录」。
+// 两样一起清：只清对话、留着「已外发 N 次」，看起来像没删干净。
 func (s *WeftService) AIClear() error {
 	if err := s.store.ClearAISessions(); err != nil {
 		return err
 	}
-	_ = s.store.SetKV("ai.sent.reset", time.Now().Format(time.RFC3339))
-	return nil
+	return s.store.ClearAISendLog()
 }
 
 // AISendLog 返回外发记录，供用户自查。

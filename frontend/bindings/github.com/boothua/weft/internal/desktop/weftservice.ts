@@ -30,6 +30,7 @@ export function AIChat(raw: string): $CancellablePromise<string> {
 
 /**
  * AIClear 清空全部对话与出口记录。设置里的「删除全部记录」。
+ * 两样一起清：只清对话、留着「已外发 N 次」，看起来像没删干净。
  */
 export function AIClear(): $CancellablePromise<void> {
     return $Call.ByID(290874412);

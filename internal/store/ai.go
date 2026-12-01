@@ -125,6 +125,12 @@ func (s *Store) ClearAISessions() error {
 	return err
 }
 
+// ClearAISendLog 清掉全部出口记录，和 ClearAISessions 一起用。
+func (s *Store) ClearAISendLog() error {
+	_, err := s.db.Exec(`DELETE FROM ai_send_log`)
+	return err
+}
+
 // AddAISendLog 记一次外发。这条记录不含任何内容原文，只有「发了哪几类字段」，
 // 所以即使库文件泄露也还原不出对话。
 func (s *Store) AddAISendLog(sessionID, modelName, endpoint, tools, fields string, blocked, prompt, complete int) error {
