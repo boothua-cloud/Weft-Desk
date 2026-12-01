@@ -2581,7 +2581,21 @@ export const EN: Record<string, Translation> = {
   // ---------- 内置助手 ----------
   '助手': 'Assistant',
   '内置助手': 'Built-in assistant',
+  '右下角那颗': 'The star button in the bottom right corner',
+  '星形按钮': 'star button',
+  '随时能点，切到哪一页它都在。按': 'is always there, whichever page you are on. Press',
+  '一样能开，再按一次收起，键位在设置里可以改。':
+    'to open the drawer, and again to close it. You can rebind it in settings.',
+  '第一次用要先填 Key：抽屉里点「配置」，填 DeepSeek 的 Key，保存后点「测试连接」。Key 存在系统钥匙串里，不进数据库，界面上只显示后四位。':
+    'The first time you need a key: open the drawer, click Configure, paste a DeepSeek key, save, then Test connection. The key lives in the system keychain, never in the database, and the panel only shows the last four characters.',
+  '它能做的是查：在线设备、某台的详情、端口通不通、ACL 策略、最近的审计。全是只读的，不改配置、不执行命令、不碰终端。要改东西时它给做法，由你点。':
+    'What it can do is look things up: which devices are online, one device in detail, whether a port answers, the ACL policy, recent audit entries. All read-only: it changes no settings, runs no commands, touches no terminal. When something needs changing it tells you how, and you do it.',
+  '答案底下那排小标签是依据，点一下跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。':
+    'The tags under an answer are its sources; click one to jump to that device, diagnostic or audit entry. The lookups line above expands to show which tools ran and how many devices were read. The footer records how much text left the machine and how many credentials were redacted.',
+  '每次提问都会写进审计日志，动作叫「AI 提问」，和人工操作并排能查。':
+    'Every question is written to the audit log as "Ask the assistant", side by side with manual actions.',
   '助手（{k}）': 'Assistant ({k})',
+  '问我点什么': 'Ask me anything',
   '新对话': 'New chat',
   '历史对话': 'History',
   '助手设置': 'Assistant settings',

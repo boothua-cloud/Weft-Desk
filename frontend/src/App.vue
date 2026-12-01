@@ -30,8 +30,15 @@ function readAI() {
   try { return localStorage.getItem(AI_KEY) === '1' } catch { return false }
 }
 const aiOpen = ref(readAI())
+// 从没打开过助手的人，靠这颗按钮旁边的气泡发现它。开过一次就不再出现。
+function everOpenedAI() {
+  try { return localStorage.getItem(AI_KEY) !== null } catch { return true }
+}
+const aiHint = ref(!everOpenedAI())
+if (aiHint.value) setTimeout(() => { aiHint.value = false }, 8000)
 function toggleAI() {
   aiOpen.value = !aiOpen.value
+  aiHint.value = false
   try { localStorage.setItem(AI_KEY, aiOpen.value ? '1' : '0') } catch { /* 隐私模式写不了 */ }
 }
 // 依据 chip 的落点：ACL、诊断、操作记录都在设置里，其余是普通页面
@@ -635,14 +642,6 @@ onUnmounted(() => {
               <path d="M13.5 9.6A5.9 5.9 0 1 1 6.4 2.5a4.7 4.7 0 0 0 7.1 7.1z" />
             </svg>
           </button>
-          <button class="icon-btn" :class="{ active: aiOpen }"
-                  :title="t('助手（{k}）', { k: formatChord(bindings.assistant) })" @click="toggleAI">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
-                 stroke-linecap="round" stroke-linejoin="round">
-              <path d="M8 2.4l1.2 3.4 3.4 1.2-3.4 1.2L8 11.6 6.8 8.2 3.4 7l3.4-1.2z" />
-              <path d="M12.4 11.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
-            </svg>
-          </button>
           <button class="icon-btn wide-only" :class="{ spinning, done: refreshed }"
                   :title="refreshed ? t('已刷新') : t('刷新')" @click="refreshAll">
             <svg v-if="refreshed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -701,6 +700,18 @@ onUnmounted(() => {
         </template>
       </div>
     </main>
+
+    <!-- 助手入口：右下角常驻。抽屉（45）比它高一层又贴右边，打开时自然把它盖住，
+         设置窗口和命令面板的遮罩（60）也压得住，所以不需要写显隐逻辑 -->
+    <button class="ai-fab" :class="{ on: aiOpen }"
+            :title="t('助手（{k}）', { k: formatChord(bindings.assistant) })" @click="toggleAI">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3.2l1.8 5.1 5.1 1.8-5.1 1.8-1.8 5.1-1.8-5.1L5.1 10l5.1-1.8z" />
+        <path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+      </svg>
+      <span v-if="aiHint" class="ai-fab-tip">{{ t('问我点什么') }}</span>
+    </button>
 
     <AiPanel :open="aiOpen" :page="page" @close="aiOpen = false" @navigate="aiNavigate" />
 

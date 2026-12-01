@@ -31,6 +31,7 @@ const helpToc = [
   '连接诊断',
   '审计日志',
   '设置',
+  '内置助手',
   '左下角那组按钮',
   '托盘和退出',
   '连不上怎么排查',
@@ -318,7 +319,16 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
             </section>
 
             <section class="help-sec" id="help-s14">
-              <h4><span class="step">14</span>{{ t('左下角那组按钮与快捷键') }}</h4>
+              <h4><span class="step">14</span>{{ t('内置助手') }}</h4>
+              <p> {{ t('右下角那颗') }}<span class="hl">{{ t('星形按钮') }}</span>{{ t('随时能点，切到哪一页它都在。按') }} <span class="mono">{{ isMac ? '⌘J' : 'Ctrl+J' }}</span> {{ t('一样能开，再按一次收起，键位在设置里可以改。') }} </p>
+              <p style="margin-top:8px"> {{ t('第一次用要先填 Key：抽屉里点「配置」，填 DeepSeek 的 Key，保存后点「测试连接」。Key 存在系统钥匙串里，不进数据库，界面上只显示后四位。') }} </p>
+              <p style="margin-top:8px"> {{ t('它能做的是查：在线设备、某台的详情、端口通不通、ACL 策略、最近的审计。全是只读的，不改配置、不执行命令、不碰终端。要改东西时它给做法，由你点。') }} </p>
+              <p style="margin-top:8px"> {{ t('答案底下那排小标签是依据，点一下跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。') }} </p>
+              <p style="margin-top:8px"> {{ t('每次提问都会写进审计日志，动作叫「AI 提问」，和人工操作并排能查。') }} </p>
+            </section>
+
+            <section class="help-sec" id="help-s15">
+              <h4><span class="step">15</span>{{ t('左下角那组按钮与快捷键') }}</h4>
               <p>
                 <span class="hl">{{ t('搜索框') }}</span>{{ t('在侧栏最上面，点一下打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在') }}<span class="hl">{{ t('设置 → 服务端管理') }}</span>{{ t('， 其余也在左下角') }}<span class="hl">{{ t('齿轮按钮') }}</span>{{ t('打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。') }} </p>
               <p style="margin-top:8px"> {{ t('侧栏最下面是当前') }}<span class="hl">{{ t('服务端') }}</span>{{ t('：名字、绿点（连接状态），点开可以切换服务端， 菜单底部是「管理服务端…」。它下面一排按钮——主题、刷新、') }}<span class="hl">{{ t('设置') }}</span>{{ t('，设置点了直接开窗口。') }} </p>
@@ -330,13 +340,13 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               </p>
             </section>
 
-            <section class="help-sec" id="help-s15">
-              <h4><span class="step">15</span>{{ t('托盘和退出') }}</h4>
+            <section class="help-sec" id="help-s16">
+              <h4><span class="step">16</span>{{ t('托盘和退出') }}</h4>
               <p> {{ t('关窗口只是收起，程序还在托盘里跑，隧道不断。托盘菜单从上到下是：当前状态、连接 / 断开连接、显示主窗口、 帮助手册、设置、关于云栈、退出云栈。要真正退出用「退出云栈」{v1}。', { v1: isMac ? t('或 {key}', { key: '⌘Q' }) : '' }) }} </p>
             </section>
 
-            <section class="help-sec" id="help-s16">
-              <h4><span class="step">16</span>{{ t('连不上怎么排查') }}</h4>
+            <section class="help-sec" id="help-s17">
+              <h4><span class="step">17</span>{{ t('连不上怎么排查') }}</h4>
               <p>{{ t('连不上先走一遍「连接诊断」：能分清是对端离线、链路不通、ACL 挡了，还是对端没开服务。下面是它管不到的部分。') }}</p>
               <ul>
                 <li>{{ t('起不来先看总览页大卡片：「上次启动失败：…」那句就是原因。') }}</li>
@@ -349,8 +359,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               </ul>
             </section>
 
-            <section class="help-sec" id="help-s17">
-              <h4><span class="step">17</span>{{ t('已知边界') }}</h4>
+            <section class="help-sec" id="help-s18">
+              <h4><span class="step">18</span>{{ t('已知边界') }}</h4>
               <ul>
                 <li>{{ t('只对接 Headscale 的') }} <span class="mono">/api/v1</span>{{ t('，不兼容 Tailscale 官方接口。') }}</li>
                 <li>{{ t('不做 MagicDNS（统一用 IP）、不做 Exit Node、不做 Taildrop。') }}</li>
