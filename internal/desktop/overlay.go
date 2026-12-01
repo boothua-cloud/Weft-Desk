@@ -181,13 +181,15 @@ func (s *WeftService) ctrlPaste(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write([]byte(txt))
 }
 
-// ctrlZoom 按 d=1 / -1 / 0 调整窗口缩放，返回百分比文字。
+// ctrlZoom 按 d=1 / -1 / 0 调整窗口缩放，返回百分比文字；
+// 也可以直接给 z=1.25 设成某个值，用来在页面加载后恢复上次的缩放。
 func (s *WeftService) ctrlZoom(w http.ResponseWriter, r *http.Request) {
 	if s.app == nil {
 		return
 	}
-	id := r.URL.Query().Get("w")
-	step, _ := strconv.Atoi(r.URL.Query().Get("d"))
+	q := r.URL.Query()
+	id := q.Get("w")
+	step, _ := strconv.Atoi(q.Get("d"))
 	for _, win := range s.app.Window.GetAll() {
 		if fmt.Sprint(win.ID()) != id {
 			continue
@@ -196,13 +198,22 @@ func (s *WeftService) ctrlZoom(w http.ResponseWriter, r *http.Request) {
 		if z <= 0 {
 			z = 1
 		}
-		switch step {
-		case 1:
-			z += 0.1
-		case -1:
-			z -= 0.1
-		default:
-			z = 1
+		if raw := q.Get("z"); raw != "" {
+			v, err := strconv.ParseFloat(raw, 64)
+			if err != nil {
+				http.Error(w, lang.T("缩放值不是数字"), http.StatusBadRequest)
+				return
+			}
+			z = v
+		} else {
+			switch step {
+			case 1:
+				z += 0.1
+			case -1:
+				z -= 0.1
+			default:
+				z = 1
+			}
 		}
 		if z < 0.5 {
 			z = 0.5
@@ -317,13 +328,38 @@ function addMenu(label,fn){
 function sep(){var h=document.createElement('hr');menu.appendChild(h)}
 addMenu('刷新',function(){location.reload()});
 addMenu('后退',function(){history.back()});
+addMenu('前进',function(){history.forward()});
 addMenu('复制地址',function(){copyText(location.href)});
 sep();
-var zoomLabel=addMenu('缩放 100%',function(){
-  call('zoom','&d=0').then(function(t){zoomLabel.textContent='缩放 '+(t||'100%')});
-});
-addMenu('放大',function(){call('zoom','&d=1').then(function(t){zoomLabel.textContent='缩放 '+(t||'')})});
-addMenu('缩小',function(){call('zoom','&d=-1').then(function(t){zoomLabel.textContent='缩放 '+(t||'')})});
+// 缩放按站点记：内网后台的字大小差得远，同一个站下次打开还是上次那个比例
+var ZK='__weftZoom:'+location.origin;
+var zoomLabel=addMenu('缩放 100%',function(){applyZoom('&d=0')});
+function applyZoom(d){
+  return call('zoom',d).then(function(t){
+    zoomLabel.textContent='缩放 '+(t||'100%');
+    try{localStorage.setItem(ZK,String((parseInt(t,10)||100)/100))}catch(e){}
+  });
+}
+(function restoreZoom(){
+  var v=0;
+  try{v=parseFloat(localStorage.getItem(ZK))}catch(e){}
+  if(!(v>=0.5&&v<=3))return;
+  call('zoom','&z='+v).then(function(t){zoomLabel.textContent='缩放 '+(t||'')});
+})();
+addMenu('放大',function(){applyZoom('&d=1')});
+addMenu('缩小',function(){applyZoom('&d=-1')});
+// 键盘：⌘R 刷新、⌘[ / ⌘] 后退前进、⌘0 重置、⌘= / ⌘- 缩放。
+// 只拦这几个，别把页面自己的快捷键（⌘K、⌘S 之类）抢走。
+document.addEventListener('keydown',function(e){
+  if(!(e.metaKey||e.ctrlKey)||e.altKey||e.shiftKey&&e.key!=='+')return;
+  var k=e.key;
+  if(k==='r'||k==='R'){e.preventDefault();location.reload()}
+  else if(k==='['){e.preventDefault();history.back()}
+  else if(k===']'){e.preventDefault();history.forward()}
+  else if(k==='0'){e.preventDefault();applyZoom('&d=0')}
+  else if(k==='='||k==='+'){e.preventDefault();applyZoom('&d=1')}
+  else if(k==='-'){e.preventDefault();applyZoom('&d=-1')}
+},true);
 sep();
 var pinBtn=addMenu(pinned?'取消钉住':'钉在最前',function(b){
   pinned=!pinned;act(pinned?'pin':'unpin');

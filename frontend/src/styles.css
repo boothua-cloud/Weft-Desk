@@ -687,6 +687,9 @@ textarea.area { height: auto; padding: 11px; resize: vertical; line-height: 1.65
   padding: 3px 8px; border-radius: 6px; font-size: 10.5px;
   background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
   margin-right: 5px;
+  /* 卡片里标签常和名字抢位置：不许被压扁，也不许拆成两行。
+     名字那一栏有 min-width: 0，该让位的是名字。 */
+  flex: none; white-space: nowrap;
 }
 .tag.green { background: var(--ok-soft); border-color: var(--brand-line); color: var(--brand); }
 .tag.amber { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--warn); }
@@ -774,6 +777,10 @@ table.tbl tr:last-child td { border-bottom: 0; }
 }
 .appcard:hover { border-color: var(--brand-line); transform: translateY(-1px); box-shadow: var(--shadow-2); }
 .appcard .ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; flex: none; }
+/* 名字和地址都只占一行：名字长了收省略号，别把右边的标签挤成两行 */
+.appcard .app-name { min-width: 0; flex: 1; }
+.appcard .app-name b,
+.appcard .app-name .url { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .radio-card { flex: 1; border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; cursor: pointer; background: var(--surface); }
 .radio-card.active { border-color: var(--brand); background: var(--brand-soft); }

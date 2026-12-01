@@ -421,7 +421,7 @@ function openLabel(a: AppBookmark) {
             <span v-if="a.iconError" class="ico-bad" :title="a.iconError">!</span>
             <span v-if="iconBusy[a.id]" class="ico-busy"><span class="spinner"></span></span>
           </button>
-          <div style="min-width:0">
+          <div class="app-name">
             <b>{{ a.name }}</b>
             <div class="url mono" style="color:var(--faint);font-size:10.5px;margin-top:3px">{{ a.url }}</div>
             <div v-if="usedText(a.lastOpen)" class="faint" style="font-size:10px;margin-top:2px">

@@ -35,6 +35,7 @@ var en = map[string]string{
 	"已取消管理员授权": "Administrator approval was cancelled",
 	"应用窗口尚未就绪": "The app window is not ready yet",
 	"引擎尚未就绪":    "The engine is not ready yet",
+	"缩放值不是数字":     "Zoom value is not a number",
 	"当前引擎不支持诊断":      "The current engine does not support diagnostics",
 	"成员名称不能为空":       "Member name cannot be empty",
 	"找不到可写的目录":       "No writable directory found",
