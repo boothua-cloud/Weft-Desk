@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView, type WebBrowser } from '../api'
+import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -12,10 +12,6 @@ import { t } from '../i18n'
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
 const apps = ref<AppBookmark[]>([])
-// 本机装了哪些 Chromium 系浏览器。「浏览器应用窗口」必须靠 Chrome / Edge 的
-// --app 参数，系统 WebView 既没有扩展也接不上密码自动填充，替代不了。
-const webBrowsers = ref<WebBrowser[]>([])
-const browserApp = computed(() => webBrowsers.value[0] ?? null)
 const allowInsecure = ref(true)
 const hasHTTPS = computed(() => apps.value.some((a) => a.url.trim().toLowerCase().startsWith('https://')))
 const keyword = ref('')
@@ -160,11 +156,7 @@ async function load() {
   try { apps.value = await api.apps() }
   catch (err: any) { emit('notify', t('读取应用失败：') + (err?.message ?? err)) }
 }
-async function loadBrowsers() {
-  try { webBrowsers.value = await api.webBrowsers() }
-  catch { webBrowsers.value = [] }
-}
-onMounted(() => { load(); loadBrowsers() })
+onMounted(load)
 watch(reloadTick, load)
 
 function openForm(a?: AppBookmark) {
@@ -328,22 +320,14 @@ async function external(a: AppBookmark) {
   catch (err: any) { emit('notify', t('打开失败：') + (err?.message ?? err)) }
 }
 
-// 三种打开方式。浏览器应用窗口得本机装了 Chrome / Edge，没装就置灰，
-// 而不是让人点了才看到报错。
+// 两种打开方式。应用内窗口能置顶、能跟着应用一起关；
+// 浏览器标签是系统浏览器里的普通标签，适合要用扩展或密码自动填充的站点。
 const openModes = computed(() => [
   {
     value: 'window',
     label: t('应用内窗口'),
     hint: t('能置顶，也能跟着应用一起关掉'),
     disabled: false,
-  },
-  {
-    value: 'browser-app',
-    label: t('浏览器应用窗口'),
-    hint: browserApp.value
-      ? t('用 {name} 打开，没有地址栏，扩展和密码管理器都在', { name: browserApp.value.name })
-      : t('没找到 Chrome 或 Edge，装一个才能用'),
-    disabled: !browserApp.value,
   },
   {
     value: 'browser',
@@ -355,7 +339,6 @@ const openModes = computed(() => [
 
 function openLabel(a: AppBookmark) {
   if (a.openMode === 'browser') return t('浏览器打开')
-  if (a.openMode === 'browser-app') return t('浏览器窗口打开')
   return t('应用内打开')
 }
 
@@ -446,8 +429,8 @@ function openLabel(a: AppBookmark) {
             </div>
           </div>
           <span v-if="a.browser" class="tag amber" style="margin-left:auto"
-                :title="a.openMode === 'browser-app' ? t('在浏览器应用窗口里打开') : t('在系统浏览器里打开')">
-            {{ a.openMode === 'browser-app' ? t('浏览器窗口') : t('浏览器标签') }}
+                :title="t('在系统浏览器里打开')">
+            {{ t('浏览器标签') }}
           </span>
           <span v-else class="tag" style="margin-left:auto">{{ a.group }}</span>
         </div>

@@ -256,7 +256,6 @@ type AppBookmark struct {
 	Browser bool `json:"browser"`
 	// OpenMode 决定书签用哪种壳打开：
 	//   - window（默认）：应用内 WebView，能置顶、能统一关，但没有浏览器扩展
-	//   - browser-app：Chrome / Edge 的 --app 窗口，没有地址栏，扩展和密码管理器都在
 	//   - browser：系统浏览器里开一个普通标签
 	// 空值按 window 处理，旧数据里的 Browser=true 归一成 browser。
 	OpenMode string `json:"openMode"`
@@ -267,20 +266,23 @@ type AppBookmark struct {
 	LastOpen string `json:"lastOpen"`
 }
 
-// 应用书签的三种打开方式。
+// 应用书签的两种打开方式。
 const (
-	OpenModeWindow     = "window"      // 应用内窗口
-	OpenModeBrowserApp = "browser-app" // 浏览器应用窗口（Chrome / Edge 的 --app）
-	OpenModeBrowserTab = "browser"     // 系统浏览器标签
+	OpenModeWindow     = "window"  // 应用内窗口
+	OpenModeBrowserTab = "browser" // 系统浏览器标签
 )
 
-// NormalizeOpenMode 把新旧两种写法对齐。
+// NormalizeOpenMode 把新旧几种写法对齐。
 //
 // 旧版本只有 Browser 布尔值，同步过来的对端数据也可能是空的；统一在这里归一，
 // 读写两边都调它，就不会出现「库里是 browser、界面显示应用内」这种不一致。
+//
+// 中间版本还有过 browser-app（用 Chrome / Edge 的 --app 开独立窗口），已经去掉：
+// 那个窗口归浏览器管，置顶、统一关闭都管不到，和「应用内打开」的体验对不上。
+// 老数据落到这里按应用内窗口处理。
 func NormalizeOpenMode(mode string, browser bool) string {
 	switch mode {
-	case OpenModeWindow, OpenModeBrowserApp, OpenModeBrowserTab:
+	case OpenModeWindow, OpenModeBrowserTab:
 		return mode
 	}
 	if browser {

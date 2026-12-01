@@ -286,18 +286,13 @@ export interface AppBookmark {
   iconError: string
   // 兼容旧版本：Browser 为 true 等价于 openMode 不是 window
   browser: boolean
-  // 打开方式：window（应用内） / browser-app（浏览器应用窗口） / browser（浏览器标签）
+  // 打开方式：window（应用内） / browser（浏览器标签）
   openMode: string
   updatedAt: string
   // 最近一次打开的时间，只在本机有意义，不参与同步
   lastOpen: string
 }
 
-// 本机检测到的 Chromium 系浏览器，只用来给「浏览器应用窗口」显示名字。
-export interface WebBrowser {
-  id: string
-  name: string
-}
 // ---------- 内置终端 ----------
 // 一条串口会话的参数。设备和参数都只在本机有意义，不参与同步。
 export interface SerialPort {
@@ -651,8 +646,6 @@ export const api = {
   clearAppIcon: (id: string) => (WeftService as any).ClearAppIcon(id),
   openApp: (id: string) => WeftService.OpenApp(id),
   openInBrowser: (id: string) => WeftService.OpenInBrowser(id),
-  // 本机装了哪些 Chromium 系浏览器，决定「浏览器应用窗口」能不能选
-  webBrowsers: () => parse<WebBrowser[]>((WeftService as any).WebBrowsers()),
 
   // 数据传输：在本机与同 tailnet 的另一台设备之间搬书签、转发、终端服务器
   syncInfo: () => parse<SyncInfo>(WeftService.GetSync()),

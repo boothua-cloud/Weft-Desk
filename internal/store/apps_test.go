@@ -39,7 +39,8 @@ func TestListAppsMigratesLegacyBrowserFlag(t *testing.T) {
 }
 
 // 写库时 Browser 跟着 OpenMode 走。老版本的对端读这份数据时只认 Browser，
-// 所以 browser-app 也必须让它为 true，否则同步过去会被当成应用内窗口。
+// 所以 browser 必须让它为 true，否则同步过去会被当成应用内窗口。
+// browser-app 已经去掉，老数据落库时按应用内窗口处理。
 func TestSaveAppKeepsBrowserFlagInSync(t *testing.T) {
 	s := memoryStore(t)
 	cases := []struct {
@@ -47,7 +48,7 @@ func TestSaveAppKeepsBrowserFlagInSync(t *testing.T) {
 		wantMode    string
 		wantBrowser bool
 	}{
-		{model.OpenModeBrowserApp, model.OpenModeBrowserApp, true},
+		{"browser-app", model.OpenModeWindow, false},
 		{model.OpenModeBrowserTab, model.OpenModeBrowserTab, true},
 		{model.OpenModeWindow, model.OpenModeWindow, false},
 		{"", model.OpenModeWindow, false},
