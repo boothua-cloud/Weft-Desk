@@ -1,5 +1,7 @@
 # 云栈 Weft
 
+[English](README.en.md) | 中文
+
 Headscale 的桌面客户端。tsnet 节点跑在应用进程里，不用另外装 Tailscale 客户端。连接建立后接管系统网络，终端里的 `ssh`、`mysql`、`psql`、`redis-cli` 可以直接连 `100.x` 和子网网段。
 
 macOS（Apple 芯片和 Intel 同一个包）、Windows（x64 / ARM64）、Linux（x64 / ARM64，deb / rpm）都有安装包，装完即可运行。
