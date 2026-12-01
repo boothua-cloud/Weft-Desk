@@ -1536,6 +1536,7 @@ export const EN: Record<string, Translation> = {
   '本机不对外，别人取不到': 'Not shared, nobody can read it',
   '隧道还没连上': 'Tunnel not connected yet',
   '本机可被读取 · {addr}': 'Readable · {addr}',
+  '防火墙没放行 {port}，别人连不上': 'Firewall is not allowing {port}, peers cannot connect',
   '读不到本机数据：': 'Couldn\'t read local data: ',
   '读不到传输记录：': 'Couldn\'t read the transfer log: ',
   '先填对方地址': 'Fill in the other device\'s address first',

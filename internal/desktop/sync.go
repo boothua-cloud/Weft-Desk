@@ -63,6 +63,11 @@ func (s *WeftService) GetSync() (string, error) {
 	if ss != nil {
 		info.Listening, info.Error = ss.State()
 	}
+	// 只在 Windows 上有内容：那边入站要靠防火墙规则，没放行时对端看到的
+	// 是超时，本机却一切正常，界面必须把这句话说出来。
+	if cfg.SyncEnabled {
+		info.Firewall = ensureInbound(cfg.SyncPort)
+	}
 	return toJSON(info)
 }
 
@@ -118,6 +123,9 @@ func (s *WeftService) startSyncServer() {
 	if !cfg.SyncEnabled || ss == nil {
 		return
 	}
+	// 先放行再监听：Windows 上端口没进防火墙规则，监听是成功的，只是外面
+	// 的包在 TCP 栈之前就被丢掉了，本机界面完全看不出问题。
+	ensureInbound(cfg.SyncPort)
 	ss.Start(cfg.SyncPort)
 }
 

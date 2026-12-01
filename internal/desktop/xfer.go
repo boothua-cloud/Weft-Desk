@@ -248,6 +248,8 @@ func (s *WeftService) startXferServer() {
 	if srv == nil || !s.fileXferOn() {
 		return
 	}
+	// 文件互传是另一个端口，规则也得单独放行；不开这个开关就不用加
+	ensureInbound(filexfer.Port)
 	srv.Start(filexfer.Port)
 }
 
@@ -264,7 +266,7 @@ func (s *WeftService) watchListeners() {
 	for range t.C {
 		s.mu.Lock()
 		connected, xsrv, ssrv := s.connected, s.xferSrv, s.syncSrv
-		syncOn, syncPort := s.cfg.SyncEnabled, s.cfg.SyncPort
+		syncOn := s.cfg.SyncEnabled
 		s.mu.Unlock()
 		if !connected {
 			continue
@@ -287,7 +289,7 @@ func (s *WeftService) watchListeners() {
 			switch {
 			case syncOn && !listening && !ssrv.Pending():
 				log.Printf("[sync] 接收端没在监听，重新拉起")
-				ssrv.Start(syncPort)
+				s.startSyncServer()
 			case !syncOn && (listening || ssrv.Pending()):
 				ssrv.Stop()
 			}

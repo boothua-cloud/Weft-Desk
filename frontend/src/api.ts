@@ -384,6 +384,8 @@ export interface SyncInfo {
   // 每类数据本机有多少条，键是数据项 id（apps / forwards）
   counts: Record<string, number>
   error: string
+  // 只在 Windows 上有值：防火墙没放行端口时对端一直超时，得说清原因
+  firewall?: string
 }
 // 同步的数据项。后端认 apps / forwards / ssh，别的一律报「版本还不支持」。
 export type SyncScope = 'apps' | 'forwards' | 'ssh'

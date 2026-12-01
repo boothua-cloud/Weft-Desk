@@ -307,6 +307,9 @@ type SyncInfo struct {
 	// Counts 按数据项给出本机有多少条，界面上每类后面那个数字就是它
 	Counts map[string]int `json:"counts"`
 	Error  string         `json:"error"`
+	// Firewall 只在 Windows 上有值：本机防火墙没能放行这个端口时，
+	// 对端连过来会一直超时，而这边看着一切正常，得说清是谁的问题
+	Firewall string `json:"firewall,omitempty"`
 }
 
 // SyncResult 是一次拉取或推送的结果。Counts 按数据项分开，界面上

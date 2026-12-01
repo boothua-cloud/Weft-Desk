@@ -139,6 +139,9 @@ const tokenShown = computed(() => {
 
 const statusText = computed(() => {
   if (!info.value?.enabled) return tr('本机不对外，别人取不到')
+  // 防火墙没放行时监听是成功的，界面原来会一路说「本机可被读取」，
+  // 可对端连过来一直超时。这句必须排在最前面，否则看哪儿都是好的。
+  if (info.value.firewall) return tr('防火墙没放行 {port}，别人连不上', { port: info.value.port })
   if (!info.value.listening) return tr('隧道还没连上')
   return tr('本机可被读取 · {addr}', { addr: (info.value.selfIP || '100.x') + ':' + info.value.port })
 })
@@ -664,7 +667,7 @@ function clearLog() {
 
       <!-- 本机 -->
       <div class="self">
-        <span class="dot" :class="info?.enabled ? (info?.listening ? 'ok' : 'warn') : 'off'"></span>
+        <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
         <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
         <template v-if="info?.enabled">
           <span class="selfsep"></span>
@@ -680,7 +683,7 @@ function clearLog() {
       <div v-if="showSelf && info?.enabled" class="selfmore">
         <span class="faint">{{ tr('端口') }}</span>
         <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
-        <span class="faint">{{ info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
+        <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
       </div>
     </template>
 

@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
@@ -955,6 +956,16 @@ func (s *Server) do(method, target, path, token string, body []byte) ([]byte, er
 	client := &http.Client{Timeout: 30 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
+		// 超时和「拒绝」的成因完全相反，得分开说：超时是包到了但没人应，
+		// 十有八九被那台的防火墙丢了（Windows 默认就是这样）；拒绝是端口上
+		// 真的没人在听。笼统一句「连不上」会让人一直在错的地方找。
+		var ne net.Error
+		switch {
+		case errors.As(err, &ne) && ne.Timeout():
+			return nil, lang.Errf("连 %s 超时：对方开着同步的话，就是那台机器的防火墙没放行这个端口", base)
+		case errors.Is(err, syscall.ECONNREFUSED):
+			return nil, lang.Errf("%s 拒绝了连接：对方开着同步，但接收端没起来，或者端口填得不一样", base)
+		}
 		return nil, lang.Errf("连不上 %s：确认对方开着同步、两台都在同一个 tailnet 里", base)
 	}
 	defer resp.Body.Close()
