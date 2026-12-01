@@ -851,7 +851,7 @@ function splitList(v: string) {
             <td>{{ d.user || '—' }}</td>
             <td class="mono" style="font-size:11px;line-height:1.5">
               <div v-for="(ip, i) in (d.ips && d.ips.length ? d.ips : [d.ip])" :key="i"
-                   :class="i === 0 ? '' : 'faint'">{{ ip || '—' }}</div>
+                   :class="i === 0 ? 'selectable' : 'faint selectable'">{{ ip || '—' }}</div>
             </td>
             <td>
               <span v-if="connKind(d) === t('直连')" class="tag green">{{ t('直连') }}</span>

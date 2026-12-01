@@ -130,6 +130,21 @@ body {
   transition: background .2s ease, color .2s ease;
 }
 
+/* 这是应用窗口，不是网页：从卡片上按下拖动不该拖出一片蓝。
+   默认全禁选，下面再按需要放开 —— 输入框、终端、命令输出这些
+   本来就该能复制的地方，用 .selectable 的显式标出来。 */
+html, body { -webkit-user-select: none; user-select: none; }
+input, textarea, select, option,
+[contenteditable="true"],
+pre, code, kbd, samp,
+.xterm,
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* 详情面板里的「值」——节点 ID、IP、Machine Key 这些常要复制走 */
+.kv b { -webkit-user-select: text; user-select: text; }
+
 /* 背景氛围：极光 + 细网格，科技感的底子 */
 body::before,
 body::after { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; }

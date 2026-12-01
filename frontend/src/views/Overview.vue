@@ -392,7 +392,7 @@ async function fetchAuth() {
                 <span v-else class="faint">{{ t('首次连接需要管理员授权，可能要十几秒') }}</span>
               </template>
               <template v-else>
-              <span>{{ state?.endpoint || t('未配置服务端') }}</span>
+              <span class="selectable">{{ state?.endpoint || t('未配置服务端') }}</span>
               <i class="hero-sep"></i>
               <span>{{ state?.hostname || '—' }}</span>
               </template>
@@ -437,7 +437,7 @@ async function fetchAuth() {
         </div>
       </div>
       <div class="hero-ip">
-        {{ state?.connected ? (state?.selfIP || '—') : '—' }}
+        <span class="selectable">{{ state?.connected ? (state?.selfIP || '—') : '—' }}</span>
         <small>{{ t('本节点地址') }}</small>
       </div>
     </section>
