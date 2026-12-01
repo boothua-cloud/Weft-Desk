@@ -1,0 +1,743 @@
+<script setup lang="ts">
+// 右侧助手抽屉。
+//
+// 定位是「当前这台设备、这个页面、这次失败的解释器」，不是聊天框：
+// 它自己调工具查、答完给依据、依据能点回原始页面。写操作第一版不做，
+// 所以界面上没有任何「执行」按钮，这是有意的。
+import { computed, nextTick, ref, watch } from 'vue'
+import { api, type AIConfigView, type AIMessage, type AIRef, type AISession, type AISendLog } from '../api'
+import { t } from '../i18n'
+
+const props = defineProps<{ open: boolean; page: string }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'navigate', r: AIRef): void }>()
+
+const status = ref<AIConfigView | null>(null)
+const messages = ref<AIMessage[]>([])
+const sessionId = ref('')
+const input = ref('')
+const busy = ref(false)
+const error = ref('')
+const truncated = ref(false)
+const lastAsked = ref('')
+const bodyEl = ref<HTMLElement | null>(null)
+const inputEl = ref<HTMLTextAreaElement | null>(null)
+const expanded = ref<Record<number, boolean>>({})
+
+// 四块浮层：设置、历史、出口明细。同时只开一块。
+const setupOpen = ref(false)
+const historyOpen = ref(false)
+const ledgerOpen = ref(false)
+
+const keyInput = ref('')
+const modelInput = ref('')
+const baseInput = ref('')
+const saving = ref(false)
+const testMsg = ref('')
+const sessions = ref<AISession[]>([])
+const ledger = ref<AISendLog[]>([])
+
+const suggestions = computed(() => [
+  t('现在有哪几台设备在线？'),
+  t('谁在占流量？'),
+  t('哪几台设备还在走中继？'),
+  t('帮我看看 ACL 里有没有明显问题'),
+])
+
+const pageLabel = computed(() => {
+  const map: Record<string, string> = {
+    overview: t('隧道总览'), apps: t('应用管理'), terminal: t('终端工具'),
+    forwards: t('端口转发'), sync: t('数据传输'), files: t('文件互传'),
+  }
+  return map[props.page] ?? t('当前页面')
+})
+
+const canSend = computed(() => !busy.value && input.value.trim() !== '')
+
+async function refreshStatus() {
+  try {
+    status.value = await api.aiStatus()
+    if (!modelInput.value) modelInput.value = status.value.model
+  } catch { /* 预览环境没有后端时静默 */ }
+}
+
+// 打开抽屉时读一次状态：可能刚在别处换过 key。
+watch(() => props.open, (on) => {
+  if (!on) return
+  refreshStatus()
+  nextTick(() => inputEl.value?.focus())
+})
+
+function scrollSoon() {
+  nextTick(() => {
+    const el = bodyEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
+
+async function send(text?: string) {
+  const q = (text ?? input.value).trim()
+  if (!q || busy.value) return
+  if (!status.value?.hasKey) {
+    setupOpen.value = true
+    historyOpen.value = false
+    return
+  }
+  input.value = ''
+  resizeInput()
+  error.value = ''
+  truncated.value = false
+  lastAsked.value = q
+  messages.value.push({ id: -Date.now(), role: 'user', content: q, steps: [], refs: [], at: '' })
+  busy.value = true
+  scrollSoon()
+  try {
+    const rep = await api.aiChat({
+      sessionId: sessionId.value || undefined,
+      text: q,
+      page: props.page,
+    })
+    sessionId.value = rep.sessionId
+    messages.value.push({
+      id: -Date.now() - 1,
+      role: 'assistant',
+      content: rep.text,
+      steps: rep.steps ?? [],
+      refs: rep.refs ?? [],
+      at: '',
+    })
+    truncated.value = !!rep.truncated
+    // 就地更新外发账，不用为了一行数字再请求一次
+    if (status.value) {
+      status.value.sent = rep.sent
+      status.value.blocked = rep.blocked
+    }
+  } catch (e: any) {
+    // Wails 抛回来的是字符串，没有 message
+    error.value = String(e?.message ?? e ?? t('请求失败'))
+    if (ledgerOpen.value) await loadLedger()
+  } finally {
+    busy.value = false
+    scrollSoon()
+  }
+}
+
+function retry() {
+  if (lastAsked.value) send(lastAsked.value)
+}
+
+function onKey(e: KeyboardEvent) {
+  // 输入法组字时回车是选词，不是发送
+  if (e.isComposing) return
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    void send()
+  }
+}
+
+function resizeInput() {
+  const el = inputEl.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = Math.min(el.scrollHeight, 132) + 'px'
+}
+
+function newChat() {
+  messages.value = []
+  sessionId.value = ''
+  error.value = ''
+  truncated.value = false
+  lastAsked.value = ''
+  expanded.value = {}
+  historyOpen.value = false
+  setupOpen.value = false
+  nextTick(() => inputEl.value?.focus())
+}
+
+function openSetup() {
+  setupOpen.value = true
+  historyOpen.value = false
+  keyInput.value = ''
+  testMsg.value = ''
+  modelInput.value = status.value?.model || 'deepseek-chat'
+  baseInput.value = status.value?.baseUrl || ''
+}
+
+async function saveSetup(clearKey = false) {
+  if (saving.value) return
+  saving.value = true
+  testMsg.value = ''
+  try {
+    const cfg: { apiKey?: string; model?: string; baseUrl?: string } = {
+      model: modelInput.value,
+      // 空串表示恢复官方地址，和「没填」是两回事
+      baseUrl: baseInput.value.trim(),
+    }
+    if (clearKey) cfg.apiKey = ''
+    else if (keyInput.value.trim()) cfg.apiKey = keyInput.value.trim()
+    status.value = await api.aiSetup(cfg)
+    keyInput.value = ''
+    if (clearKey) testMsg.value = t('已删除本机保存的 Key')
+    else if (!testMsg.value) setupOpen.value = false
+  } catch (e: any) {
+    testMsg.value = String(e?.message ?? e)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function testConn() {
+  testMsg.value = t('正在测试…')
+  try {
+    const r = await api.aiTest()
+    testMsg.value = t('可用 · {m}', { m: r.model })
+  } catch (e: any) {
+    testMsg.value = String(e?.message ?? e)
+  }
+}
+
+async function openHistory() {
+  historyOpen.value = true
+  setupOpen.value = false
+  try {
+    sessions.value = await api.aiSessions()
+  } catch {
+    sessions.value = []
+  }
+}
+
+async function loadSession(id: string) {
+  try {
+    messages.value = await api.aiHistory(id)
+    sessionId.value = id
+    historyOpen.value = false
+    error.value = ''
+    truncated.value = false
+    scrollSoon()
+  } catch (e: any) {
+    error.value = String(e?.message ?? e)
+  }
+}
+
+async function removeSession(id: string, ev: Event) {
+  ev.stopPropagation()
+  try {
+    await api.aiDelete(id)
+    sessions.value = sessions.value.filter((s) => s.id !== id)
+    if (sessionId.value === id) newChat()
+  } catch { /* 删不掉就留着，下次再删 */ }
+}
+
+async function loadLedger() {
+  try {
+    ledger.value = await api.aiSendLog(20)
+  } catch {
+    ledger.value = []
+  }
+}
+
+async function toggleLedger() {
+  ledgerOpen.value = !ledgerOpen.value
+  if (ledgerOpen.value) await loadLedger()
+}
+
+function toggleSteps(id: number) {
+  expanded.value = { ...expanded.value, [id]: !expanded.value[id] }
+}
+
+function totalMs(steps: { ms: number }[]) {
+  const ms = steps.reduce((a, s) => a + (s.ms || 0), 0)
+  return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : ms + 'ms'
+}
+
+function stepName(n: string) {
+  const map: Record<string, string> = {
+    list_devices: t('设备列表'),
+    device_detail: t('设备详情'),
+    probe_port: t('端口检查'),
+    read_policy: t('读取策略'),
+    recent_audit: t('操作记录'),
+  }
+  return map[n] ?? n
+}
+
+function fmtAt(at: string) {
+  if (!at) return ''
+  // 后端是 RFC3339，界面只要「月-日 时:分」
+  const s = at.replace('T', ' ')
+  return s.length > 16 ? s.slice(5, 16) : s
+}
+
+// 抽屉外框在 App 里，这里只负责内容；点关闭交给上层
+function close() {
+  emit('close')
+}
+</script>
+
+<template>
+  <aside class="ai-panel" :class="{ on: open }" v-show="open" aria-label="内置助手">
+    <header class="ai-head">
+      <span class="ai-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2l1.8 5.1 5.1 1.8-5.1 1.8-1.8 5.1-1.8-5.1L5.1 10l5.1-1.8z" />
+          <path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+        </svg>
+      </span>
+      <div class="ai-head-text">
+        <b>{{ t('助手') }}</b>
+        <small>{{ status?.model || 'deepseek-chat' }}</small>
+      </div>
+      <div class="ai-head-act">
+        <button class="ai-icon" :title="t('新对话')" @click="newChat">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round"><path d="M8 3.2v9.6M3.2 8h9.6" /></svg>
+        </button>
+        <button class="ai-icon" :class="{ on: historyOpen }" :title="t('历史对话')" @click="openHistory">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+               stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8" cy="8" r="5.6" /><path d="M8 4.8V8l2.2 1.4" />
+          </svg>
+        </button>
+        <button class="ai-icon" :class="{ on: setupOpen }" :title="t('助手设置')" @click="openSetup">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 7h-9M14 17H5" /><circle cx="17" cy="17" r="3" /><circle cx="7" cy="7" r="3" />
+          </svg>
+        </button>
+        <button class="ai-icon" :title="t('关闭')" @click="close">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ai-ctx">
+      <span class="ai-chip"><i></i>{{ t('当前页') }}：{{ pageLabel }}</span>
+      <span v-if="sessionId" class="ai-chip quiet">{{ t('接着上次') }}</span>
+    </div>
+
+    <div ref="bodyEl" class="ai-body">
+      <!-- 设置 -->
+      <div v-if="setupOpen" class="ai-setup">
+        <p class="ai-h">
+          {{ t('接入模型') }}
+          <span v-if="status?.hasKey" class="ai-dot ok"></span>
+          <span v-else class="ai-dot off"></span>
+        </p>
+        <p class="ai-p">
+          {{ t('填一把 DeepSeek 的 API Key。它只存在本机钥匙串，配置同步不会带走它，导出配置也看不到。') }}
+        </p>
+        <label class="ai-label">{{ t('API Key') }}</label>
+        <input v-model="keyInput" class="ai-input" type="password" spellcheck="false"
+               :placeholder="status?.hasKey ? t('已保存，留空表示不修改') : 'sk-…'" />
+        <label class="ai-label">{{ t('模型') }}</label>
+        <div class="ai-models">
+          <button v-for="m in (status?.models || [])" :key="m.id" class="ai-model"
+                  :class="{ on: modelInput === m.id }" @click="modelInput = m.id">
+            <b>{{ m.label }}</b>
+            <small>{{ t(m.note) }}</small>
+          </button>
+        </div>
+        <details class="ai-adv">
+          <summary>{{ t('接口地址') }}</summary>
+          <input v-model="baseInput" class="ai-input" spellcheck="false"
+                 :placeholder="status?.baseUrl || 'https://api.deepseek.com'" />
+          <p class="ai-tip">{{ t('用中转或本地模型时改这里，要能走 OpenAI 兼容的 /chat/completions。') }}</p>
+        </details>
+        <div class="ai-row">
+          <button class="ai-btn primary" :disabled="saving" @click="saveSetup()">
+            {{ saving ? t('保存中…') : t('保存') }}
+          </button>
+          <button class="ai-btn" :disabled="saving || !status?.hasKey" @click="testConn">
+            {{ t('测试连接') }}
+          </button>
+          <button v-if="status?.hasKey" class="ai-btn danger" @click="saveSetup(true)">
+            {{ t('删除 Key') }}
+          </button>
+        </div>
+        <p v-if="testMsg" class="ai-tip strong">{{ testMsg }}</p>
+        <div class="ai-note">
+          <b>{{ t('数据怎么出去') }}</b>
+          <p>{{ t('只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。') }}</p>
+          <p>{{ t('对话只存在本机，不上传，也不用来训练。') }}</p>
+        </div>
+      </div>
+
+      <!-- 历史 -->
+      <div v-else-if="historyOpen" class="ai-history">
+        <p class="ai-h">{{ t('最近的对话') }}</p>
+        <p v-if="!sessions.length" class="ai-p">{{ t('还没有对话。问一句就开始。') }}</p>
+        <button v-for="s in sessions" :key="s.id" class="ai-hist-row" @click="loadSession(s.id)">
+          <span class="ai-hist-t">{{ s.title || t('未命名') }}</span>
+          <small>{{ fmtAt(s.at) }} · {{ t('{n} 条', { n: s.count }) }}</small>
+          <span class="ai-hist-del" :title="t('删除')" @click="removeSession(s.id, $event)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                 stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </span>
+        </button>
+      </div>
+
+      <!-- 空态 -->
+      <div v-else-if="!messages.length" class="ai-empty">
+        <p class="ai-lead">{{ t('问这台设备、这条规则、这次失败。') }}</p>
+        <p class="ai-sub">{{ t('它会自己去查设备、端口和策略，答完给出依据。改配置这类事它只给做法，不动手。') }}</p>
+        <div class="ai-suggest">
+          <button v-for="q in suggestions" :key="q" @click="send(q)">{{ q }}</button>
+        </div>
+        <p v-if="!status?.hasKey" class="ai-warn">
+          {{ t('还没接入模型。') }}
+          <button class="ai-link" @click="openSetup">{{ t('填一把 Key') }}</button>
+          {{ t('就能用。') }}
+        </p>
+      </div>
+
+      <!-- 消息 -->
+      <template v-else>
+        <div v-for="m in messages" :key="m.id" class="ai-msg" :class="m.role">
+          <div class="ai-bubble">{{ m.content }}</div>
+
+          <div v-if="m.steps && m.steps.length" class="ai-steps">
+            <button class="ai-steps-head" @click="toggleSteps(m.id)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                   stroke-linecap="round" stroke-linejoin="round"
+                   :class="{ open: expanded[m.id] }"><path d="M6 4l4 4-4 4" /></svg>
+              {{ t('查了 {n} 项 · {ms}', { n: m.steps.length, ms: totalMs(m.steps) }) }}
+            </button>
+            <ol v-if="expanded[m.id]" class="ai-step-list">
+              <li v-for="(s, i) in m.steps" :key="i">
+                <div class="ai-step-top">
+                  <b>{{ stepName(s.name) }}</b>
+                  <code v-if="s.arg">{{ s.arg }}</code>
+                  <span class="ai-step-ms">{{ s.ms }}ms</span>
+                </div>
+                <p class="ai-step-sum">{{ s.summary }}</p>
+                <p v-if="s.blocked" class="ai-step-block">
+                  {{ t('这次返回里有 {n} 条凭据被拦下，没有发出去', { n: s.blocked }) }}
+                </p>
+              </li>
+            </ol>
+          </div>
+
+          <div v-if="m.refs && m.refs.length" class="ai-refs">
+            <button v-for="(r, i) in m.refs" :key="i" class="ai-ref"
+                    :title="t('去看这一项')" @click="emit('navigate', r)">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+                   stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6.4 9.6l3.2-3.2M7.2 4.6l1-1a2.6 2.6 0 013.7 3.7l-1 1M8.8 11.4l-1 1a2.6 2.6 0 01-3.7-3.7l1-1" />
+              </svg>
+              {{ r.label }}
+            </button>
+          </div>
+        </div>
+
+        <div v-if="busy" class="ai-msg assistant">
+          <div class="ai-bubble thinking">
+            <i></i><i></i><i></i>
+            <span>{{ t('正在查…') }}</span>
+          </div>
+        </div>
+
+        <div v-if="error" class="ai-msg assistant">
+          <div class="ai-bubble err">{{ error }}</div>
+          <button v-if="lastAsked" class="ai-btn" @click="retry">{{ t('重试') }}</button>
+        </div>
+
+        <p v-if="truncated" class="ai-tip">{{ t('回答到长度上限被截断了。可以追问「接着说」。') }}</p>
+      </template>
+    </div>
+
+    <footer class="ai-foot">
+      <div class="ai-out" :class="{ open: ledgerOpen }">
+        <button class="ai-out-btn" @click="toggleLedger">
+          {{ t('已外发 {n} 次', { n: status?.sent ?? 0 }) }}
+          <span v-if="status?.blocked" class="ai-out-block">{{ t('拦下 {n} 条', { n: status.blocked }) }}</span>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+               stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4" /></svg>
+        </button>
+        <span class="ai-out-hint">{{ t('只有点发送才会发出去') }}</span>
+      </div>
+      <div v-if="ledgerOpen" class="ai-ledger">
+        <p v-if="!ledger.length" class="ai-p">{{ t('还没有外发记录') }}</p>
+        <div v-for="l in ledger" :key="l.id" class="ai-ledger-row">
+          <span>{{ fmtAt(l.at) }}</span>
+          <span>{{ l.fields || t('仅问题') }}</span>
+          <span class="ellip">{{ l.tools || '—' }}</span>
+          <span v-if="l.blocked" class="bad">−{{ l.blocked }}</span>
+        </div>
+        <p class="ai-tip">{{ t('只记发了哪几类内容，不存原文。') }}</p>
+      </div>
+
+      <div class="ai-input-wrap">
+        <textarea ref="inputEl" v-model="input" class="ai-input ta" rows="1" spellcheck="false"
+                  :placeholder="status?.hasKey ? t('问点什么，比如「db-01 为什么连不上」') : t('先填一把 API Key')"
+                  @keydown="onKey" @input="resizeInput" />
+        <button class="ai-send" :disabled="!canSend" :title="t('发送')" @click="send()">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2.4 8h10.2M8.6 4l4 4-4 4" />
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </aside>
+</template>
+
+<style scoped>
+.ai-panel {
+  position: fixed; top: 10px; right: 10px; bottom: 10px;
+  width: min(420px, calc(100vw - 36px));
+  display: flex; flex-direction: column;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  z-index: 45; overflow: hidden;
+  opacity: 0; transform: translateX(14px);
+  transition: opacity .16s ease, transform .16s ease;
+}
+.ai-panel.on { opacity: 1; transform: none; }
+
+.ai-head {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 12px 10px 14px; flex: none;
+}
+.ai-mark {
+  width: 26px; height: 26px; border-radius: 9px; flex: none;
+  display: grid; place-items: center;
+  background: var(--brand-soft); color: var(--brand);
+}
+.ai-mark svg { width: 16px; height: 16px; }
+.ai-head-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.ai-head-text b { font-size: 13px; font-weight: 650; }
+.ai-head-text small { font-size: 10.5px; color: var(--faint); font-family: var(--mono); }
+.ai-head-act { display: flex; gap: 2px; }
+.ai-icon {
+  width: 26px; height: 26px; border: 0; border-radius: 7px; cursor: pointer;
+  background: transparent; color: var(--muted);
+  display: grid; place-items: center;
+}
+.ai-icon svg { width: 14px; height: 14px; }
+.ai-icon:hover { background: var(--surface-3); color: var(--text); }
+.ai-icon.on { background: var(--brand-soft); color: var(--brand); }
+
+.ai-ctx {
+  display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+  padding: 0 14px 10px; flex: none;
+}
+.ai-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10.5px; line-height: 1; padding: 4px 8px; border-radius: 999px;
+  background: var(--brand-soft); color: var(--brand);
+  border: 1px solid var(--brand-line); white-space: nowrap;
+}
+.ai-chip i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.ai-chip.quiet { background: var(--surface-2); border-color: var(--line); color: var(--faint); }
+
+.ai-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 4px 14px 14px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.ai-body::-webkit-scrollbar { width: 8px; }
+.ai-body::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+
+/* ---- 空态 ---- */
+.ai-empty { padding: 18px 2px 0; }
+.ai-lead { margin: 0 0 6px; font-size: 13.5px; font-weight: 600; line-height: 1.6; }
+.ai-sub { margin: 0 0 16px; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
+.ai-suggest { display: flex; flex-direction: column; gap: 6px; }
+.ai-suggest button {
+  text-align: left; font-size: 11.5px; line-height: 1.5; padding: 9px 11px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2);
+  color: var(--text); cursor: pointer;
+  transition: border-color .14s, background .14s;
+}
+.ai-suggest button:hover { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand); }
+.ai-warn {
+  margin: 16px 0 0; padding: 9px 11px; border-radius: 9px;
+  background: var(--warn-soft); color: var(--warn); font-size: 11px; line-height: 1.7;
+}
+.ai-link { border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
+
+/* ---- 消息 ---- */
+.ai-msg { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.ai-msg.user { align-items: flex-end; }
+.ai-bubble {
+  font-size: 12.5px; line-height: 1.78; white-space: pre-wrap; word-break: break-word;
+  padding: 9px 12px; border-radius: 12px; max-width: 100%;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.ai-msg.user .ai-bubble {
+  background: var(--brand); border-color: var(--brand); color: var(--on-brand);
+  border-bottom-right-radius: 4px;
+}
+.ai-msg.assistant .ai-bubble { border-bottom-left-radius: 4px; }
+.ai-bubble.err { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 26%, transparent); color: var(--danger); }
+.ai-bubble.thinking { display: flex; align-items: center; gap: 4px; color: var(--muted); }
+.ai-bubble.thinking span { margin-left: 4px; font-size: 11.5px; }
+.ai-bubble.thinking i {
+  width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .35;
+  animation: ai-blink 1.05s infinite;
+}
+.ai-bubble.thinking i:nth-child(2) { animation-delay: .16s; }
+.ai-bubble.thinking i:nth-child(3) { animation-delay: .32s; }
+@keyframes ai-blink { 0%, 70%, 100% { opacity: .25 } 35% { opacity: .9 } }
+
+/* ---- 工具轨迹 ---- */
+.ai-steps { width: 100%; }
+.ai-steps-head {
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 0; background: none; padding: 1px 0; cursor: pointer;
+  font-size: 10.5px; color: var(--faint);
+}
+.ai-steps-head:hover { color: var(--muted); }
+.ai-steps-head svg { width: 12px; height: 12px; transition: transform .14s; }
+.ai-steps-head svg.open { transform: rotate(90deg); }
+.ai-step-list {
+  list-style: none; margin: 6px 0 0; padding: 0;
+  border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 8px;
+}
+.ai-step-list li { padding-left: 9px; }
+.ai-step-top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ai-step-top b { font-size: 11px; font-weight: 600; }
+.ai-step-top code {
+  font-family: var(--mono); font-size: 10px; color: var(--muted);
+  background: var(--surface-3); padding: 1px 5px; border-radius: 4px;
+  max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ai-step-ms { font-size: 10px; color: var(--faint); margin-left: auto; }
+.ai-step-sum {
+  margin: 2px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ai-step-block { margin: 3px 0 0; font-size: 10px; line-height: 1.6; color: var(--warn); }
+
+/* ---- 依据 ---- */
+.ai-refs { display: flex; flex-wrap: wrap; gap: 5px; }
+.ai-ref {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10.5px; line-height: 1; padding: 4px 8px; border-radius: 999px;
+  border: 1px solid var(--brand-line); background: var(--brand-soft);
+  color: var(--brand); cursor: pointer;
+  transition: background .14s, border-color .14s;
+}
+.ai-ref svg { width: 11px; height: 11px; }
+.ai-ref:hover { background: var(--surface); border-color: var(--brand); }
+
+/* ---- 设置 / 历史 ---- */
+.ai-setup, .ai-history { display: flex; flex-direction: column; gap: 8px; padding-top: 2px; }
+.ai-h {
+  margin: 0 0 2px; font-size: 12.5px; font-weight: 600;
+  display: flex; align-items: center; gap: 6px;
+}
+.ai-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.ai-dot.ok { background: var(--ok); }
+.ai-dot.off { background: var(--faint); }
+.ai-p { margin: 0; font-size: 11px; line-height: 1.72; color: var(--muted); }
+.ai-label { font-size: 10.5px; color: var(--faint); margin-top: 4px; }
+.ai-input {
+  width: 100%; box-sizing: border-box;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
+  color: var(--text); font-size: 12px; padding: 8px 10px; outline: none;
+  font-family: inherit;
+}
+.ai-input:focus { border-color: var(--brand-line); background: var(--surface); }
+.ai-models { display: flex; flex-direction: column; gap: 5px; }
+.ai-model {
+  text-align: left; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface-2); padding: 7px 10px; cursor: pointer; color: var(--text);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ai-model b { font-size: 11.5px; font-family: var(--mono); font-weight: 600; }
+.ai-model small { font-size: 10px; color: var(--muted); }
+.ai-model.on { border-color: var(--brand-line); background: var(--brand-soft); }
+.ai-model.on b { color: var(--brand); }
+.ai-adv summary {
+  font-size: 10.5px; color: var(--faint); cursor: pointer; padding: 2px 0;
+}
+.ai-adv[open] summary { margin-bottom: 6px; }
+.ai-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.ai-btn {
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text);
+  font-size: 11.5px; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+}
+.ai-btn:hover { border-color: var(--brand-line); color: var(--brand); }
+.ai-btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.ai-btn.primary:hover { background: var(--brand-2); color: var(--on-brand); }
+.ai-btn.danger { color: var(--danger); }
+.ai-btn:disabled { opacity: .5; cursor: not-allowed; }
+.ai-tip { margin: 4px 0 0; font-size: 10.5px; line-height: 1.7; color: var(--faint); }
+.ai-tip.strong { color: var(--text); }
+.ai-note {
+  margin-top: 10px; padding: 10px 11px; border-radius: 9px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+}
+.ai-note b { font-size: 10.5px; color: var(--muted); }
+.ai-note p { margin: 5px 0 0; font-size: 10.5px; line-height: 1.72; color: var(--faint); }
+
+.ai-hist-row {
+  position: relative; text-align: left; width: 100%;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2);
+  padding: 8px 34px 8px 10px; cursor: pointer; color: var(--text);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.ai-hist-row:hover { border-color: var(--brand-line); }
+.ai-hist-t {
+  font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ai-hist-row small { font-size: 10px; color: var(--faint); }
+.ai-hist-del {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  color: var(--faint);
+}
+.ai-hist-del svg { width: 11px; height: 11px; }
+.ai-hist-del:hover { background: var(--danger-soft); color: var(--danger); }
+
+/* ---- 底部 ---- */
+.ai-foot { flex: none; padding: 8px 14px 12px; border-top: 1px solid var(--line-soft); }
+.ai-out {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 7px;
+}
+.ai-out-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font-size: 10px; color: var(--faint);
+}
+.ai-out-btn:hover { color: var(--muted); }
+.ai-out-btn svg { width: 11px; height: 11px; transition: transform .14s; }
+.ai-out.open .ai-out-btn svg { transform: rotate(180deg); }
+.ai-out-block { color: var(--warn); }
+.ai-out-hint { margin-left: auto; font-size: 10px; color: var(--faint); }
+.ai-ledger {
+  margin-bottom: 8px; padding: 8px 9px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--line-soft);
+  max-height: 168px; overflow-y: auto;
+}
+.ai-ledger-row {
+  display: grid; grid-template-columns: 74px minmax(0, 1fr) minmax(0, 1.1fr) 24px; gap: 6px;
+  font-size: 10px; color: var(--muted); line-height: 1.9;
+  font-variant-numeric: tabular-nums;
+}
+.ai-ledger-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-ledger-row .bad { color: var(--warn); text-align: right; }
+
+.ai-input-wrap {
+  display: flex; align-items: flex-end; gap: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2);
+  padding: 6px 6px 6px 10px;
+  transition: border-color .14s;
+}
+.ai-input-wrap:focus-within { border-color: var(--brand-line); background: var(--surface); }
+.ai-input.ta {
+  border: 0; background: none; padding: 3px 0; resize: none;
+  line-height: 1.65; max-height: 132px; overflow-y: auto;
+}
+.ai-input.ta:focus { background: none; }
+.ai-send {
+  width: 26px; height: 26px; flex: none; border: 0; border-radius: 8px;
+  background: var(--brand); color: var(--on-brand); cursor: pointer;
+  display: grid; place-items: center;
+}
+.ai-send svg { width: 14px; height: 14px; }
+.ai-send:disabled { background: var(--surface-3); color: var(--faint); cursor: not-allowed; }
+</style>

@@ -526,6 +526,69 @@ export interface EgressView {
   profile: string
 }
 
+
+// ---------- 内置助手 ----------
+// 后端返回的都是 JSON 字符串，形状见 internal/model/ai.go 与 internal/desktop/ai.go。
+
+// AIRef 是答案后面那枚依据 chip，点一下跳到对应页面
+export interface AIRef {
+  label: string
+  page: string
+  target: string
+}
+// AIStep 是一次工具调用留下的痕迹，折叠在「查了 N 项」里
+export interface AIStep {
+  name: string
+  arg: string
+  ok: boolean
+  ms: number
+  summary: string
+  // blocked > 0 表示这次返回里有凭据被拦下，界面要标出来
+  blocked: number
+}
+export interface AIMessage {
+  id: number
+  role: string
+  content: string
+  steps: AIStep[]
+  refs: AIRef[]
+  at: string
+}
+export interface AIChatReply {
+  sessionId: string
+  title: string
+  text: string
+  steps: AIStep[]
+  refs: AIRef[]
+  truncated: boolean
+  sent: number
+  blocked: number
+  usage: { prompt: number; completion: number }
+}
+export interface AIModelOption { id: string; label: string; note: string }
+// AIConfigView 是接入状态。sent / blocked 是累计外发账，底部常驻那行用它
+export interface AIConfigView {
+  hasKey: boolean
+  model: string
+  baseUrl: string
+  models: AIModelOption[]
+  sent: number
+  blocked: number
+  hint: string
+}
+export interface AISession { id: string; title: string; at: string; count: number }
+export interface AISendLog {
+  id: number
+  at: string
+  model: string
+  endpoint: string
+  tools: string
+  fields: string
+  blocked: number
+  prompt: number
+  complete: number
+}
+
 export const api = {
   // 界面语言推给后端：报错、托盘菜单、自检结论都由它决定用哪种语言写
   setLanguage: (tag: string) => WeftService.SetLanguage(tag),
@@ -806,4 +869,18 @@ export const api = {
   helperStatus: () => parse<HelperStatus>(WeftService.GetHelperStatus()),
   installHelper: () => parse<HelperStatus>(WeftService.InstallHelper()),
   uninstallHelper: () => parse<HelperStatus>(WeftService.UninstallHelper()),
+
+  // ---------- 内置助手 ----------
+  aiStatus: () => parse<AIConfigView>(WeftService.AIStatus()),
+  // 只保存配置，不发请求：网络不通不该挡住保存
+  aiSetup: (cfg: { apiKey?: string; model?: string; baseUrl?: string }) =>
+    parse<AIConfigView>(WeftService.AISetup(JSON.stringify(cfg))),
+  aiTest: () => parse<{ reply: string; model: string }>(WeftService.TestAI()),
+  aiChat: (req: { sessionId?: string; text: string; page?: string }) =>
+    parse<AIChatReply>(WeftService.AIChat(JSON.stringify(req))),
+  aiHistory: (sessionId: string) => parse<AIMessage[]>(WeftService.AIHistory(sessionId)),
+  aiSessions: () => parse<AISession[]>(WeftService.AISessions()),
+  aiDelete: (sessionId: string) => WeftService.AIDelete(sessionId),
+  aiClear: () => WeftService.AIClear(),
+  aiSendLog: (limit = 20) => parse<AISendLog[]>(WeftService.AISendLog(limit)),
 }

@@ -72,6 +72,9 @@ type WeftService struct {
 	scanResults []scan.Result
 	// mainWindowID 是主界面窗口的 ID。0 表示还不知道（放行，避免误伤启动流程）。
 	mainWindowID uint
+	// aiMu 把助手的一次完整对话（含工具循环）串起来。连点两次时，
+	// 两条对话需要的上下文顺序会互相踩。
+	aiMu sync.Mutex
 	// nameSync 是 /etc/hosts 同步的运行态，与 cfg.NameSync（用户开关）分开：
 	// 开关是意图，这里记的是「实际写成了什么样」。
 	nameSync nameSyncState

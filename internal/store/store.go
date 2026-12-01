@@ -101,6 +101,23 @@ CREATE TABLE IF NOT EXISTS forwards (
   target TEXT NOT NULL, target_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
   enabled INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT '', via_host_id TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS ai_sessions (
+  id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL,
+  role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '',
+  steps TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ai_send_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+  session_id TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+  endpoint TEXT NOT NULL DEFAULT '', tools TEXT NOT NULL DEFAULT '',
+  fields TEXT NOT NULL DEFAULT '', blocked INTEGER NOT NULL DEFAULT 0,
+  prompt INTEGER NOT NULL DEFAULT 0, complete INTEGER NOT NULL DEFAULT 0
 );`
 	if _, err := s.db.Exec(schema); err != nil {
 		return err

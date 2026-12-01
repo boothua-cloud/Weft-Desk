@@ -13,6 +13,9 @@ const (
 	Auth        = "tunnel-auth-key"
 	// secretSync 是应用书签同步码，开了同步才生成。
 	Sync = "apps-sync-token"
+	// AI 是内置助手的模型 API Key。和 tailnet 的钥匙分开存：
+	// 用户可以只换模型不动隧道。
+	AI = "ai-api-key"
 )
 
 func Set(key, value string) error { return keyring.Set(serviceName, key, value) }

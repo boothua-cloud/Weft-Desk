@@ -14,6 +14,7 @@ export type Action =
   | 'connect'
   | 'theme'
   | 'bundle'
+  | 'assistant'
 
 export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 
@@ -33,6 +34,7 @@ export const DEFS: ShortcutDef[] = [
   { action: 'connect', label: '连接 / 断开', desc: '建立隧道，或停掉正在连的那条', def: 'mod+shift+c' },
   { action: 'theme', label: '切换主题', desc: '亮色和暗色之间换一下', def: 'mod+shift+l' },
   { action: 'bundle', label: '生成诊断包', desc: '脱敏后打包成 zip', def: 'mod+shift+d' },
+  { action: 'assistant', label: '内置助手', desc: '问当前设备、规则和报错', def: 'mod+j' },
 ]
 
 const STORE_KEY = 'weft.shortcuts.v1'

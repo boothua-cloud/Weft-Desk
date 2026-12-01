@@ -19,6 +19,66 @@ import * as time$0 from "../../../../../time/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AIChat 跑一轮完整对话：模型 → 工具 → 模型，直到它给出最终回答。
+ * 
+ * 整个循环串行：同一个人连点两次，两条对话会互相插进上下文，
+ * 用户看到的顺序和模型理解的对不上。
+ */
+export function AIChat(raw: string): $CancellablePromise<string> {
+    return $Call.ByID(3918212221, raw);
+}
+
+/**
+ * AIClear 清空全部对话与出口记录。设置里的「删除全部记录」。
+ */
+export function AIClear(): $CancellablePromise<void> {
+    return $Call.ByID(290874412);
+}
+
+/**
+ * AIDelete 删一个会话。
+ */
+export function AIDelete(sessionID: string): $CancellablePromise<void> {
+    return $Call.ByID(3594811840, sessionID);
+}
+
+/**
+ * AIHistory 返回一个会话的全部消息。sessionId 为空时返回空列表。
+ */
+export function AIHistory(sessionID: string): $CancellablePromise<string> {
+    return $Call.ByID(2920957661, sessionID);
+}
+
+/**
+ * AISendLog 返回外发记录，供用户自查。
+ */
+export function AISendLog(limit: number): $CancellablePromise<string> {
+    return $Call.ByID(867027905, limit);
+}
+
+/**
+ * AISessions 返回最近的对话列表。
+ */
+export function AISessions(): $CancellablePromise<string> {
+    return $Call.ByID(1605410010);
+}
+
+/**
+ * AISetup 保存接入配置。只做校验，不发请求：验证 Key 是 TestAI 的事，
+ * 保存不该因为网络不通而失败。
+ */
+export function AISetup(raw: string): $CancellablePromise<string> {
+    return $Call.ByID(2647832100, raw);
+}
+
+/**
+ * AIStatus 返回当前接入状态。sent 是累计外发次数，底部那行常驻提示用它。
+ */
+export function AIStatus(): $CancellablePromise<string> {
+    return $Call.ByID(1952928725);
+}
+
+/**
  * AnswerSyncRequest 本机点同意或拒绝。同意后对方立刻拿到通行证继续同步。
  */
 export function AnswerSyncRequest(id: string, allow: boolean): $CancellablePromise<string> {
@@ -1112,6 +1172,14 @@ export function SyncLog(limit: number): $CancellablePromise<string> {
 
 export function TagDevices(ids: string[] | null, tags: string, add: boolean): $CancellablePromise<string> {
     return $Call.ByID(3062311522, ids, tags, add);
+}
+
+/**
+ * TestAI 发一句最小请求，确认 Key 和模型能用。
+ * 不写进对话历史，也不记外发账：这是配置校验，不是一次问询。
+ */
+export function TestAI(): $CancellablePromise<string> {
+    return $Call.ByID(904910667);
 }
 
 export function TestConnection(): $CancellablePromise<string> {

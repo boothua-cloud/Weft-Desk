@@ -17,10 +17,31 @@ import CommandPalette from './components/CommandPalette.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
+import AiPanel from './components/AiPanel.vue'
 import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
 import { langRev, t } from './i18n'
 
 const page = ref('overview')
+// 内置助手：右侧抽屉。默认收起，记住上次是开还是关——
+// 常看日志的人会一直开着它，每次进来都要点一次很烦
+const AI_KEY = 'weft.ai.open'
+function readAI() {
+  try { return localStorage.getItem(AI_KEY) === '1' } catch { return false }
+}
+const aiOpen = ref(readAI())
+function toggleAI() {
+  aiOpen.value = !aiOpen.value
+  try { localStorage.setItem(AI_KEY, aiOpen.value ? '1' : '0') } catch { /* 隐私模式写不了 */ }
+}
+// 依据 chip 的落点：ACL、诊断、操作记录都在设置里，其余是普通页面
+function aiNavigate(r: { page: string; target?: string }) {
+  if (!r?.page) return
+  if (r.page === 'acl') { openServer('acl'); return }
+  if (r.page === 'diagnose') { openSettings('diag'); return }
+  if (r.page === 'audit') { openSettings('audit'); return }
+  settingsOpen.value = false
+  page.value = r.page
+}
 // 侧栏折叠：看矩阵这类宽表格时把左边那一条收起来。记在本地，下次打开还是收着的
 const SIDE_KEY = 'weft.side.collapsed'
 function readSide() {
@@ -170,6 +191,7 @@ async function runAction(name: string) {
   if (name === 'refresh') { refreshAll(); return }
   if (name === 'theme') { toggleTheme(); return }
   if (name === 'settings') { toggleSettings(); return }
+  if (name === 'assistant') { toggleAI(); return }
   if (name === 'terminal') { paletteOpen.value = false; settingsOpen.value = false; page.value = 'terminal'; return }
   if (name === 'bundle') { exportBundle(); return }
   if (name === 'help') { info.value = 'help'; return }
@@ -608,6 +630,14 @@ onUnmounted(() => {
               <path d="M13.5 9.6A5.9 5.9 0 1 1 6.4 2.5a4.7 4.7 0 0 0 7.1 7.1z" />
             </svg>
           </button>
+          <button class="icon-btn" :class="{ active: aiOpen }"
+                  :title="t('助手（{k}）', { k: formatChord(bindings.assistant) })" @click="toggleAI">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"
+                 stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 2.4l1.2 3.4 3.4 1.2-3.4 1.2L8 11.6 6.8 8.2 3.4 7l3.4-1.2z" />
+              <path d="M12.4 11.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" />
+            </svg>
+          </button>
           <button class="icon-btn wide-only" :class="{ spinning, done: refreshed }"
                   :title="refreshed ? t('已刷新') : t('刷新')" @click="refreshAll">
             <svg v-if="refreshed" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -665,6 +695,8 @@ onUnmounted(() => {
         </template>
       </div>
     </main>
+
+    <AiPanel :open="aiOpen" :page="page" @close="aiOpen = false" @navigate="aiNavigate" />
 
     <div v-if="switchOpen" class="menu-mask" @click="closeMenus"></div>
 
