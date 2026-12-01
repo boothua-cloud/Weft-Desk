@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.1.2
+  APP_VERSION: 1.1.3
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
