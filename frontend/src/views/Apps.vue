@@ -428,11 +428,7 @@ function openLabel(a: AppBookmark) {
               {{ usedText(a.lastOpen) }}
             </div>
           </div>
-          <span v-if="a.browser" class="tag amber" style="margin-left:auto"
-                :title="t('在系统浏览器里打开')">
-            {{ t('浏览器标签') }}
-          </span>
-          <span v-else class="tag" style="margin-left:auto">{{ a.group }}</span>
+          <span v-if="a.group" class="tag" style="margin-left:auto">{{ a.group }}</span>
         </div>
         <div class="row" style="gap:6px">
           <button class="btn sm" style="flex:1" @click="open(a)">{{ openLabel(a) }}</button>
