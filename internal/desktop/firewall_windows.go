@@ -23,8 +23,9 @@ import (
 )
 
 // fwRuleName 是防火墙规则名。带端口号，改端口不会覆盖上一条，
-// 用户去防火墙列表里看也认得出这是谁。
-func fwRuleName(port int) string { return "Weft inbound " + strconv.Itoa(port) }
+// 用户去防火墙列表里看也认得出这是谁。不带空格：手动跑 netsh 时
+// 规则名带空格要在 PowerShell 里绕一圈引号，一个字母之差就连不上。
+func fwRuleName(port int) string { return "WeftInbound-" + strconv.Itoa(port) }
 
 // fwPortState 记住每个端口的处理结果。watchListeners 每三秒对一次账，
 // 每次进来都跑一遍 netsh 既慢又会刷日志，成功失败都只跑一次。
