@@ -51,6 +51,11 @@ type Config struct {
 	// SshRecord 打开后所有终端会话都录到本地（单台机器的 Record 可以再开）。
 	SshRecord bool `json:"sshRecord"`
 
+	// 审计保留：超过就裁旧的。0 表示不限，默认 90 天 / 5 万条。
+	// 裁之前会把被裁那条的摘要留成锚点，页面上仍能看出「更早的还有」。
+	AuditKeepDays int `json:"auditKeepDays"`
+	AuditKeepRows int `json:"auditKeepRows"`
+
 	// 多服务端：Profiles 存着每个 Headscale 的连接信息，顶层的 BaseURL/凭证等
 	// 始终是「当前激活那个」的副本，这样其余代码不用关心多套配置。
 	Profiles []Profile `json:"profiles"`
@@ -635,6 +640,7 @@ type ForwardView struct {
 }
 
 type AuditEvent struct {
+	ID   int64  `json:"id"`
 	Time string `json:"time"`
 	// Action 是做了什么，Target 是对谁做的；Detail 给老界面用，
 	// 新记录里它等于 Target，老记录里还是当年的那句话。
@@ -645,6 +651,43 @@ type AuditEvent struct {
 	// ok / fail。失败的记录带服务端或本机的错误原文。
 	Result string `json:"result"`
 	Error  string `json:"error"`
+	// Meta 是结构化补充（JSON），目前只有助手那条在用：
+	// 调了哪些工具、命中哪台设备、出口多少字。
+	Meta string `json:"meta"`
+	// Hash 是本条的摘要，界面上用不着，导出的存档要靠它自证
+	Hash string `json:"hash"`
+}
+
+// AuditIntegrity 是整条链的校验结果。
+type AuditIntegrity struct {
+	OK bool `json:"ok"`
+	// Total 是现有条数，BrokenAt 是断点从旧到新的序号（1 起）
+	Total    int   `json:"total"`
+	BrokenAt int   `json:"brokenAt"`
+	BrokenID int64 `json:"brokenId"`
+	// BrokenTime 是断点那条的发生时间，页面上直接显示这个
+	BrokenTime string `json:"brokenTime"`
+	Reason     string `json:"reason"`
+	// TailCut 表示断在尾巴上：之后写入的记录被删掉了
+	TailCut bool `json:"tailCut"`
+	// Anchor 是裁剪时留下的锚点，非空说明前面还有记录被裁掉过
+	Anchor   string `json:"anchor"`
+	KeepDays int    `json:"keepDays"`
+	KeepRows int    `json:"keepRows"`
+}
+
+// AuditCount 是汇总里的一项：某个动作或某台设备出现了多少次。
+type AuditCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// AuditSummary 是页面顶部的计数，按保留范围统计，不受分页影响。
+type AuditSummary struct {
+	Total    int          `json:"total"`
+	Failed   int          `json:"failed"`
+	ByAction []AuditCount `json:"byAction"`
+	ByTarget []AuditCount `json:"byTarget"`
 }
 
 // defaultHostname 默认拿本机主机名当节点名，装完不用想名字就能连。

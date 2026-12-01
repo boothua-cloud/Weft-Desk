@@ -10,6 +10,7 @@ import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
 import Transfer from './views/Transfer.vue'
 import Files from './views/Files.vue'
+import Audit from './views/Audit.vue'
 import TerminalView from './views/Terminal.vue'
 import SettingsWindow from './components/SettingsWindow.vue'
 import InfoDialog from './components/InfoDialog.vue'
@@ -38,7 +39,7 @@ function aiNavigate(r: { page: string; target?: string }) {
   if (!r?.page) return
   if (r.page === 'acl') { openServer('acl'); return }
   if (r.page === 'diagnose') { openSettings('diag'); return }
-  if (r.page === 'audit') { openSettings('audit'); return }
+  if (r.page === 'audit') { settingsOpen.value = false; page.value = 'audit'; return }
   settingsOpen.value = false
   page.value = r.page
 }
@@ -132,7 +133,7 @@ function go(target: string) {
   if (!target) return
   if (managePages.includes(target)) { openServer(target); return }
   if (target === 'general' || target === 'settings' || target === 'shortcuts'
-    || target === 'about' || target === 'diagnose' || target === 'audit') {
+    || target === 'about' || target === 'diagnose') {
     openPalette(target)
     return
   }
@@ -221,7 +222,7 @@ function openPalette(key: string) {
   if (key === 'shortcuts') { openSettings('keys'); return }
   if (key === 'about') { openSettings('about'); return }
   if (key === 'diagnose') { openSettings('diag'); return }
-  if (key === 'audit') { openSettings('audit'); return }
+  if (key === 'audit') { settingsOpen.value = false; page.value = 'audit'; return }
   if (key === 'server') { openSettings('server'); return }
   if (managePages.includes(key)) { openServer(key); return }
   settingsOpen.value = false
@@ -242,6 +243,8 @@ const icons: Record<string, string> = {
   sync: 'M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5',
   // 一张纸加一个向右的箭头：把文件送出去
   files: 'M3 2h6l3 3v9H3zM9 2v3h3M6.2 8.4h4M8.6 6.8l1.6 1.6-1.6 1.6',
+  // 一叠记录加一个勾：查得到的都验过
+  audit: 'M3.5 2.5h7l2.5 2.5v8.5h-9.5zM6 8l1.6 1.6L11 6.2',
 }
 // 「服务端管理」那几页（设备、路由、成员、钥匙、ACL）平时很少动，
 // 已经收进设置窗口，侧栏不再单开一组。这里留一份名单：
@@ -261,6 +264,7 @@ const nav = computed(() => {
       { key: 'forwards', label: t('端口转发') },
       { key: 'sync', label: t('数据传输') },
       { key: 'files', label: t('文件互传') },
+      { key: 'audit', label: t('审计日志') },
     ],
   })
   return groups
@@ -271,10 +275,10 @@ const meta: Record<string, [string, string]> = {
   overview: ['隧道', '总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'], sync: ['工作台', '数据传输'],
-  files: ['工作台', '文件互传'],
+  files: ['工作台', '文件互传'], audit: ['工作台', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
-const fixedLayout = computed(() => ['apps'].includes(page.value))
+const fixedLayout = computed(() => ['apps', 'audit'].includes(page.value))
 const crumb = computed(() => t(meta[page.value]?.[0] ?? '总览'))
 const title = computed(() => t(meta[page.value]?.[1] ?? '总览'))
 // 服务端管理那一栏里正开着哪个页签（设备 / 路由 / …）
@@ -456,7 +460,8 @@ onMounted(async () => {
       } else if (target === 'diagnose') {
         openSettings('diag')
       } else if (target === 'audit') {
-        openSettings('audit')
+        settingsOpen.value = false
+        page.value = 'audit'
       } else if (target === 'settings') {
         openSettings()
       } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
@@ -690,6 +695,7 @@ onUnmounted(() => {
         <Forwards v-else-if="page === 'forwards'" :key="langRev" :state="state" @notify="notify" />
         <Transfer v-else-if="page === 'sync'" :key="langRev" :state="state" @notify="notify" />
         <Files v-else-if="page === 'files'" :key="langRev" @notify="notify" />
+        <Audit v-else-if="page === 'audit'" :key="langRev" @notify="notify" />
         <Overview v-else :key="langRev" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />
         </template>

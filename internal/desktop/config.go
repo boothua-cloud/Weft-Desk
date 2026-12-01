@@ -72,9 +72,16 @@ func (s *WeftService) SaveConfig(ctx context.Context, raw string) error {
 	}
 	c.ProfileID = c.ActiveID
 	syncProfileFromConfig(&c)
+	// 老界面、导入的配置里可能没有保留策略这两项，解析出来是 0，而 0 在这里
+	// 表示「不限」——不能让它把策略悄悄关掉，缺字段就沿用当前值
+	if !strings.Contains(raw, `"auditKeepDays"`) && !strings.Contains(raw, `"auditKeepRows"`) {
+		c.AuditKeepDays, c.AuditKeepRows = s.store.AuditRetention()
+	}
 	if err := s.store.SaveConfig(c); err != nil {
 		return err
 	}
+	// 保留策略跟着一起落地，立刻裁一次：改小之后用户马上能看到条数变化
+	s.store.SetAuditRetention(c.AuditKeepDays, c.AuditKeepRows)
 	if c.AuthKey != "" {
 		if err := secret.Set(secret.Auth, c.AuthKey); err != nil {
 			return err

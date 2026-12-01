@@ -235,6 +235,9 @@ export interface Config {
   nameSync: boolean
   // 全局会话录制；单台机器还能再单独开
   sshRecord: boolean
+  // 审计保留：超过就裁旧的，0 表示不限
+  auditKeepDays: number
+  auditKeepRows: number
   // 变更推送到 IM：kind 是 wecom / feishu / slack
 }
 export interface Device {
@@ -438,10 +441,42 @@ export interface IconFailure { id: string; name: string; reason: string }
 // IconFillResult 是批量抓取的汇总。scope 为 all 表示连已有图标的也重抓了
 export interface IconFillResult { scope: string; total: number; done: number; failed: IconFailure[] }
 export interface AuditEvent {
+  id: number
   time: string; action: string; detail: string
   profile: string; target: string
   // ok / fail；失败时 error 是服务端或本机的原文
   result: string; error: string
+  // meta 只有助手那条在用：调了哪些工具、命中哪台设备、出口多少字
+  meta: string
+  // hash 是本条摘要，界面上不显示，导出存档时跟着走
+  hash: string
+}
+// AuditIntegrity 是整条哈希链的校验结果
+export interface AuditIntegrity {
+  ok: boolean
+  total: number
+  // 断点从旧到新的序号（1 起），0 表示没断
+  brokenAt: number
+  brokenId: number
+  brokenTime: string
+  reason: string
+  // 断在尾巴上：之后写入的记录被删掉了
+  tailCut: boolean
+  // anchor 非空说明更早的记录被裁掉过
+  anchor: string
+  keepDays: number
+  keepRows: number
+}
+export interface AuditCount { name: string; count: number }
+export interface AuditSummary {
+  total: number; failed: number
+  byAction: AuditCount[]; byTarget: AuditCount[]
+}
+// 助手那条审计的结构化补充
+export interface AuditAIMeta {
+  session?: string; model?: string
+  tools?: string[]; devices?: string[]
+  prompt?: number; out?: number; blocked?: number; rounds?: number
 }
 export interface BatchFail { id: string; name: string; error: string }
 export interface BatchResult { done: number; failed: BatchFail[] }
@@ -610,7 +645,12 @@ export const api = {
   // 没配授权 Key 时手动要一次网页授权链接
   loginURL: (): Promise<string> => (WeftService as any).GetLoginURL(),
   health: () => parse<HealthInfo>(WeftService.GetHealth()),
-  audit: () => parse<AuditEvent[]>(WeftService.ListAudit()),
+  audit: () => parse<AuditEvent[]>(WeftService.AuditList()),
+  // 整条链的校验：页面打开时先跑一遍，断了就在顶上标出来
+  auditVerify: () => parse<AuditIntegrity>(WeftService.AuditVerify()),
+  auditSummary: (days: number) => parse<AuditSummary>(WeftService.AuditSummary(days)),
+  auditSetRetention: (days: number, rows: number) =>
+    parse<AuditIntegrity>(WeftService.AuditSetRetention(days, rows)),
   exportText: (filename: string, content: string): Promise<string> =>
     WeftService.ExportText(filename, content),
   exportDiag: (): Promise<string> => WeftService.ExportDiagBundle(),

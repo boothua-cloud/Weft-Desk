@@ -99,6 +99,38 @@ export function ApproveRoutes(id: string, name: string, routes: string): $Cancel
 }
 
 /**
+ * ListAudit 给页面用，最多一页 5000 条，新的在前。
+ */
+export function AuditList(): $CancellablePromise<string> {
+    return $Call.ByID(2927513668);
+}
+
+/**
+ * AuditSetRetention 改保留天数与条数上限。参数 <=0 表示不限。
+ * 
+ * 配置里存一份、库里也存一份：前者跟着配置导出走，后者让 store 自己
+ * 在写入时就知道该裁到哪儿，不用每次回查配置。
+ */
+export function AuditSetRetention(days: number, rows: number): $CancellablePromise<string> {
+    return $Call.ByID(592064566, days, rows);
+}
+
+/**
+ * AuditSummary 返回最近 days 天的计数汇总（按动作、按对象各取前几）。
+ * days<=0 表示统计整个保留范围。
+ */
+export function AuditSummary(days: number): $CancellablePromise<string> {
+    return $Call.ByID(424680964, days);
+}
+
+/**
+ * AuditVerify 从头走一遍哈希链，返回断点位置与保留策略。
+ */
+export function AuditVerify(): $CancellablePromise<string> {
+    return $Call.ByID(1141265649);
+}
+
+/**
  * BackfillIPs 为历史节点补齐缺失的 IP，返回受影响节点数。
  */
 export function BackfillIPs(confirmed: boolean): $CancellablePromise<number> {

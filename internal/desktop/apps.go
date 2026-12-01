@@ -343,5 +343,6 @@ func openSystemURL(raw string) error {
 }
 
 func (s *WeftService) ListAudit() (string, error) {
-	return wrap(s.store.ListAudit(2000))
+	// 一页给满 5000：页面自带筛选与汇总，条数太少会让人以为「记录就是这些」
+	return wrap(s.store.ListAudit(0))
 }

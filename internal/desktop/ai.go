@@ -19,6 +19,7 @@ import (
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
+	"github.com/boothua/weft/internal/store"
 )
 
 // 内置助手。
@@ -50,14 +51,14 @@ var aiModelOptions = []aiModelOption{
 
 // AIConfigView 是设置页与抽屉要的状态。
 type AIConfigView struct {
-	HasKey    bool             `json:"hasKey"`
-	Model     string           `json:"model"`
-	BaseURL   string           `json:"baseUrl"`
-	Models    []aiModelOption  `json:"models"`
-	Sent      int              `json:"sent"`
-	Blocked   int              `json:"blocked"`
-	Reachable bool             `json:"reachable"`
-	Hint      string           `json:"hint"`
+	HasKey    bool            `json:"hasKey"`
+	Model     string          `json:"model"`
+	BaseURL   string          `json:"baseUrl"`
+	Models    []aiModelOption `json:"models"`
+	Sent      int             `json:"sent"`
+	Blocked   int             `json:"blocked"`
+	Reachable bool            `json:"reachable"`
+	Hint      string          `json:"hint"`
 }
 
 func (s *WeftService) aiCfg() ai.Config {
@@ -116,14 +117,19 @@ func (s *WeftService) AISetup(raw string) (string, error) {
 	if err := json.Unmarshal([]byte(raw), &req); err != nil {
 		return "", errors.New("参数格式不对")
 	}
+	// 只记「换过还是清掉了」，不记 Key 本身：审计日志是要给人看、
+	// 也可能会被导出的，把密钥写进去等于自己给自己挖坑
+	keyNote := ""
 	if req.APIKey != nil {
 		v := strings.TrimSpace(*req.APIKey)
 		if v == "" {
 			secret.Delete(secret.AI)
+			keyNote = "清除 Key"
 		} else {
 			if err := secret.Set(secret.AI, v); err != nil {
 				return "", fmt.Errorf("写系统钥匙串失败：%w", err)
 			}
+			keyNote = "替换 Key"
 		}
 	}
 	if req.Model != "" {
@@ -141,6 +147,20 @@ func (s *WeftService) AISetup(raw string) (string, error) {
 			_ = s.store.SetKV(aiKVBase, strings.TrimRight(b, "/"))
 		}
 	}
+	// 配置本身就是一条重要记录：谁什么时候换了模型、换了出口地址
+	parts := []string{}
+	if m := s.store.GetKV(aiKVModel); m != "" {
+		parts = append(parts, "模型 "+m)
+	}
+	if b := s.store.GetKV(aiKVBase); b != "" {
+		parts = append(parts, "自定义地址 "+b)
+	} else {
+		parts = append(parts, "默认地址")
+	}
+	if keyNote != "" {
+		parts = append(parts, keyNote)
+	}
+	s.audit("配置 AI 助手", strings.Join(parts, " · "), nil)
 	return s.AIStatus()
 }
 
@@ -261,7 +281,9 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 		rep, err := client.Chat(ctx, msgs, tools)
 		if err != nil {
 			// 已经把用户消息存了，这里只回错误：界面上那句话还在，
-			// 用户重发一次就行，不用重新打一遍
+			// 用户重发一次就行，不用重新打一遍。
+			// 失败也要进审计：哪句话被拦了、模型那边报了什么，事后要能对上
+			s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, err)
 			return "", err
 		}
 		usage.Prompt += rep.Usage.Prompt
@@ -316,6 +338,9 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 	_ = s.store.AddAISendLog(sessionID, client.Model, client.BaseURL,
 		strings.Join(toolNames, ","), strings.Join(dedupeStrings(fieldsSeen), "、"),
 		blockedTotal, usage.Prompt, usage.Completion)
+	// 同一张审计表：助手做了什么和人工做了什么并排能看，
+	// 回看「这批设备是谁查的」时不用在两个地方拼
+	s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, nil)
 
 	sent, blockedAll := s.store.CountAISend()
 	return toJSON(aiChatResp{
@@ -902,7 +927,13 @@ func (s *WeftService) AIClear() error {
 	if err := s.store.ClearAISessions(); err != nil {
 		return err
 	}
-	return s.store.ClearAISendLog()
+	if err := s.store.ClearAISendLog(); err != nil {
+		return err
+	}
+	// 清空动作自己也留一笔：助手清过之后审计里突然没有「AI 提问」了，
+	// 得能看出是自己清的，不是记录丢了
+	s.audit("清空助手记录", "对话与出口账一并删除", nil)
+	return nil
 }
 
 // AISendLog 返回外发记录，供用户自查。
@@ -912,4 +943,67 @@ func (s *WeftService) AISendLog(limit int) (string, error) {
 		return "", err
 	}
 	return toJSON(items)
+}
+
+// aiAuditMeta 是助手那条审计的结构化补充。不塞进 target 是因为
+// 一屏里要看工具、设备、出口三样，挤成一句话反而看不清。
+type aiAuditMeta struct {
+	Session string   `json:"session,omitempty"`
+	Model   string   `json:"model,omitempty"`
+	Tools   []string `json:"tools,omitempty"`
+	Devices []string `json:"devices,omitempty"`
+	Prompt  int      `json:"prompt,omitempty"`
+	Out     int      `json:"out,omitempty"`
+	Blocked int      `json:"blocked,omitempty"`
+	Rounds  int      `json:"rounds,omitempty"`
+}
+
+// auditAIChat 把一次提问写进审计。问题本身是用户打的字，可能带密码、
+// 带内网地址，所以目标只留前 60 字，且和发给模型的内容一致——
+// 既然已经外发了，本地记下来不算多泄露一份。
+func (s *WeftService) auditAIChat(sessionID, question, modelName string,
+	steps []model.AIStep, refs []model.AIRef, usage ai.Usage, blocked int, err error) {
+
+	m := aiAuditMeta{Session: sessionID, Model: modelName, Blocked: blocked}
+	m.Prompt, m.Out = usage.Prompt, usage.Completion
+	devices := []string{}
+	for _, st := range steps {
+		m.Tools = append(m.Tools, st.Name)
+	}
+	m.Tools = dedupeStrings(m.Tools)
+	m.Rounds = len(steps)
+	for _, r := range refs {
+		if r.Target == "" {
+			continue
+		}
+		devices = append(devices, r.Target)
+	}
+	m.Devices = dedupeStrings(devices)
+	if len(m.Devices) > 8 {
+		m.Devices = m.Devices[:8]
+	}
+	raw, _ := json.Marshal(m)
+
+	q := []rune(strings.TrimSpace(strings.ReplaceAll(question, "\n", " ")))
+	if len(q) > 60 {
+		q = append(q[:60], '…')
+	}
+	s.auditMeta("AI 提问", string(q), string(raw), err)
+}
+
+// auditMeta 和 audit 一样，多带一段结构化补充。
+func (s *WeftService) auditMeta(action, target, meta string, err error) {
+	s.mu.Lock()
+	name, base, id := "", s.cfg.BaseURL, s.cfg.ActiveID
+	for _, p := range s.cfg.Profiles {
+		if p.ID == id {
+			name = p.Name
+			break
+		}
+	}
+	s.mu.Unlock()
+	if name == "" {
+		name = store.ProfileLabel(base, "默认")
+	}
+	s.store.AddAuditMeta(name, action, target, meta, err)
 }

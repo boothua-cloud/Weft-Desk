@@ -174,6 +174,9 @@ func New(store *store.Store) *WeftService {
 	}
 	// cap 必须给个初值：零值里 CanCreateUser=false，前端会把写操作按钮全禁掉
 	s := &WeftService{store: store, cfg: cfg, cap: defaultCapabilities()}
+	// 审计按配置里的保留策略裁一次。放这里而不是 store.Open 里：
+	// 那是打开数据库的时候，配置还没读出来。
+	store.SetAuditRetention(cfg.AuditKeepDays, cfg.AuditKeepRows)
 	s.syncSrv = appsync.New(store, func() string { return s.syncToken(false) }, s.selfPlace, s.listenTailnet)
 	// 有设备来请求同步时先记一笔：界面靠轮询 Inbox 弹确认，
 	// 万一那个窗口没开着，日志里也能看出「谁在什么时候敲过门」

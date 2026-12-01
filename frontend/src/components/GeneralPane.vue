@@ -15,6 +15,7 @@ const cfg = ref<Config>({
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
   nameSync: false, previewChannel: false, sshRecord: false,
+  auditKeepDays: 90, auditKeepRows: 50000,
 })
 const themes: { value: ThemeMode; label: string }[] = [
   { value: 'auto', label: '跟随系统' },

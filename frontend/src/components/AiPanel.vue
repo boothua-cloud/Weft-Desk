@@ -255,7 +255,7 @@ function stepName(n: string) {
     device_detail: t('设备详情'),
     probe_port: t('端口检查'),
     read_policy: t('读取策略'),
-    recent_audit: t('操作记录'),
+    recent_audit: t('审计日志'),
   }
   return map[n] ?? n
 }

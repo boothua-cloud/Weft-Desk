@@ -122,6 +122,7 @@ export const EN: Record<string, Translation> = {
   '快捷键': 'Shortcuts',
   '连接诊断': ' Diagnostics',
   '操作记录': ' Activity log',
+  '审计日志': ' Audit log',
   '关于': 'About',
 
   // ---------- 通用设置 ----------
@@ -402,6 +403,9 @@ export const EN: Record<string, Translation> = {
   '错误': 'Error',
   '导出失败：': 'Export failed: ',
   '共 {n} 条，其中 {f} 条失败': { one: '{n} entry, {f} failed', other: '{n} entries, {f} failed' },
+  '显示 {s} 条，范围内共 {n} 条': 'Showing {s} of {n} in range',
+  '{f} 条失败': { one: '{f} failed', other: '{f} failed' },
+  '按动作': 'by action',
   '共 {n} 条': { one: '{n} entry', other: '{n} entries' },
   '导出 CSV': 'Export CSV',
   '搜索动作 / 对象 / 服务端 / 错误…': 'Search action / target / server / error…',
@@ -410,7 +414,40 @@ export const EN: Record<string, Translation> = {
   '没有符合条件的记录': 'No entries match',
   '还没有操作记录': 'No activity yet',
   '换个关键字或时间范围试试': 'Try another keyword or time range',
-  '改配置、动设备、存策略这些操作都会被记下来': 'Changing settings, devices and policies is recorded here',
+  '改配置、动设备、存策略、问助手这些操作都会被记下来':
+    'Changing settings, devices, policies and asking the assistant is recorded here',
+  '校验通过，{n} 条记录首尾相接': { one: 'Chain intact, {n} entry', other: 'Chain intact, {n} entries' },
+  '链断在第 {n} 条': 'Chain breaks at entry {n}',
+  '每条都带着上一条的摘要，改动或删除任意一行都会在这里暴露':
+    'Each entry carries the digest of the one before it, so any edit or deletion shows up here',
+  '更早的记录已按保留策略裁掉，锚点留着以便接续校验':
+    'Older entries were trimmed by the retention policy; the anchor is kept so the chain still verifies',
+  '更早的记录已裁剪': 'Older entries trimmed',
+  '保留策略': 'Retention',
+  '保留策略已更新': 'Retention updated',
+  '超出范围就裁掉最旧的': 'Trim the oldest past this',
+  '裁掉之前会把那条的摘要留下，链不会因此断开。改成更小的值以后立刻生效，只影响更早的记录。':
+    'The digest of the last trimmed entry is kept, so the chain stays intact. A smaller value takes effect immediately and only drops older entries.',
+  '保留 30 天': 'Keep 30 days',
+  '保留 90 天': 'Keep 90 days',
+  '保留 180 天': 'Keep 180 days',
+  '保留 1 年': 'Keep 1 year',
+  '不限天数': 'No day limit',
+  '最多 1 万条': 'At most 10k entries',
+  '最多 5 万条': 'At most 50k entries',
+  '最多 20 万条': 'At most 200k entries',
+  '不限条数': 'No entry limit',
+  '保留 {d} 天 · 最多 {r} 条': 'Keeps {d} days · at most {r} entries',
+  '动作：{a}': 'Action: {a}',
+  '工具 {n} 项': { one: '{n} tool', other: '{n} tools' },
+  '设备 {n} 台': { one: '{n} device', other: '{n} devices' },
+  '{n} tokens': '{n} tokens',
+  '调用的工具': 'Tools called',
+  '查到的设备': 'Devices read',
+  '外发用量': 'Sent to model',
+  '输入 {p} · 输出 {o}': '{p} in · {o} out',
+  '拦截 {n} 处凭据': '{n} credentials redacted',
+  '摘要': 'Digest',
 
   // ---------- 文件互传 ----------
   '读取文件互传状态失败：': 'Could not read file transfer state: ',
@@ -2116,24 +2153,26 @@ export const EN: Record<string, Translation> = {
     ', emails are partly masked, ',
   '只留前两段，网址去掉路径和参数（域名保留，诊断要看服务端通不通）。 自检和诊断各限时 6 秒，服务端停着也能出包，超时的项写「超时」。生成完在访达里选中文件， 直接拖进聊天窗口。':
     'keeps only the first two octets, and URLs lose path and query (the host stays, since the point is to see whether the server answers). The self-check and the diagnostics each get 6 seconds, so a bundle comes out even with the server down, and timed-out items say so. The file is selected in Finder when it finishes, ready to drag into a chat.',
-  '改设备、改成员、动 Key、存策略、批量操作，都会在这里记一条：时间、动作、对象、结果。 排查「刚才那下到底成没成」不用再翻日志。':
-    'Device changes, member changes, key operations, policy saves and batch actions each leave a record here: time, action, target, result. Working out whether that last thing worked no longer means digging through logs.',
+  '改设备、改成员、动 Key、存策略、批量操作、问助手，都会在这里记一条：时间、动作、对象、结果。 排查「刚才那下到底成没成」不用再翻日志。':
+    'Device changes, member changes, key operations, policy saves, batch actions and assistant questions each leave a record here: time, action, target, result. Working out whether that last thing worked no longer means digging through logs.',
+  '每条记录都带着上一条的摘要，串成一条链。有人改了一行、删了几条、或者把整张表清空，顶上的状态条会变红并指出断在第几条。这不是加密签名，挡住的是顺手改动，不是拿着库文件重算整条链的人。':
+    'Every entry carries the digest of the one before it, forming a chain. If a row is edited, entries are deleted, or the table is emptied, the bar at the top turns red and names the position where the chain breaks. This is not a cryptographic signature: it stops casual edits, not someone who takes the database file and recomputes the whole chain.',
   '失败的行点一下展开，能看到服务端返回的原文。':
     'Expand a failed row to see the raw answer from the server. ',
   '筛选':
     'Filtering',
-  '是本地做的：关键字匹配动作和对象， 再叠结果和时间范围，改条件不发请求。默认保留最近 2000 条，更早的按时间裁掉。':
-    ' happens locally: keywords match action and target, combined with result and time range, and changing a condition sends no request. The last 2000 entries are kept; older ones fall off by time.',
-  '「导出 CSV」把当前筛选结果写成文件，带 BOM，Excel 打开中文不乱码。要发给别人排查就用这个。':
-    'Export CSV writes the current filter to a file with a BOM, so Excel shows non-ASCII text correctly. Use it when someone else needs to look.',
+  '是本地做的：关键字匹配动作和对象， 再叠结果和时间范围，改条件不发请求。默认保留 90 天、最多 5 万条，点顶上「保留策略」可以改。':
+    ' happens locally: keywords match action and target, combined with result and time range, and changing a condition sends no request. By default 90 days and at most 50,000 entries are kept; the Retention button at the top changes that.',
+  '「导出 CSV」把当前筛选结果写成文件，带 BOM，Excel 打开中文不乱码。最后那列是每条的摘要，存档以后可以用来复核。':
+    'Export CSV writes the current filter to a file with a BOM, so Excel shows non-ASCII text correctly. The last column is each entry\'s digest, so an archive can be re-checked later.',
   '点左下角的':
     'Click the ',
   '齿轮按钮':
     'gear button',
   '打开，是个分栏窗口：左边选哪一类，右边就是那一类的内容。 分':
     ' in the bottom left. It is a split window: pick a category on the left, read its content on the right. The categories are ',
-  '六栏， 按 esc 或点窗口外面关掉。':
-    ' six in all; esc or a click outside closes it.',
+  '五栏， 按 esc 或点窗口外面关掉。':
+    ' five in all; esc or a click outside closes it.',
   '「连接」里上半部分是服务端列表：可以放多个 Headscale，点「切换」切过去，也支持编辑、重命名、删除。 每个服务端有独立的节点身份和凭证，切换时断开隧道再重连，不会把上一个 tailnet 的登录态带过去。':
     'The top half of Connection is the server list: several Headscale servers can be saved, Switch moves between them, and edit, rename and delete all work. Each server has its own node identity and credentials, and switching drops the tunnel and reconnects, so a login from the previous tailnet never comes along.',
   '设置 → 连接：服务端、内核、本地名字解析':
@@ -2172,8 +2211,8 @@ export const EN: Record<string, Translation> = {
     ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Data transfer; devices, routes, members, keys and ACL moved under ',
   '， 其余也在左下角':
     ', and the rest live in the settings window opened by the ',
-  '打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、操作记录、关于， 左侧换栏、右侧看内容，不用来回跳页。':
-    ' in the bottom left: General, Connection, Server, Shortcuts, Diagnostics, Activity log, About. Switch on the left, read on the right, no jumping between pages.',
+  '打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。':
+    ' in the bottom left: General, Connection, Server, Shortcuts, Diagnostics, About. Switch on the left, read on the right, no jumping between pages. The audit log sits in the sidebar.',
   '侧栏最下面是当前':
     'At the bottom of the sidebar is the current ',
   '：名字、绿点（连接状态），点开可以切换服务端， 菜单底部是「管理服务端…」。它下面一排按钮——主题、刷新、':
@@ -2289,6 +2328,10 @@ export const EN: Record<string, Translation> = {
   '保存端口映射': 'Save port forward',
   '保存策略模板': 'Save policy template',
   '保存配置': 'Save settings',
+  'AI 提问': 'Ask the assistant',
+  '配置 AI 助手': 'Configure the assistant',
+  '清空助手记录': 'Clear assistant history',
+  '调整审计保留': 'Change audit retention',
   '重命名成员': 'Rename member',
   '批量删除成员': 'Delete members in bulk',
   '批量打标签': 'Tag in bulk',

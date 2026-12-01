@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/boothua/weft/internal/model"
 )
 
 // mockModel 模拟 DeepSeek：第一轮要求调 list_devices，第二轮给最终回答。
@@ -114,6 +116,39 @@ func TestAIChatRunsToolLoop(t *testing.T) {
 	}
 	if len(logs) != 1 || !strings.Contains(logs[0].Fields, "设备列表") {
 		t.Fatalf("外发记录不对：%+v", logs)
+	}
+
+	// 同一轮提问要进审计：工具名、出口用量都在，和人工操作并排能查
+	events, err := svc.store.ListAudit(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ai *model.AuditEvent
+	for i := range events {
+		if events[i].Action == "AI 提问" {
+			ai = &events[i]
+			break
+		}
+	}
+	if ai == nil {
+		t.Fatalf("提问没有写进审计：%+v", events)
+	}
+	if !strings.Contains(ai.Target, "设备在线") {
+		t.Fatalf("审计里应该是问题本身：%q", ai.Target)
+	}
+	var meta aiAuditMeta
+	if err := json.Unmarshal([]byte(ai.Meta), &meta); err != nil {
+		t.Fatalf("审计的 meta 解析不了：%v", err)
+	}
+	if len(meta.Tools) != 1 || meta.Tools[0] != "list_devices" {
+		t.Fatalf("审计里没记工具：%+v", meta)
+	}
+	if meta.Prompt != 320 || meta.Out != 40 {
+		t.Fatalf("审计里的用量不对：%+v", meta)
+	}
+	// 写进审计以后链必须是完整的，不能因为助手这条就断了
+	if vf, err := svc.store.VerifyAudit(); err != nil || !vf.OK {
+		t.Fatalf("写入后链应该完整：%+v %v", vf, err)
 	}
 }
 

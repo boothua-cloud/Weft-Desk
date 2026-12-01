@@ -4,7 +4,6 @@ import { api, type StableTarget, type State } from '../api'
 import { useEsc } from '../esc'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
-import Audit from '../views/Audit.vue'
 import ServerPane from './ServerPane.vue'
 import ShortcutsPane from './ShortcutsPane.vue'
 import GeneralPane from './GeneralPane.vue'
@@ -27,7 +26,7 @@ const emit = defineEmits<{
   (e: 'bundle'): void
 }>()
 
-type SecKey = 'general' | 'conn' | 'server' | 'keys' | 'diag' | 'audit' | 'about'
+type SecKey = 'general' | 'conn' | 'server' | 'keys' | 'diag' | 'about'
 // 服务端管理那一栏全靠管理 API Key，没有就整栏收起来
 const SECS_ALL: { key: SecKey; label: string; needKey?: boolean }[] = [
   { key: 'general', label: '通用' },
@@ -35,7 +34,6 @@ const SECS_ALL: { key: SecKey; label: string; needKey?: boolean }[] = [
   { key: 'server', label: '服务端管理', needKey: true },
   { key: 'keys', label: '快捷键' },
   { key: 'diag', label: '连接诊断' },
-  { key: 'audit', label: '操作记录' },
   { key: 'about', label: '关于' },
 ]
 // 状态还没回来时先按有 Key 显示，免得刚打开设置栏位抖一下
@@ -43,7 +41,7 @@ const secs = computed(() => SECS_ALL.filter(s => !s.needKey || !props.state || !
 const sec = computed<SecKey>(() => (SECS_ALL.some((s) => s.key === props.section) ? (props.section as SecKey) : 'conn'))
 // 管理页自带表头和滚动区，给它们一整块不留白的容器
 const fill = computed(() => sec.value === 'server')
-const fixed = computed(() => sec.value === 'diag' || sec.value === 'audit')
+const fixed = computed(() => sec.value === 'diag')
 
 const version = computed(() => props.state?.appVersion || '')
 const previewBuild = computed(() => version.value.includes('-'))
@@ -174,7 +172,6 @@ onMounted(() => {
           <Diagnose v-else-if="sec === 'diag'" :state="state"
                     @notify="(m: string) => emit('notify', m)"
                     @navigate="(p: string) => emit('navigate', p)" />
-          <Audit v-else-if="sec === 'audit'" @notify="(m: string) => emit('notify', m)" />
 
           <div v-else class="about">
             <header class="ab-top">

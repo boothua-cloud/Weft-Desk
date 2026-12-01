@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
@@ -16,7 +17,12 @@ import (
 )
 
 // Store 是本地 SQLite 存储。注意：凭证不入库，见 secrets.go。
-type Store struct{ db *sql.DB }
+type Store struct {
+	db *sql.DB
+	// auditMu 保证「读上一条摘要 → 算本条 → 写入 → 挪锚点」是一个整体，
+	// 中间插进来一条就会把链串错。
+	auditMu sync.Mutex
+}
 
 func Open() (*Store, error) {
 	dir, err := os.UserConfigDir()
@@ -62,8 +68,7 @@ CREATE TABLE IF NOT EXISTS policy_history (
 );
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, detail TEXT NOT NULL, created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS policy_templates (
+);CREATE TABLE IF NOT EXISTS policy_templates (
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, content TEXT NOT NULL,
   source TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
 );CREATE TABLE IF NOT EXISTS cache (
@@ -145,6 +150,12 @@ CREATE TABLE IF NOT EXISTS ai_send_log (
 	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN target TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN result TEXT NOT NULL DEFAULT 'ok'`)
 	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN error TEXT NOT NULL DEFAULT ''`)
+	// 防篡改：每条记录带上前一条的摘要和自己的摘要，改动或删掉任意一行，
+	// 从那一行往后整条链都对不上。meta 存结构化补充（助手调了哪些工具、
+	// 出口多少字），老记录为空，界面上按普通行渲染。
+	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN prev_hash TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN hash TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE audit ADD COLUMN meta TEXT NOT NULL DEFAULT ''`)
 	// 空时间当「现在」处理：升级上来的书签默认算本机最新，
 	// 第一次同步不会被对端覆盖掉。
 	_, _ = s.db.Exec(`UPDATE apps SET updated_at=? WHERE updated_at=''`, time.Now().Format(time.RFC3339))
@@ -153,7 +164,17 @@ CREATE TABLE IF NOT EXISTS ai_send_log (
 
 	// 不写入任何示例数据：应用书签与转发规则都由用户自己创建。
 	// 老版本会补种示例，这里做一次性清理，避免删掉后又出现。
-	return s.dropLegacyDemoData()
+	if err := s.dropLegacyDemoData(); err != nil {
+		return err
+	}
+	// 升级上来的老记录没有摘要，就地补一遍链，否则页面上会一直显示断链
+	if err := s.rebuildAuditChain(); err != nil {
+		return err
+	}
+	// 保留策略先落一份默认值，之后由配置覆盖
+	s.initAuditRetention()
+	s.pruneAudit()
+	return nil
 }
 
 // dropLegacyDemoData 清掉旧版本写入的示例数据，只执行一次。
@@ -244,6 +265,14 @@ func (s *Store) GetConfig() (model.Config, error) {
 	// 继续收预览，否则默认只收正式版。存过就听用户的。
 	if !strings.Contains(raw, `"previewChannel"`) {
 		c.PreviewChannel = strings.Contains(appinfo.Version, "-")
+	}
+	// 审计保留：老配置没有这两项，落到默认值。0 是有意义的（不限），
+	// 所以只按「字段不存在」判断，不能按零值判断。
+	if !strings.Contains(raw, `"auditKeepDays"`) {
+		c.AuditKeepDays = defaultAuditKeepDays
+	}
+	if !strings.Contains(raw, `"auditKeepRows"`) {
+		c.AuditKeepRows = defaultAuditKeepRows
 	}
 	return c, nil
 }
@@ -441,50 +470,6 @@ func (s *Store) AddPolicyHistory(content, etag string) error {
 	_, err := s.db.Exec(`INSERT INTO policy_history(content,etag,created_at) VALUES(?,?,?)`,
 		content, etag, time.Now().Format(time.RFC3339))
 	return err
-}
-
-// AddAudit 记一条写操作。失败也记：排查「点了没反应」时，
-// 一条 result=fail 带错误原文的记录比什么线索都没有强。
-// err 为 nil 表示成功。
-func (s *Store) AddAudit(profile, action, target string, err error) {
-	result, msg := "ok", ""
-	if err != nil {
-		result = "fail"
-		msg = err.Error()
-		if len(msg) > 600 {
-			msg = msg[:600] + "…"
-		}
-	}
-	_, _ = s.db.Exec(`INSERT INTO audit(profile,action,target,result,error,detail,created_at)
-      VALUES(?,?,?,?,?,'',?)`,
-		profile, action, target, result, msg, time.Now().Format(time.RFC3339))
-	// 只留最近 2000 条：再多翻不动，也没人会去翻
-	_, _ = s.db.Exec(`DELETE FROM audit WHERE id NOT IN (
-      SELECT id FROM audit ORDER BY id DESC LIMIT 2000)`)
-}
-
-// ListAudit 返回最近的记录，新的在前。limit<=0 时给 2000 条（够页面自己筛）。
-func (s *Store) ListAudit(limit int) ([]model.AuditEvent, error) {
-	if limit <= 0 || limit > 5000 {
-		limit = 2000
-	}
-	rows, err := s.db.Query(`SELECT created_at,action,
-      CASE WHEN target<>'' THEN target ELSE detail END,
-      profile,target,result,error
-      FROM audit ORDER BY id DESC LIMIT ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []model.AuditEvent{}
-	for rows.Next() {
-		var e model.AuditEvent
-		if err = rows.Scan(&e.Time, &e.Action, &e.Detail, &e.Profile, &e.Target, &e.Result, &e.Error); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 // ---------- 策略模板 ----------

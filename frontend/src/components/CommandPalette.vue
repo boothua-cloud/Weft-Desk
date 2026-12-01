@@ -49,7 +49,7 @@ const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'sync', label: '数据传输' },
   { key: 'files', label: '文件互传' },
   { key: 'diagnose', label: '连接诊断' },
-  { key: 'audit', label: '操作记录' },
+  { key: 'audit', label: '审计日志' },
   { key: 'general', label: '通用设置' },
   { key: 'settings', label: '连接设置' },
   { key: 'shortcuts', label: '快捷键' },
