@@ -298,6 +298,42 @@ func (s *WeftService) SshDeleteHost(id string) error {
 	return nil
 }
 
+// SshGroupRename 把一个分组整体改名，返回动了几台。
+//
+// 以前只能逐台进编辑框改分组，十台机器要开十次弹窗。分组只是个字符串，
+// 一台机器一条记录，所以这里只能整批改，改不了的（比如跳到已存在的组）
+// 也不该报错 —— 并组是正确的做法。
+func (s *WeftService) SshGroupRename(from, to string) (int, error) {
+	from = strings.TrimSpace(from)
+	to = strings.TrimSpace(to)
+	if from == "" {
+		return 0, lang.Errf("分组名不能为空")
+	}
+	if from == to {
+		return 0, nil
+	}
+	n, err := s.store.RenameSshGroup(from, to)
+	if err != nil {
+		return 0, err
+	}
+	s.audit("终端主机", lang.F("分组「%s」改为「%s」· %d 台", from, to, n), nil)
+	return n, nil
+}
+
+// SshGroupClear 解散一个分组：组里的机器回到未分组，不会删机器。
+func (s *WeftService) SshGroupClear(group string) (int, error) {
+	group = strings.TrimSpace(group)
+	if group == "" {
+		return 0, lang.Errf("分组名不能为空")
+	}
+	n, err := s.store.RenameSshGroup(group, "")
+	if err != nil {
+		return 0, err
+	}
+	s.audit("终端主机", lang.F("分组「%s」清空 · %d 台回到未分组", group, n), nil)
+	return n, nil
+}
+
 // SshSetPassword 存密码。空字符串表示清掉。
 //
 // 密码单独一个方法，不混在保存表单里：编辑地址时不该顺手把密码也重写一遍，

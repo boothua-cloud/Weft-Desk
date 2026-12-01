@@ -156,6 +156,65 @@ const knownGroups = computed(() => {
   return [...set]
 })
 
+// 分组是每台机器上的一个字段，所以「改名」和「清空」都得整批改。
+// 以前十台机器要开十次编辑框，一台一台改。
+const groupEdit = ref<{ from: string; to: string } | null>(null)
+const groupBusy = ref(false)
+const groupInput = ref<HTMLInputElement | null>(null)
+
+function startGroupEdit(g: string) {
+  groupEdit.value = { from: g, to: g }
+  void nextTick(() => {
+    groupInput.value?.focus()
+    groupInput.value?.select()
+  })
+}
+
+// v-for 里的 ref 会被收集成数组，用函数式 ref 拿单个元素
+function setGroupInput(el: any) {
+  groupInput.value = (el as HTMLInputElement) || null
+}
+
+async function saveGroupEdit() {
+  const e = groupEdit.value
+  if (!e || groupBusy.value) return
+  const to = e.to.trim()
+  // 名字没变就当取消：改个空格不该记一条审计
+  if (!to || to === e.from) {
+    groupEdit.value = null
+    return
+  }
+  groupBusy.value = true
+  try {
+    const n = await api.sshGroupRename(e.from, to)
+    groupEdit.value = null
+    await loadHosts()
+    // 目标组已经有了就是并组，这不是错，但得让人知道合并了几台
+    emit('notify', tr('分组已改名，{n} 台跟着改', { n }))
+  } catch (err: any) {
+    emit('notify', tr('改名失败：{e}', { e: err?.message ?? err }))
+  } finally {
+    groupBusy.value = false
+  }
+}
+
+async function clearGroup(g: string, n: number) {
+  const ok = await askConfirm({
+    title: tr('清空分组「{g}」？', { g }),
+    desc: tr('组里的 {n} 台服务器会回到未分组，机器本身不会被删掉', { n }),
+    ok: tr('清空分组'),
+    tone: 'danger',
+  })
+  if (!ok) return
+  try {
+    const m = await api.sshGroupClear(g)
+    await loadHosts()
+    emit('notify', tr('{n} 台回到未分组', { n: m }))
+  } catch (err: any) {
+    emit('notify', tr('清空失败：{e}', { e: err?.message ?? err }))
+  }
+}
+
 // 这台机器要经过哪台跳板机，行里标一下：不然内网地址看着像直连
 function jumpName(h: SshHost) {
   if (!h.viaHostId) return ''
@@ -1352,7 +1411,31 @@ function fmtSize(n: number): string {
           </button>
 
           <template v-for="g in grouped" :key="g[0] || '_'">
-            <div v-if="g[0]" class="hp-group">{{ g[0] }}</div>
+            <div v-if="g[0]" class="hp-group">
+              <template v-if="groupEdit && groupEdit.from === g[0]">
+                <input :ref="setGroupInput" v-model="groupEdit.to" class="hp-group-input"
+                       @keyup.enter="saveGroupEdit" @keyup.esc="groupEdit = null"
+                       @blur="saveGroupEdit" />
+              </template>
+              <template v-else>
+                <span class="hp-group-name">{{ g[0] }}</span>
+                <span class="hp-group-n">{{ g[1].length }}</span>
+                <span class="hp-group-acts">
+                  <button class="hp-mini" :title="tr('重命名分组')" @click.stop="startGroupEdit(g[0])">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                         stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M10.8 2.7l2.5 2.5-7 7-3 .5.5-3z" />
+                    </svg>
+                  </button>
+                  <button class="hp-mini" :title="tr('清空分组')" @click.stop="clearGroup(g[0], g[1].length)">
+                    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+                         stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8" />
+                    </svg>
+                  </button>
+                </span>
+              </template>
+            </div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
                  :class="{ on: pickerCursor === h.id, live: onlineIds.has(h.id), busy: busyHost === h.id }"
                  :title="tr('点一下编辑')"
@@ -1541,6 +1624,26 @@ function fmtSize(n: number): string {
 .hp-group {
   font-size: 10.5px; font-weight: 600; color: var(--muted); letter-spacing: .05em;
   padding: 9px 8px 3px; text-transform: uppercase;
+  /* 组名一行放不下时截断，右边的按钮不能被挤走 */
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+}
+.hp-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hp-group-n { font-size: 9.5px; font-weight: 500; color: var(--faint); flex: none; }
+/* 平时不占视线，鼠标移到这一组才露出来 */
+.hp-group-acts { margin-left: auto; display: flex; gap: 1px; flex: none; opacity: 0; transition: opacity .12s; }
+.hp-group:hover .hp-group-acts { opacity: 1; }
+.hp-mini {
+  width: 17px; height: 17px; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: var(--faint); cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.hp-mini:hover { color: var(--text); background: var(--surface-3); }
+.hp-mini svg { width: 11px; height: 11px; }
+.hp-group-input {
+  width: 100%; min-width: 0; font: inherit; font-size: 10.5px; letter-spacing: .02em;
+  text-transform: none; padding: 2px 6px; border-radius: 5px;
+  border: 1px solid var(--brand); background: var(--surface); color: var(--text);
+  outline: none;
 }
 .hp-row {
   display: flex; align-items: center; gap: 8px;

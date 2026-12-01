@@ -746,6 +746,11 @@ export const api = {
   // 照着一条再复制一条出来，密码和口令一并搬过去
   sshDuplicateHost: (id: string) => parse<SshHost>((WeftService as any).SshDuplicateHost(id)),
   sshDeleteHost: (id: string) => (WeftService as any).SshDeleteHost(id),
+  // 分组是每台机器上的一个字符串，改名/清空都是整批改；返回动了几台
+  sshGroupRename: (from: string, to: string) =>
+    (WeftService as any).SshGroupRename(from, to) as Promise<number>,
+  sshGroupClear: (group: string) =>
+    (WeftService as any).SshGroupClear(group) as Promise<number>,
   sshSetPassword: (id: string, password: string) => (WeftService as any).SshSetPassword(id, password),
   sshSetPassphrase: (id: string, passphrase: string) => (WeftService as any).SshSetPassphrase(id, passphrase),
   // 忘掉记下的指纹，下次连接重新信任（只在确认机器重装过时用）
@@ -797,10 +802,7 @@ export const api = {
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
 
-  // 变更推送到 IM
-  // 巡检类提醒推给后端，托盘上显示待处理数量
-  pushTrayAlerts: (list: TrayAlert[]) =>
-    (WeftService as any).PushTrayAlerts(JSON.stringify(list)),
+  // 巡检类提醒由后端自己读服务端算，托盘上显示待处理数量
   trayAlerts: () => parse<TrayAlert[]>((WeftService as any).TrayAlerts()),
 
   // 内核

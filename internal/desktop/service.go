@@ -86,6 +86,9 @@ type WeftService struct {
 	peerPrev      map[string]bool
 	alertScanAt   time.Time
 	alertScanning bool
+	// alertInspectAt 是上一次巡检的时间。巡检要打服务端三次，5 分钟一次，
+	// 和 10 秒一次的设备扫描不是一条时间线。
+	alertInspectAt time.Time
 	// shortcutRefresh 是当前注册在系统层的刷新加速键，换键时先摘掉它。
 	shortcutRefresh string
 }

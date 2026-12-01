@@ -2463,6 +2463,26 @@ export const EN: Record<string, Translation> = {
     'Input and output are saved locally with timestamps, then replayed or exported as text in the terminal page. Nothing is uploaded',
   '录下终端会话':
     'Record terminal sessions',
+  // 分组改名与清空
+  '重命名分组':
+    'Rename group',
+  '清空分组':
+    'Empty group',
+  '分组已改名，{n} 台跟着改':
+    'Group renamed, {n} host(s) updated',
+  '改名失败：{e}':
+    'Could not rename: {e}',
+  '清空分组「{g}」？':
+    'Empty the group {g}?',
+  '组里的 {n} 台服务器会回到未分组，机器本身不会被删掉':
+    'The {n} server(s) in it go back to ungrouped. None of them is deleted',
+  '{n} 台回到未分组':
+    '{n} host(s) are ungrouped now',
+  // 拓扑图
+  '拖动节点可调整位置':
+    'Drag a node to move it',
+  '重排':
+    'Reset layout',
   '清空全部录制？':
     'Delete all recordings?',
   '一共 {n} 段、{size}。删掉就找不回来了。':

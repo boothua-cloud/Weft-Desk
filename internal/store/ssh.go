@@ -86,6 +86,21 @@ func (s *Store) DeleteSshHost(id string) error {
 	return err
 }
 
+// RenameSshGroup 把一个分组名整体改成另一个，返回动了几台。
+//
+// to 为空等于解散分组：机器留在清单里，只是回到「未分组」。
+// 目标名已经存在时两边并成一组，这也是重命名最常见的用法
+// （先手打错一个字，改回来）。
+func (s *Store) RenameSshGroup(from, to string) (int, error) {
+	res, err := s.db.Exec(`UPDATE ssh_hosts SET grp = ?, updated_at = ? WHERE grp = ?`,
+		to, time.Now().Format(time.RFC3339), from)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return int(n), nil
+}
+
 // SetSshHostKey 记下主机密钥指纹。只在握手成功且校验通过后调用。
 func (s *Store) SetSshHostKey(id, fingerprint, keyType string) error {
 	_, err := s.db.Exec(`UPDATE ssh_hosts SET fingerprint = ?, key_type = ? WHERE id = ?`,

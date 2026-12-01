@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { PeerInfo } from '../api'
 import { t } from '../i18n'
 
@@ -40,7 +40,23 @@ type Node = {
   more?: boolean
 }
 
+// 手拖过的位置：键是节点 key，值是画布坐标。
+//
+// 自动排的是环，但「谁在哪」经常不是均匀的：核心机器想放中间、
+// 某几台想挑出来放一边。拖完记在这里，下一轮刷新（每几秒一次）不会跳回去。
+const over = ref<Record<string, { x: number; y: number }>>({})
+const moved = computed(() => Object.keys(over.value).length > 0)
+
 const nodes = computed<Node[]>(() => {
+  const out = layout()
+  if (!moved.value) return out
+  return out.map((n) => {
+    const o = over.value[n.key]
+    return o ? { ...n, x: o.x, y: o.y } : n
+  })
+})
+
+function layout(): Node[] {
   const list = shown.value
   const n = list.length + (hidden.value ? 1 : 0)
   if (!n) return []
@@ -76,7 +92,7 @@ const nodes = computed<Node[]>(() => {
     out.push(idx < list.length ? nodeOf(list[idx], x, y) : moreNode(x, y))
   }
   return out
-})
+}
 
 function nodeOf(p: PeerInfo, x: number, y: number): Node {
   return {
@@ -100,12 +116,98 @@ function short(s: string) {
   return r.length > 12 ? r.slice(0, 11).join('') + '…' : s
 }
 
+// ---------- 拖动 ----------
+
+const svgEl = ref<SVGSVGElement | null>(null)
+const grabbed = ref('') // 正在拖的节点 key
+const dragged = ref(false) // 这一次按下真的动过，用来吃掉随后的 click
+let start = { x: 0, y: 0, dx: 0, dy: 0 }
+
+// 屏幕坐标换画布坐标：svg 按容器宽度等比缩放，除以实际宽度就回到 900×360
+function toCanvas(e: PointerEvent) {
+  const r = svgEl.value?.getBoundingClientRect()
+  if (!r || !r.width || !r.height) return { x: 0, y: 0 }
+  return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H }
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+
+function grab(e: PointerEvent, n: Node) {
+  if (n.more) return
+  const p = toCanvas(e)
+  start = { x: p.x, y: p.y, dx: p.x - n.x, dy: p.y - n.y }
+  grabbed.value = n.key
+  dragged.value = false
+  // 指针捕获放在 svg 上：拖出节点甚至拖出画布也继续跟手
+  svgEl.value?.setPointerCapture?.(e.pointerId)
+  e.preventDefault()
+  e.stopPropagation()
+}
+
+function drag(e: PointerEvent) {
+  if (!grabbed.value) return
+  const p = toCanvas(e)
+  // 3px 以内算手抖，还是当点击：不然点谁都会先被记成一次拖动
+  if (!dragged.value && Math.hypot(p.x - start.x, p.y - start.y) < 3) return
+  dragged.value = true
+  over.value = { ...over.value, [grabbed.value]: settle(p.x - start.dx, p.y - start.dy) }
+}
+
+// settle 把落点收进画布，并且避开本机那坨字。
+//
+// 本机的圆圈、名字、地址占着中间一块，节点拖上去就会被压在下面，
+// 连线长度也变成 0。撞上了就往近的一侧推出去，让位置看起来还是自己摆的。
+function settle(x: number, y: number) {
+  // 画布留边：名字在 y+28、地址在 y+41，拖到边上不能把字切掉
+  x = clamp(x, 30, W - 30)
+  y = clamp(y, 24, H - 48)
+  const bx1 = CX - 70
+  const bx2 = CX + 70
+  const by1 = CY - 30
+  const by2 = CY + 64
+  const hit = x + 48 > bx1 && x - 48 < bx2 && y + 46 > by1 && y - 13 < by2
+  if (!hit) return { x, y }
+  // 上下两个方向，挑近的、又不会压到别的节点的那个
+  const cands = [y + by1 - 46 - y, y + by2 + 13 - y]
+    .filter((v) => v >= 24 && v <= H - 48)
+    .sort((a, b) => Math.abs(a - y) - Math.abs(b - y))
+  const free = cands.find((v) => !nearOthers(x, v))
+  return { x, y: free ?? cands[0] ?? y }
+}
+
+// nearOthers 看这个位置会不会和别的节点的字撞上（只用来挑方向，不用来拦截）。
+function nearOthers(x: number, y: number) {
+  return nodes.value.some(
+    (n) => n.key !== grabbed.value && Math.abs(n.x - x) < 100 && Math.abs(n.y - y) < 58,
+  )
+}
+
+function release(e: PointerEvent) {
+  if (!grabbed.value) return
+  svgEl.value?.releasePointerCapture?.(e.pointerId)
+  grabbed.value = ''
+}
+
+// 拖完不要再顺手打开设备：pointerup 之后浏览器还会再发一次 click
+function pick(n: Node) {
+  if (dragged.value) {
+    dragged.value = false
+    return
+  }
+  if (!n.more) emit('select', n.ip)
+}
+
+function relayout() {
+  over.value = {}
+}
+
 const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
 </script>
 
 <template>
   <div class="topo">
-    <svg :viewBox="`0 0 ${W} ${H}`" class="topo-svg" role="img">
+    <svg ref="svgEl" :viewBox="`0 0 ${W} ${H}`" class="topo-svg" :class="{ dragging: !!grabbed }"
+         role="img" @pointermove="drag" @pointerup="release" @pointercancel="release">
       <!-- 连线先画，节点压在上面 -->
       <g>
         <line v-for="n in nodes" :key="'e' + n.key"
@@ -127,8 +229,9 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
       </g>
 
       <!-- 设备 -->
-      <g v-for="n in nodes" :key="n.key" class="peer" :class="{ more: n.more, relayed: !n.direct }"
-         @click="!n.more && emit('select', n.ip)">
+      <g v-for="n in nodes" :key="n.key" class="peer"
+         :class="{ more: n.more, relayed: !n.direct, grabbed: grabbed === n.key }"
+         @pointerdown="grab($event, n)" @click="pick(n)">
         <title>{{ n.more ? n.name : `${n.name} · ${n.ip}${n.direct ? t(' · 直连') : t(' · 经中继 {relay}', { relay: n.relay })}` }}</title>
         <circle :cx="n.x" :cy="n.y" r="13" class="peer-dot" />
         <text :x="n.x" :y="n.y + 3.5" text-anchor="middle" class="peer-initial">
@@ -142,13 +245,16 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
       <span><i class="ln direct"></i>{{ t('直连 {n} 台', { n: directCount }) }}</span>
       <span><i class="ln relay"></i>{{ t('经中继 {n} 台', { n: online.length - directCount }) }}</span>
       <span v-if="hidden" class="faint">{{ t('超过 {max} 台，其余折叠', { max: MAX }) }}</span>
+      <span class="faint">{{ t('拖动节点可调整位置') }}</span>
+      <button v-if="moved" class="link-btn" @click="relayout">{{ t('重排') }}</button>
     </div>
   </div>
 </template>
 
 <style scoped>
 .topo { position: relative; }
-.topo-svg { width: 100%; height: auto; display: block; }
+.topo-svg { width: 100%; height: auto; display: block; touch-action: none; }
+.topo-svg.dragging { user-select: none; }
 .edge { stroke-width: 1.2; }
 .edge.direct { stroke: var(--ok); opacity: .45; }
 .edge.relay { stroke: var(--warn); opacity: .6; }
@@ -160,8 +266,10 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
 .self-dot { fill: var(--brand); }
 .self-name { font-size: 11px; fill: var(--text); font-weight: 600; }
 .self-ip { font-size: 9px; fill: var(--faint); font-family: var(--mono); }
-.peer { cursor: pointer; }
+.peer { cursor: grab; }
 .peer.more { cursor: default; }
+.peer.grabbed { cursor: grabbing; }
+.peer.grabbed .peer-dot { stroke-width: 2.2; }
 .peer-dot { fill: var(--surface); stroke: var(--ok); stroke-width: 1.4; }
 .peer.relayed .peer-dot { stroke: var(--warn); stroke-dasharray: 3 2; }
 .peer.more .peer-dot { fill: var(--surface-3); stroke: var(--line); }

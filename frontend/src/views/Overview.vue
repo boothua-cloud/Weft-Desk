@@ -163,22 +163,9 @@ const alerts = computed<Alert[]>(() => {
   return out.sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1))
 })
 
-// 巡检结果同步给后端：托盘在后台显示「N 条待处理」，点开跳到对应页面。
-// 后端自己只看得到设备上下线，路由没批、密钥快过期这些要这边算完推过去。
-watch(
-  alerts,
-  (list) => {
-    void api.pushTrayAlerts(list.map((a) => ({
-      id: a.id,
-      kind: 'inspect',
-      text: a.text,
-      page: a.page,
-      level: a.level === 'bad' ? 'bad' : 'warn',
-      at: '',
-    }))).catch(() => { /* 托盘提醒失败不影响页面 */ })
-  },
-  { immediate: true },
-)
+// 这里只负责把巡检结果显示在页面上；托盘的「N 条待处理」由后端自己
+// 读服务端算（见 internal/desktop/alerts.go），不跟着这个页面走 ——
+// 否则人不在总览页时就没人算，托盘一直安静。
 
 function renewById(id?: string) {
   const d = devices.value.find((x) => x.id === id)

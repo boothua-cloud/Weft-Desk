@@ -513,17 +513,6 @@ export function PushSync(target: string, token: string, scopes: string[] | null,
 }
 
 /**
- * PushTrayAlerts 接住界面算出来的巡检类提醒（路由没批、密钥快过期、
- * 长期离线、Key 生成了没用）。
- * 
- * 这些判断本来就在总览页算，搬到后端等于把同一套规则写两遍；
- * 界面每算一次就推一份过来，托盘只负责去重和计数。
- */
-export function PushTrayAlerts(raw: string): $CancellablePromise<void> {
-    return $Call.ByID(673443770, raw);
-}
-
-/**
  * QuickForward 把扫到的一个端口加成转发规则。本地端口自动挑，
  * 扫完点一下就能用，不用先去转发表手填三个字段。
  */
@@ -875,6 +864,24 @@ export function SshDuplicateHost(id: string): $CancellablePromise<string> {
     return $Call.ByID(1709201320, id);
 }
 
+/**
+ * SshGroupClear 解散一个分组：组里的机器回到未分组，不会删机器。
+ */
+export function SshGroupClear(group: string): $CancellablePromise<number> {
+    return $Call.ByID(2558391097, group);
+}
+
+/**
+ * SshGroupRename 把一个分组整体改名，返回动了几台。
+ * 
+ * 以前只能逐台进编辑框改分组，十台机器要开十次弹窗。分组只是个字符串，
+ * 一台机器一条记录，所以这里只能整批改，改不了的（比如跳到已存在的组）
+ * 也不该报错 —— 并组是正确的做法。
+ */
+export function SshGroupRename($from: string, to: string): $CancellablePromise<number> {
+    return $Call.ByID(195096582, $from, to);
+}
+
 export function SshHosts(): $CancellablePromise<string> {
     return $Call.ByID(1211422076);
 }
@@ -1133,7 +1140,7 @@ export function Traffic(): $CancellablePromise<string> {
 
 /**
  * TrayAlerts 是托盘要显示的那份，按时间排，新的在前。
- * 顺带做一次设备状态扫描（内部有节流，托盘每 3 秒问一次不会每次都读引擎）。
+ * 顺带做一次设备状态扫描与巡检（两者各自节流，托盘每 3 秒问一次不会每次都跑）。
  */
 export function TrayAlerts(): $CancellablePromise<string> {
     return $Call.ByID(3747294650);
