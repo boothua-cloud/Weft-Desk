@@ -2533,5 +2533,9 @@ export const EN: Record<string, Translation> = {
     '{n} via relay',
   '超过 {max} 台，其余折叠':
     'Over {max} hosts, the rest are folded',
+  '中继 {n} 个':
+    '{n} relay(s)',
+  '中继 {name} · {n} 台经它连接':
+    'Relay {name} · {n} peer(s) connect through it',
   '已播完': 'Finished',
 }

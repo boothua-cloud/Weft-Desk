@@ -3,7 +3,9 @@ import { computed, ref } from 'vue'
 import type { PeerInfo } from '../api'
 import { t } from '../i18n'
 
-// 以本机为中心的拓扑图：直连画实线，走中继画虚线并标出 relay。
+// 本机视角的拓扑：本机在中间，直连画实线；走中继的先画到中继节点，
+// 再由中继画到设备 —— 几台设备共用一个中继时会汇到一起，一眼看得出
+// 「它们不是各自连本机，而是都绕了 guangzhou」。
 //
 // 只画在线设备。离线设备画成灰色节点会让人以为链路有问题，
 // 而它根本只是没开。超过 30 台折叠成「N 台其他」，再多画出来就没法看了。
@@ -38,6 +40,17 @@ type Node = {
   relay: string
   direct: boolean
   more?: boolean
+  // 走中继时连线从这个中继节点出发，为空表示直接连本机
+  parent?: string
+}
+
+// 中继节点：一台设备一个？不，一个 relay 一个节点，同名的汇到一处。
+type RelayNode = {
+  key: string
+  name: string
+  x: number
+  y: number
+  count: number
 }
 
 // 手拖过的位置：键是节点 key，值是画布坐标。
@@ -47,8 +60,19 @@ type Node = {
 const over = ref<Record<string, { x: number; y: number }>>({})
 const moved = computed(() => Object.keys(over.value).length > 0)
 
+const laid = computed(() => layout())
+
+const relays = computed<RelayNode[]>(() => {
+  const out = laid.value.relays
+  if (!moved.value) return out
+  return out.map((r) => {
+    const o = over.value[r.key]
+    return o ? { ...r, x: o.x, y: o.y } : r
+  })
+})
+
 const nodes = computed<Node[]>(() => {
-  const out = layout()
+  const out = laid.value.peers
   if (!moved.value) return out
   return out.map((n) => {
     const o = over.value[n.key]
@@ -56,42 +80,98 @@ const nodes = computed<Node[]>(() => {
   })
 })
 
-function layout(): Node[] {
+function layout(): { peers: Node[]; relays: RelayNode[] } {
   const list = shown.value
-  const n = list.length + (hidden.value ? 1 : 0)
-  if (!n) return []
-  const out: Node[] = []
-  if (n <= 14) {
-    // 单环：横竖半径分开算，画布是宽的，圆环铺不开就只剩中间一坨
-    const rx = Math.min(CX - 100, 150 + n * 14)
-    const ry = Math.min(CY - 62, 74 + n * 7)
-    list.forEach((p, i) => {
-      const a = -Math.PI / 2 + (i / n) * Math.PI * 2
-      out.push(nodeOf(p, CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
-    })
-    if (hidden.value) {
-      const a = -Math.PI / 2 + (list.length / n) * Math.PI * 2
-      out.push(moreNode(CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
+  const direct: PeerInfo[] = []
+  const groups = new Map<string, PeerInfo[]>()
+  for (const p of list) {
+    if (p.curAddr) {
+      direct.push(p)
+      continue
     }
-    return out
+    // 在线却没有直连地址，就是走中继。relay 字段拿不到时统一记 DERP，
+    // 总比画成一条「不知道去哪了」的线强
+    const name = p.relay || 'DERP'
+    const arr = groups.get(name)
+    if (arr) arr.push(p)
+    else groups.set(name, [p])
   }
-  // 两环：内环放前 12 个，其余在外环，边不会互相压住
-  const inner = Math.min(12, list.length)
+
+  // 全直连且台数多时用原来的双环：单环三十个节点的名字会叠成一团
+  if (!groups.size && direct.length > 14) return twoRing(direct)
+
+  // 一个中继占一个槽位，槽位均匀铺在椭圆环上；中继自己靠里一点，
+  // 它下面的设备再往外散开，层次就是「本机 → 中继 → 设备」
+  const slots = direct.length + groups.size + (hidden.value ? 1 : 0)
+  if (!slots) return { peers: [], relays: [] }
+  const rx = Math.min(CX - 60, slots <= 4 ? 268 : 286)
+  const ry = Math.min(CY - 40, slots <= 4 ? 116 : 126)
+  const gap = (Math.PI * 2) / slots
+  let i = 0
+  const nextAngle = () => -Math.PI / 2 + gap * i++
+
+  const peers: Node[] = []
+  const relays: RelayNode[] = []
+
+  for (const p of direct) {
+    const a = nextAngle()
+    peers.push(nodeOf(p, CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
+  }
+
+  for (const [name, items] of groups) {
+    const a = nextAngle()
+    const key = `relay:${name}`
+    relays.push({
+      key,
+      name,
+      x: CX + Math.cos(a) * rx * 0.62,
+      y: CY + Math.sin(a) * ry * 0.62,
+      count: items.length,
+    })
+    // 扇开角度按台数走，但要小于半个槽位，否则会压到隔壁那台中继
+    const spread = Math.min(0.52 * (items.length - 1), 1.25, gap * 0.42)
+    items.forEach((p, k) => {
+      const off = items.length === 1 ? 0 : -spread + (2 * spread * k) / (items.length - 1)
+      const aa = a + off
+      peers.push({
+        ...nodeOf(p, CX + Math.cos(aa) * rx, CY + Math.sin(aa) * ry),
+        parent: key,
+      })
+    })
+  }
+
+  if (hidden.value) {
+    const a = nextAngle()
+    peers.push(moreNode(CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
+  }
+  return { peers, relays }
+}
+
+// twoRing 是纯直连时的兜底排法：内环 12 个，其余外环错开半格
+function twoRing(list: PeerInfo[]): { peers: Node[]; relays: RelayNode[] } {
+  const n = list.length + (hidden.value ? 1 : 0)
+  const out: Node[] = []
+  // 内环放 8 个就够：12 个时弧长只有 56px，节点名会互相压住
+  const inner = Math.min(8, list.length)
   const outer = Math.max(1, n - inner)
-  const r1 = 108
-  const r2 = Math.min(CX - 70, 300)
+  // 内环的纵向半径要小：内环节点的名字在圆下面 41px，纵半径大了
+  // 就会伸到外环节点底下去，两层的字叠在一起
+  const rx1 = 130
+  const ry1 = 72
+  const rx2 = Math.min(CX - 70, 300)
+  const ry2 = Math.min(CY - 48, 132)
   for (let i = 0; i < inner; i++) {
     const a = -Math.PI / 2 + (i / inner) * Math.PI * 2
-    out.push(nodeOf(list[i], CX + Math.cos(a) * r1, CY + Math.sin(a) * r1 * 0.74))
+    out.push(nodeOf(list[i], CX + Math.cos(a) * rx1, CY + Math.sin(a) * ry1))
   }
   for (let i = 0; i < outer; i++) {
     const a = -Math.PI / 2 + (i / outer) * Math.PI * 2 + Math.PI / outer
     const idx = inner + i
-    const x = CX + Math.cos(a) * r2
-    const y = CY + Math.sin(a) * r2 * 0.82
+    const x = CX + Math.cos(a) * rx2
+    const y = CY + Math.sin(a) * ry2
     out.push(idx < list.length ? nodeOf(list[idx], x, y) : moreNode(x, y))
   }
-  return out
+  return { peers: out, relays: [] }
 }
 
 function nodeOf(p: PeerInfo, x: number, y: number): Node {
@@ -109,6 +189,57 @@ function nodeOf(p: PeerInfo, x: number, y: number): Node {
 function moreNode(x: number, y: number): Node {
   return { key: '__more', name: t('{n} 台其他', { n: rest.value }), ip: '', x, y, relay: '', direct: true, more: true }
 }
+
+// 连线起点：走中继的从中继节点出发，直连的从本机出发
+function fromX(n: Node) {
+  if (!n.parent) return CX
+  return relays.value.find((r) => r.key === n.parent)?.x ?? CX
+}
+function fromY(n: Node) {
+  if (!n.parent) return CY
+  return relays.value.find((r) => r.key === n.parent)?.y ?? CY
+}
+
+type Box = { x1: number; y1: number; x2: number; y2: number }
+type LabelPos = { x: number; y: number; anchor: 'middle' | 'start' | 'end' }
+
+const overlaps = (a: Box, b: Box) => a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1
+
+// 中继名的位置得躲着走：中继可能落在本机正下方（这时往上写会压住
+// 本机名字），也可能和它自己的设备挤在同一条径线上。四个方向里挑
+// 第一个不撞的，都撞就还是放上面。
+const relayLabels = computed<Record<string, LabelPos>>(() => {
+  const map: Record<string, LabelPos> = {}
+  const taken: Box[] = [{ x1: CX - 62, y1: CY - 26, x2: CX + 62, y2: CY + 62 }]
+  for (const n of nodes.value) {
+    taken.push({ x1: n.x - 48, y1: n.y - 14, x2: n.x + 48, y2: n.y + 44 })
+  }
+  for (const r of relays.value) {
+    taken.push({ x1: r.x - 11, y1: r.y - 11, x2: r.x + 11, y2: r.y + 11 })
+  }
+
+  const rectOf = (p: LabelPos, w: number): Box => {
+    const x1 = p.anchor === 'middle' ? p.x - w / 2 : p.anchor === 'start' ? p.x : p.x - w
+    return { x1, y1: p.y - 8, x2: x1 + w, y2: p.y + 3 }
+  }
+
+  for (const r of relays.value) {
+    const w = Math.max(28, [...short(r.name)].length * 5.8)
+    const cands: LabelPos[] = [
+      { x: r.x, y: r.y - 20, anchor: 'middle' },
+      { x: r.x, y: r.y + 27, anchor: 'middle' },
+      { x: r.x + 17, y: r.y + 3.5, anchor: 'start' },
+      { x: r.x - 17, y: r.y + 3.5, anchor: 'end' },
+    ]
+    const pick = cands.find((c) => {
+      const box = rectOf(c, w)
+      return !taken.some((b) => overlaps(box, b))
+    }) ?? cands[0]
+    map[r.key] = pick
+    taken.push(rectOf(pick, w))
+  }
+  return map
+})
 
 // 名字太长会把旁边的字压掉：超过 12 个字截断，鼠标停上去看全名
 function short(s: string) {
@@ -177,7 +308,7 @@ function settle(x: number, y: number) {
 
 // nearOthers 看这个位置会不会和别的节点的字撞上（只用来挑方向，不用来拦截）。
 function nearOthers(x: number, y: number) {
-  return nodes.value.some(
+  return [...nodes.value, ...relays.value].some(
     (n) => n.key !== grabbed.value && Math.abs(n.x - x) < 100 && Math.abs(n.y - y) < 58,
   )
 }
@@ -202,6 +333,7 @@ function relayout() {
 }
 
 const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
+const relayedCount = computed(() => online.value.length - directCount.value)
 </script>
 
 <template>
@@ -210,14 +342,24 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
          role="img" @pointermove="drag" @pointerup="release" @pointercancel="release">
       <!-- 连线先画，节点压在上面 -->
       <g>
+        <!-- 本机到中继：所有经中继的设备共用这一段，所以只画一条 -->
+        <line v-for="r in relays" :key="'re' + r.key"
+              :x1="CX" :y1="CY" :x2="r.x" :y2="r.y"
+              class="edge relay" stroke-dasharray="5 5" />
         <line v-for="n in nodes" :key="'e' + n.key"
-              :x1="CX" :y1="CY" :x2="n.x" :y2="n.y"
+              :x1="fromX(n)" :y1="fromY(n)" :x2="n.x" :y2="n.y"
               :class="n.direct ? 'edge direct' : 'edge relay'"
               :stroke-dasharray="n.direct ? undefined : '5 5'" />
-        <!-- 中继名挂在设备正上方：连线中点会被别的节点的名字和地址压住 -->
-        <text v-for="n in nodes.filter((x) => !x.direct && !x.more)" :key="'r' + n.key"
-              :x="n.x" :y="n.y - 19"
-              class="edge-label" text-anchor="middle">{{ n.relay }}</text>
+      </g>
+
+      <!-- 中继：菱形，和圆形的设备分开，免得看着像一台机器 -->
+      <g v-for="r in relays" :key="r.key" class="relay">
+        <title>{{ t('中继 {name} · {n} 台经它连接', { name: r.name, n: r.count }) }}</title>
+        <rect :x="r.x - 9" :y="r.y - 9" width="18" height="18" rx="3.5" class="relay-box"
+              :transform="`rotate(45 ${r.x} ${r.y})`" />
+        <text :x="relayLabels[r.key]?.x ?? r.x" :y="relayLabels[r.key]?.y ?? (r.y - 20)"
+              :text-anchor="relayLabels[r.key]?.anchor ?? 'middle'"
+              class="relay-name">{{ short(r.name) }}</text>
       </g>
 
       <!-- 本机 -->
@@ -243,7 +385,8 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
     </svg>
     <div class="topo-legend">
       <span><i class="ln direct"></i>{{ t('直连 {n} 台', { n: directCount }) }}</span>
-      <span><i class="ln relay"></i>{{ t('经中继 {n} 台', { n: online.length - directCount }) }}</span>
+      <span><i class="ln relay"></i>{{ t('经中继 {n} 台', { n: relayedCount }) }}</span>
+      <span v-if="relays.length"><i class="ln derp"></i>{{ t('中继 {n} 个', { n: relays.length }) }}</span>
       <span v-if="hidden" class="faint">{{ t('超过 {max} 台，其余折叠', { max: MAX }) }}</span>
       <span class="faint">{{ t('拖动节点可调整位置') }}</span>
       <button v-if="moved" class="link-btn" @click="relayout">{{ t('重排') }}</button>
@@ -258,8 +401,10 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
 .edge { stroke-width: 1.2; }
 .edge.direct { stroke: var(--ok); opacity: .45; }
 .edge.relay { stroke: var(--warn); opacity: .6; }
-.edge-label {
-  font-size: 8.5px; fill: var(--warn); opacity: .95;
+.relay { cursor: default; }
+.relay-box { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.3; }
+.relay-name {
+  font-size: 9px; fill: var(--warn); font-weight: 600;
   paint-order: stroke; stroke: var(--surface); stroke-width: 3px;
 }
 .self-ring { fill: var(--brand-soft); }
@@ -284,4 +429,9 @@ const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
 .topo-legend .ln { display: inline-block; width: 16px; height: 0; margin-right: 5px; vertical-align: middle; }
 .ln.direct { border-top: 1.4px solid var(--ok); }
 .ln.relay { border-top: 1.4px dashed var(--warn); }
+.topo-legend .ln.derp {
+  width: 7px; height: 7px; margin-right: 7px;
+  border: 1.3px solid var(--warn); background: var(--warn-soft);
+  transform: rotate(45deg); border-radius: 1.5px;
+}
 </style>
