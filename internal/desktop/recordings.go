@@ -78,6 +78,12 @@ func recordingPath(id string) (string, error) {
 	return p, nil
 }
 
+// recListMax 是列表最多列多少段。
+//
+// 每段要开三次文件（大小、头、尾），目录里攒到几百段时整页会明显卡；
+// 更早的用「打开目录」去翻，那里是文件管理器自己的事。
+const recListMax = 200
+
 // SshRecordings 列出本机的录制文件，新的排前面。
 func (s *WeftService) SshRecordings() (string, error) {
 	dir := recordingDir()
@@ -88,19 +94,30 @@ func (s *WeftService) SshRecordings() (string, error) {
 		}
 		return "", err
 	}
-	out := make([]model.SshRecording, 0, len(entries))
+	// 文件名带开始时间，按名字倒序就是「最近录的在前」，
+	// 先排再截，省掉对老文件的三次 open
+	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ndjson") {
 			continue
 		}
-		p := filepath.Join(dir, e.Name())
-		st, err := e.Info()
+		names = append(names, e.Name())
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(names)))
+	if len(names) > recListMax {
+		names = names[:recListMax]
+	}
+
+	out := make([]model.SshRecording, 0, len(names))
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		st, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
 		head, _ := readRecHead(p)
 		rec := model.SshRecording{
-			ID:     strings.TrimSuffix(e.Name(), ".ndjson"),
+			ID:     strings.TrimSuffix(name, ".ndjson"),
 			HostID: head.HostID, Name: head.Name, Addr: head.Addr, User: head.User,
 			Bytes: st.Size(),
 		}
@@ -110,9 +127,6 @@ func (s *WeftService) SshRecordings() (string, error) {
 		rec.Duration, rec.Ended = readRecTail(p, st.Size())
 		out = append(out, rec)
 	}
-	// 文件名带开始时间，按它倒序就是「最近录的在前」；
-	// 用 Started 字符串排也对，但格式换过一次就乱了
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return toJSON(out)
 }
 
@@ -185,7 +199,10 @@ func (s *WeftService) SshRecordingPlay(id string) (string, error) {
 	}
 	// 一次全读进内存再交给界面。超过这个尺寸的会话多半是在跑长任务，
 	// 回放的意义不大，导出成文本更合适。
-	const maxPlay = 64 << 20
+	//
+	// 别调太高：这条数据要 base64 再拼成 JSON 过一道 IPC，64MB 的录制
+	// 到界面那边能变成上百 MB 的字符串，解析就够卡住几秒。
+	const maxPlay = 16 << 20
 	if st.Size() > maxPlay {
 		return "", lang.E("这段录制太大，回放会很卡。用「导出文本」看内容")
 	}
@@ -306,6 +323,34 @@ func (s *WeftService) SshRecordingDelete(id string) error {
 		return lang.Errf("删不掉：%v", err)
 	}
 	s.audit("终端", "删除会话记录 "+filepath.Base(p), nil)
+	return nil
+}
+
+// SshRecordingsClear 删掉本机全部录制。
+//
+// 留着单条删除不够用：录制默认关，但有人为了留证据整天开着，
+// 一个月下来目录里几百段、几百 MB，只能一段段点掉太蠢。
+func (s *WeftService) SshRecordingsClear() error {
+	dir := recordingDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var n int
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".ndjson") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, e.Name())); err == nil {
+			n++
+		}
+	}
+	if n > 0 {
+		s.audit("终端", lang.F("清空会话录制 %d 段", n), nil)
+	}
 	return nil
 }
 

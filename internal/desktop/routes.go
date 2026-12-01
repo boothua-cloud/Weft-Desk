@@ -170,13 +170,10 @@ func (s *WeftService) SetAdvertise(ctx context.Context, routes string, serveExit
 	switch {
 	case serveExit:
 		s.audit("本机作为出口节点", "已通告 0.0.0.0/0", nil)
-		s.notifyChange("本机作为出口节点", "已通告 0.0.0.0/0")
 	case len(list) == 0:
 		s.audit("停止发布子网", "", nil)
-		s.notifyChange("停止发布子网", "")
 	default:
 		s.audit("发布子网", strings.Join(list, "、"), nil)
-		s.notifyChange("发布子网", strings.Join(list, "、"))
 	}
 	return nil
 }

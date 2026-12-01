@@ -72,6 +72,9 @@ void load()
 
 const total = computed(() => list.value.length)
 
+// 录制不自动清，攒到几百段时用户得知道占了多少盘
+const totalBytes = computed(() => list.value.reduce((n, r) => n + (r.bytes || 0), 0))
+
 function fmtSize(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
@@ -242,6 +245,24 @@ function removeOne(r: SshRecording) {
   })
 }
 
+function clearAll() {
+  askConfirm({
+    title: t('清空全部录制？'),
+    desc: t('一共 {n} 段、{size}。删掉就找不回来了。', { n: total.value, size: fmtSize(totalBytes.value) }),
+    ok: t('全部删除'),
+    tone: 'danger',
+    action: async () => {
+      try {
+        await api.sshRecordingsClear()
+        await load()
+        emit('notify', t('已清空'))
+      } catch (e: any) {
+        emit('notify', t('清空失败：{e}', { e: e?.message ?? e }))
+      }
+    },
+  })
+}
+
 async function openFolder() {
   try { await api.sshRecordingsFolder() } catch (e: any) {
     emit('notify', String(e?.message ?? e))
@@ -269,11 +290,15 @@ onUnmounted(() => {
               <template v-if="detail">
                 {{ detail.user }}@{{ detail.addr }} · {{ detail.started }} · {{ fmtDur(detail.durationMs) }}
               </template>
+              <template v-else-if="total">
+                {{ t('{n} 段，共 {size}。只存在本机，不上传', { n: total, size: fmtSize(totalBytes) }) }}
+              </template>
               <template v-else>{{ t('录下来的会话在本机回放，不上传。默认关，可在设置或编辑服务器里打开') }}</template>
             </div>
           </div>
         </div>
         <div class="row" style="gap:8px">
+          <button v-if="!detail && total" class="btn sm" @click="clearAll">{{ t('清空') }}</button>
           <button v-if="!detail" class="btn sm" @click="openFolder">{{ t('打开目录') }}</button>
           <button class="icon-btn" :title="t('关闭')" @click="emit('close')">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"

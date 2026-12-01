@@ -407,13 +407,6 @@ export function ListUsers(): $CancellablePromise<string> {
     return $Call.ByID(1508020035);
 }
 
-/**
- * NotifyTest 给设置页的「发一条试试」用。同步返回：用户要立刻知道通不通。
- */
-export function NotifyTest(): $CancellablePromise<void> {
-    return $Call.ByID(2631714644);
-}
-
 export function OpenApp(id: string): $CancellablePromise<void> {
     return $Call.ByID(3482258332, id);
 }
@@ -967,6 +960,16 @@ export function SshRecordingPlay(id: string): $CancellablePromise<string> {
  */
 export function SshRecordings(): $CancellablePromise<string> {
     return $Call.ByID(3710903189);
+}
+
+/**
+ * SshRecordingsClear 删掉本机全部录制。
+ * 
+ * 留着单条删除不够用：录制默认关，但有人为了留证据整天开着，
+ * 一个月下来目录里几百段、几百 MB，只能一段段点掉太蠢。
+ */
+export function SshRecordingsClear(): $CancellablePromise<void> {
+    return $Call.ByID(3608247122);
 }
 
 /**

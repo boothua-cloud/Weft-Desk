@@ -236,9 +236,6 @@ export interface Config {
   // 全局会话录制；单台机器还能再单独开
   sshRecord: boolean
   // 变更推送到 IM：kind 是 wecom / feishu / slack
-  notifyURL: string
-  notifyKind: string
-  notifyOnChange: boolean
 }
 export interface Device {
   id: string
@@ -742,6 +739,7 @@ export const api = {
   sshRecordingExport: (id: string) =>
     (WeftService as any).SshRecordingExport(id) as Promise<string>,
   sshRecordingDelete: (id: string) => (WeftService as any).SshRecordingDelete(id),
+  sshRecordingsClear: () => (WeftService as any).SshRecordingsClear(),
   sshRecordingsFolder: () => (WeftService as any).SshRecordingsFolder(),
   sshScanConfig: () => parse<SshConfigPreview>((WeftService as any).SshScanConfig()),
   sshSaveHost: (raw: string) => parse<SshHost>((WeftService as any).SshSaveHost(raw)),
@@ -800,7 +798,6 @@ export const api = {
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
 
   // 变更推送到 IM
-  notifyTest: () => (WeftService as any).NotifyTest(),
   // 巡检类提醒推给后端，托盘上显示待处理数量
   pushTrayAlerts: (list: TrayAlert[]) =>
     (WeftService as any).PushTrayAlerts(JSON.stringify(list)),

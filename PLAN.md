@@ -565,7 +565,10 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。
     存 `~/Library/Application Support/Weft/recordings`，不同步、不加密。
     全局开关在设置里，单台设备的勾选存 `ssh_hosts.rec`（老库走 ALTER 补列）。
     `desktop/recordings.go` 列表只读每段文件尾巴算时长，不整段读进内存；
-    回放超过 64MB 直接拒绝，导出是去掉转义序列的纯文本，删除挡目录穿越。
+    回放超过 16MB 直接拒绝（这条数据要 base64 再拼 JSON 过一道 IPC，放宽了界面解析会卡），
+    导出是去掉转义序列的纯文本，删除挡目录穿越。
+    单段录到 200 MB 停写并在终端里提示一次，那条 `yes` 或 `tail -f` 不该把盘写满；
+    列表只读最近 200 段（每段要开三次文件），顶部显示总占用，能一键清空。
     审计改成「终端会话 · 时长」，异常断开由 `ExitInfo.Abnormal` 区分（网络断、对方掐断），
     自己关标签算正常收尾。
   - 验：`TestRecorderCapturesSession`、`TestRecorderOffCreatesNothing`、
@@ -600,15 +603,13 @@ Linux 是 WebKitGTK）。不是 iframe，也不是 Electron。
     中继名挂在设备正上方：连线中点会被别的节点的名字和地址压住。
     点节点跳到那台设备，悬浮给出名字、地址和连接方式。
 
-- [x] 变更推送到 IM
+- [x] 变更推送到 IM —— 做完又撤了
   - 保存 ACL 或批准路由成功后，往企微 / 飞书 / Slack 的 webhook 发一条「谁在什么时候改了哪几条」。
   - webhook 地址存在服务端配置里，发不出去不影响保存，失败记一条审计。
-  - 验：改一条规则后群里收到消息；webhook 填错时保存仍然成功且审计里有记录。
-  - 结果：新增 `internal/notify`，三种站点的报文各写一套（企微 `markdown`、
-    飞书 `text`、Slack 纯 `{"text"}`），保存配置时先 `CheckURL` 预校验，
-    挡掉「填了段中文」这种到发的时候才发现不对的。
-    发在 goroutine 里，webhook 那头挂着也不耽误保存；失败只记审计。
-    挂的点：ACL 保存与回滚、批准路由、发布子网、发布出口节点。
+  - 结果：实现过一版（`internal/notify` 三种报文、`CheckURL` 预校验、goroutine 异步发送、
+    挂在 ACL 保存与回滚 / 批准路由 / 发布子网 / 发布出口节点上），写完判断这功能对
+    单人用的场景没价值：改动本来就在审计里，往第三方 IM 发一份等于多一个要维护的出口，
+    还多一处把内部信息发出去的地方。已全部撤掉，代码在 `0e6fa9d` 里，真要做多人协作时再捡。
 
 - [x] 托盘提醒
   - 设备上下线、密钥将过期、巡检失败才弹一次，图标带待处理数量。

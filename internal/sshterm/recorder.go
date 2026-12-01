@@ -1,9 +1,11 @@
 package sshterm
 
 import (
+	"bufio"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,17 +29,28 @@ const (
 	recEnd      = "x"
 )
 
+// RecMaxBytes 是单个录制文件的上限。
+//
+// 必须有：一条 `tail -f` 或者跑着 `yes` 的会话，一小时能写几百 MB，
+// 而录制默认是关的、用户开的时候想的是「留个证据」，不是「把盘写满」。
+// 到顶就停写，会话本身照旧，只在终端里提示一次。
+const RecMaxBytes = 200 << 20
+
 // Recorder 把一条会话的输入输出按时间戳追加到文件。
 //
 // 写失败只记一次日志然后自动停止：磁盘满了不该把终端也弄断。
 type Recorder struct {
 	path string
 
-	mu     sync.Mutex
-	f      *os.File
-	start  time.Time
-	closed bool
-	warned bool
+	mu        sync.Mutex
+	f         *os.File
+	bw        *bufio.Writer
+	start     time.Time
+	written   int64
+	limit     int64 // 单文件上限，字段化是为了测试能塞小值
+	closed    bool
+	limitHit  bool
+	lastFlush time.Time
 }
 
 // RecMeta 是落进第一行的会话信息。回放时靠它显示「哪台机器、什么时候」。
@@ -68,7 +81,10 @@ func NewRecorder(dir string, meta RecMeta, started time.Time) (*Recorder, error)
 	if err != nil {
 		return nil, err
 	}
-	r := &Recorder{path: p, f: f, start: started}
+	r := &Recorder{
+		path: p, f: f, start: started, limit: RecMaxBytes,
+		bw: bufio.NewWriterSize(f, 32<<10), lastFlush: started,
+	}
 	head := map[string]any{
 		"k": recKindHead, "v": 1,
 		"hostId": meta.HostID, "name": meta.Name, "addr": meta.Addr,
@@ -83,6 +99,13 @@ func NewRecorder(dir string, meta RecMeta, started time.Time) (*Recorder, error)
 }
 
 func (r *Recorder) Path() string { return r.path }
+
+// Truncated 表示这条会话已经达到大小上限、之后的内容不再记录。
+func (r *Recorder) Truncated() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.limitHit
+}
 
 // Input 记一段键盘输入。
 func (r *Recorder) Input(b []byte) { r.record(recIn, b) }
@@ -107,44 +130,71 @@ func (r *Recorder) writeLine(v any) error {
 	if err != nil {
 		return err
 	}
+	b = append(b, '\n')
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || r.f == nil {
+	if r.closed || r.bw == nil {
 		return nil
 	}
-	if _, err := r.f.Write(append(b, '\n')); err != nil {
-		if !r.warned {
-			r.warned = true
-		}
-		// 写不进去就关掉，别每 32KB 报一次
-		_ = r.f.Close()
-		r.f = nil
+	// 到顶了就写结束行收摊，别让一条长会话把盘写满
+	if r.written+int64(len(b)) > r.limit {
+		r.limitHit = true
+		r.closeLocked(true)
+		return nil
+	}
+	if _, err := r.bw.Write(b); err != nil {
+		r.failLocked(err)
 		return err
 	}
+	r.written += int64(len(b))
+
+	// 攒着写：`cat 大文件` 时一秒能有几千次输出，每次都落盘纯属浪费。
+	// 但也不能一直攒：应用被强杀时缓冲区里的东西就没了，所以最多留 1 秒。
+	if r.bw.Buffered() >= 8<<10 || time.Since(r.lastFlush) >= time.Second {
+		if err := r.bw.Flush(); err != nil {
+			r.failLocked(err)
+			return err
+		}
+		r.lastFlush = time.Now()
+	}
 	return nil
+}
+
+// failLocked 处理写失败：关掉文件并只报一次，之后这条会话不再记录。
+func (r *Recorder) failLocked(err error) {
+	log.Printf("[rec] 录制写入失败，这条会话不再记录: %v", err)
+	r.closeLocked(false)
+}
+
+// closeLocked 刷盘、写结束行、关文件。调用方持锁。
+func (r *Recorder) closeLocked(writeEnd bool) {
+	r.closed = true
+	bw, f := r.bw, r.f
+	r.bw, r.f = nil, nil
+	if bw != nil && f != nil {
+		if writeEnd {
+			end, _ := json.Marshal(map[string]any{
+				"t": time.Since(r.start).Milliseconds(),
+				"d": recEnd,
+			})
+			_, _ = bw.Write(append(end, '\n'))
+		}
+		_ = bw.Flush()
+	}
+	if f != nil {
+		_ = f.Close()
+	}
 }
 
 // Close 写结束行并关文件。重复调用安全。
 func (r *Recorder) Close() {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.closed {
-		r.mu.Unlock()
 		return
 	}
-	r.closed = true
-	f := r.f
-	r.f = nil
-	start := r.start
-	r.mu.Unlock()
-
-	if f != nil {
-		end, _ := json.Marshal(map[string]any{
-			"t": time.Since(start).Milliseconds(),
-			"d": recEnd,
-		})
-		_, _ = f.Write(append(end, '\n'))
-		_ = f.Close()
-	}
+	r.closeLocked(true)
 }
 
 // safeName 把机器名收拾成能当文件名的一段：名字里可能有 / 或空格，

@@ -67,7 +67,9 @@ watch(
       const cur = { rx: p.rxBytes || 0, tx: p.txBytes || 0 }
       const old = prevBytes.get(p.ip)
       const dt = old ? (now - old.at) / 1000 : 0
-      if (old && dt > 0.5) {
+      // 只认短间隔：切到别的页再回来时差了几分钟，算出来的是这段
+      // 时间的平均值，看着像「没流量」，不如先显示 — 等下一次采样
+      if (old && dt > 0.5 && dt < 15) {
         const rx = (cur.rx - old.rx) / dt
         const tx = (cur.tx - old.tx) / dt
         next[p.ip] = { rx: rx >= 0 ? rx : 0, tx: tx >= 0 ? tx : 0 }

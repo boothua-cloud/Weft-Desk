@@ -1,6 +1,7 @@
 package sshterm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -139,5 +140,44 @@ func TestRecorderOffCreatesNothing(t *testing.T) {
 	entries, _ := os.ReadDir(recDir)
 	if len(entries) != 0 {
 		t.Fatalf("关着录制还是建了 %d 个文件", len(entries))
+	}
+}
+
+// 到上限就停写：一条 `yes` 或者 `tail -f` 的会话不该把盘写满。
+// 上限做成字段就是为了这里能塞个小值，不用真写 200MB。
+func TestRecorderStopsAtLimit(t *testing.T) {
+	dir := t.TempDir()
+	rec, err := NewRecorder(dir, RecMeta{Name: "web-01", Addr: "10.0.0.1:22"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.mu.Lock()
+	rec.limit = 4096
+	rec.mu.Unlock()
+
+	chunk := bytes.Repeat([]byte("x"), 512)
+	for i := 0; i < 40 && !rec.Truncated(); i++ {
+		rec.Output(chunk)
+	}
+	if !rec.Truncated() {
+		t.Fatal("写到上限了还没标截断")
+	}
+	rec.Output(chunk) // 再写一次应该什么都不做
+	rec.Close()
+
+	raw, err := os.ReadFile(rec.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 上限之外只允许最后那条结束行
+	if len(raw) > 4096+512 {
+		t.Fatalf("文件 %d 字节，超出上限太多", len(raw))
+	}
+	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	var last struct {
+		D string `json:"d"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil || last.D != "x" {
+		t.Fatalf("结尾不是结束行: %q", lines[len(lines)-1])
 	}
 }

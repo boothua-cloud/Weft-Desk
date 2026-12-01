@@ -309,10 +309,6 @@ func (s *WeftService) SavePolicy(ctx context.Context, content string) error {
 		return err
 	}
 	s.audit("保存 ACL 策略", fmt.Sprintf("%d 字节", len(content)), nil)
-	// 只在新旧真的不同时推：点保存两次不该在群里响两次
-	if strings.TrimSpace(old) != strings.TrimSpace(content) {
-		s.notifyChange("保存 ACL 策略", fmt.Sprintf("%d 字节", len(content)))
-	}
 	if old != "" && strings.TrimSpace(old) != strings.TrimSpace(content) {
 		_ = s.store.AddPolicyHistory(old, "")
 		_ = s.store.PrunePolicyHistory(20)
@@ -352,7 +348,6 @@ func (s *WeftService) RestorePolicy(ctx context.Context, id int64) error {
 		return err
 	}
 	s.audit("回滚 ACL 策略", fmt.Sprintf("回到第 %d 版", id), nil)
-	s.notifyChange("回滚 ACL 策略", fmt.Sprintf("回到第 %d 版", id))
 	return nil
 }
 

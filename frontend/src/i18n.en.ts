@@ -2360,7 +2360,7 @@ export const EN: Record<string, Translation> = {
   '这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。':
     'This table is about server records: which advertised routes are approved. What this machine uses as its exit node, and which subnets it publishes, are set under Settings → Connection, where no admin API key is needed.',
 
-  // 批量执行、会话录制、推送与拓扑
+  // 批量执行、会话录制与拓扑
   '批量执行':
     'Run on many',
   '选一组机器跑同一条命令，结果并排看。单台最多 15 秒':
@@ -2463,28 +2463,20 @@ export const EN: Record<string, Translation> = {
     'Input and output are saved locally with timestamps, then replayed or exported as text in the terminal page. Nothing is uploaded',
   '录下终端会话':
     'Record terminal sessions',
+  '清空全部录制？':
+    'Delete all recordings?',
+  '一共 {n} 段、{size}。删掉就找不回来了。':
+    '{n} recordings, {size} in total. This cannot be undone',
+  '全部删除':
+    'Delete all',
+  '已清空':
+    'Cleared',
+  '清空失败：{e}':
+    'Could not clear: {e}',
+  '{n} 段，共 {size}。只存在本机，不上传':
+    '{n} recordings, {size} in total. Stored on this machine only, never uploaded',
   '输入输出存到本机，能在终端页回放、导出文本。文件不上传，也不跟着账号同步':
     'Input and output stay on this machine for replay and text export. They are not uploaded or synced',
-  '变更推送到 IM':
-    'Push changes to IM',
-  '保存 ACL、回滚策略、批准路由、发布子网之后往群里发一条。发不出去不影响操作，审计里会记一笔':
-    'Sends a message to your group after saving ACL, rolling back, approving routes or publishing a subnet. A failed push never blocks the action and is recorded in the audit log',
-  '推送设置已保存':
-    'Push settings saved',
-  '已发一条到群里，去看收到没有':
-    'Test message sent. Check whether the group received it',
-  '没发出去：':
-    'Could not send: ',
-  '发一条试试':
-    'Send a test',
-  '发送中…':
-    'Sending…',
-  '企业微信':
-    'WeCom',
-  '飞书':
-    'Feishu',
-  '企业微信和飞书都在群设置里加「群机器人」拿地址；Slack 用它给的 Incoming Webhook':
-    'For WeCom and Feishu add a group bot in the group settings and copy its URL. For Slack use the Incoming Webhook it gives you',
   '还没握手':
     'no handshake yet',
   '{n} 秒前':

@@ -79,6 +79,8 @@ type Session struct {
 	client *ssh.Client
 	// rec 是这次会话的录制文件。没开录制时是 nil。
 	rec *Recorder
+	// recNoted 记住「录制到顶」的提示已经写过了，只提示一次。
+	recNoted bool
 	// Started 是会话建立的时间，审计记时长用。
 	Started time.Time
 	// jump 是经跳板机连的那条上游连接：会话结束时一起关掉，
@@ -426,6 +428,13 @@ func (s *Session) pump(r io.Reader) {
 			copy(b, buf[:n])
 			if s.rec != nil {
 				s.rec.Output(b)
+				// 录制到顶了要当场说一句：不然出了问题回头翻录制，
+				// 会以为后面那段会话什么都没发生
+				if !s.recNoted && s.rec.Truncated() {
+					s.recNoted = true
+					note := "\r\n" + lang.F("录制已到 %d MB 上限，本条会话不再记录", RecMaxBytes>>20) + "\r\n"
+					b = append(b, []byte(note)...)
+				}
 			}
 			select {
 			case s.out <- b:

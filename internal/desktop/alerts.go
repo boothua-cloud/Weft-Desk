@@ -1,66 +1,25 @@
 package desktop
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
-	"github.com/boothua/weft/internal/notify"
 )
 
-// 变更推送到 IM 与托盘提醒。
+// alertMute 是「看过之后安静多久」。
 //
-// 两件事放在一起是因为它们共用同一条原则：只在「有事」的时候说话。
-// 推送只认 ACL 和路由这类会影响别人连通性的改动，托盘只提醒设备上下线、
-// 密钥快过期、巡检出问题这些需要人处理的。
+// 太短会一直响，太长等于永久静音：密钥还有三天过期这种状态，
+// 看一次就再也不提，等它真过期了才想起来。
+const alertMute = 6 * time.Hour
 
-// NotifyTest 给设置页的「发一条试试」用。同步返回：用户要立刻知道通不通。
-func (s *WeftService) NotifyTest() error {
-	s.mu.Lock()
-	cfg := s.cfg
-	host := cfg.Hostname
-	s.mu.Unlock()
-	if strings.TrimSpace(cfg.NotifyURL) == "" {
-		return lang.E("还没填 Webhook 地址")
-	}
-	if !notify.ValidKind(cfg.NotifyKind) {
-		return lang.E("不认识的推送类型")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	text := notify.Text(host, lang.T("这是一条测试消息，收到就说明配置对了"), "")
-	return notify.Send(ctx, cfg.NotifyKind, cfg.NotifyURL, text)
-}
-
-// notifyChange 在改完 ACL、批准路由这类操作之后往群里发一条。
+// 托盘提醒：只在「有事」的时候说话。
 //
-// 放在 goroutine 里发：webhook 那头可能挂着，保存策略不该等它。
-// 发失败只记一条审计——推送没发出去不影响改动已经生效这个事实，
-// 弹窗报错会让人以为保存失败了。
-func (s *WeftService) notifyChange(action, target string) {
-	s.mu.Lock()
-	cfg := s.cfg
-	s.mu.Unlock()
-	if !cfg.NotifyOnChange || strings.TrimSpace(cfg.NotifyURL) == "" {
-		return
-	}
-	text := notify.Text(cfg.Hostname, action, target)
-	kind, url := cfg.NotifyKind, cfg.NotifyURL
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		if err := notify.Send(ctx, kind, url, text); err != nil {
-			s.audit("变更推送", action, err)
-		}
-	}()
-}
-
-// ---------- 托盘提醒 ----------
+// 设备上下线由后端自己比对上一轮 peer 列表，密钥快过期、长期离线、
+// 路由没人批这些本来就在总览页算，界面算完整批推过来。
 
 // PushTrayAlerts 接住界面算出来的巡检类提醒（路由没批、密钥快过期、
 // 长期离线、Key 生成了没用）。
@@ -81,8 +40,14 @@ func (s *WeftService) PushTrayAlerts(raw string) error {
 			keep = append(keep, a)
 		}
 	}
+	now := time.Now()
 	for _, a := range list {
-		if a.ID == "" || s.seenAlert[a.ID] {
+		if a.ID == "" {
+			continue
+		}
+		// 提醒过就安静一阵：密钥快过期这类问题会持续好几天，
+		// 永久静音等于「看过一次就再也不管」，每响一次也很烦
+		if at, ok := s.seenAlert[a.ID]; ok && now.Sub(at) < alertMute {
 			continue
 		}
 		a.Source = "inspect"
@@ -145,7 +110,7 @@ func (s *WeftService) scanPeerAlerts() {
 		if !online {
 			text = lang.F("%s 下线了", name)
 		}
-		if s.seenAlert[id] {
+		if at, ok := s.seenAlert[id]; ok && time.Since(at) < alertMute {
 			continue
 		}
 		s.alerts = append(s.alerts, model.TrayAlert{
@@ -198,10 +163,17 @@ func (s *WeftService) clearTrayAlerts() {
 	s.alertsMu.Lock()
 	defer s.alertsMu.Unlock()
 	if s.seenAlert == nil {
-		s.seenAlert = map[string]bool{}
+		s.seenAlert = map[string]time.Time{}
 	}
+	now := time.Now()
 	for _, a := range s.alerts {
-		s.seenAlert[a.ID] = true
+		s.seenAlert[a.ID] = now
+	}
+	// 上下线的 id 带纳秒，一天下来能攒出几百条，顺手清掉过期的
+	for id, at := range s.seenAlert {
+		if now.Sub(at) > 48*time.Hour {
+			delete(s.seenAlert, id)
+		}
 	}
 	s.alerts = nil
 }

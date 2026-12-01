@@ -50,11 +50,6 @@ type Config struct {
 
 	// SshRecord 打开后所有终端会话都录到本地（单台机器的 Record 可以再开）。
 	SshRecord bool `json:"sshRecord"`
-	// NotifyURL / NotifyKind / NotifyOnChange 是变更推送到 IM 的设置。
-	// kind 取 wecom / feishu / slack，只影响报文格式。
-	NotifyURL      string `json:"notifyURL"`
-	NotifyKind     string `json:"notifyKind"`
-	NotifyOnChange bool   `json:"notifyOnChange"`
 
 	// 多服务端：Profiles 存着每个 Headscale 的连接信息，顶层的 BaseURL/凭证等
 	// 始终是「当前激活那个」的副本，这样其余代码不用关心多套配置。
