@@ -713,7 +713,8 @@ onUnmounted(() => {
       <span v-if="aiHint" class="ai-fab-tip">{{ t('问我点什么') }}</span>
     </button>
 
-    <AiPanel :open="aiOpen" :page="page" @close="aiOpen = false" @navigate="aiNavigate" />
+    <AiPanel :open="aiOpen" :page="page" @close="aiOpen = false" @navigate="aiNavigate"
+             @demand="aiOpen = true" />
 
     <div v-if="switchOpen" class="menu-mask" @click="closeMenus"></div>
 

@@ -123,11 +123,24 @@ function aiMeta(e: AuditEvent): AuditAIMeta | null {
   if (!e.meta) return null
   try {
     const m = JSON.parse(e.meta) as AuditAIMeta
-    return m && (m.tools?.length || m.devices?.length || m.prompt) ? m : null
+    return m && (m.tools?.length || m.devices?.length || m.prompt || m.trace?.length) ? m : null
   } catch {
     return null
   }
 }
+// 工具名和前端的说法对齐：日志里写 list_devices，界面上要写「设备列表」
+function toolLabel(n: string): string {
+  const map: Record<string, string> = {
+    list_devices: t('设备列表'),
+    device_detail: t('设备详情'),
+    probe_port: t('端口检查'),
+    read_policy: t('读取策略'),
+    recent_audit: t('审计日志'),
+    run_command: t('执行命令'),
+  }
+  return map[n] ?? n
+}
+
 function tokens(m: AuditAIMeta): string {
   const p = m.prompt ?? 0
   const o = m.out ?? 0
@@ -304,6 +317,32 @@ async function exportCSV() {
                       <template v-if="aiMeta(e)!.model"> · {{ aiMeta(e)!.model }}</template>
                     </span>
                   </div>
+
+                  <div v-if="aiMeta(e)!.question" class="ai-kv block">
+                    <span class="ai-key">{{ t('原话') }}</span>
+                    <p class="ai-text">{{ aiMeta(e)!.question }}</p>
+                  </div>
+
+                  <!-- 逐步轨迹：这一问调了什么、参数是什么、拿回来什么。
+                       用户要看的正是这一段，光有工具名等于什么都没记 -->
+                  <div v-if="aiMeta(e)!.trace?.length" class="trace">
+                    <div v-for="(tr, ti) in aiMeta(e)!.trace" :key="ti" class="trace-item"
+                         :class="{ bad: !tr.ok }">
+                      <div class="trace-top">
+                        <span class="trace-n">{{ ti + 1 }}</span>
+                        <b>{{ toolLabel(tr.tool) }}</b>
+                        <code v-if="tr.args" class="trace-args">{{ tr.args }}</code>
+                        <span v-if="tr.ms" class="trace-ms">{{ tr.ms }}ms</span>
+                        <span v-if="!tr.ok" class="trace-fail">{{ t('失败') }}</span>
+                      </div>
+                      <pre v-if="tr.result" class="trace-out">{{ tr.result }}</pre>
+                    </div>
+                  </div>
+
+                  <div v-if="aiMeta(e)!.answer" class="ai-kv block">
+                    <span class="ai-key">{{ t('回答') }}</span>
+                    <p class="ai-text">{{ aiMeta(e)!.answer }}</p>
+                  </div>
                 </div>
                 <div v-if="e.hash" class="ai-kv">
                   <span class="ai-key">{{ t('摘要') }}</span>
@@ -432,7 +471,39 @@ async function exportCSV() {
 .mini { font-size: 10.5px; color: var(--text-3, inherit); opacity: .75; }
 .ai-detail { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 6px; }
 .ai-kv { display: flex; gap: 8px; font-size: 11px; line-height: 1.7; }
+.ai-kv.block { display: block; }
 .ai-key { flex: 0 0 68px; opacity: .55; }
 .ai-val { flex: 1; min-width: 0; word-break: break-all; }
+.ai-text {
+  margin: 3px 0 0; font-size: 11.5px; line-height: 1.75; color: var(--text);
+  white-space: pre-wrap; word-break: break-word;
+}
+
+/* 逐步轨迹：一列小卡片，每张是一次工具调用 */
+.trace { display: flex; flex-direction: column; gap: 5px; margin: 4px 0 2px; }
+.trace-item {
+  border: 1px solid var(--line-soft); border-radius: 8px;
+  background: var(--surface-2); padding: 6px 8px;
+}
+.trace-item.bad { border-color: color-mix(in srgb, var(--danger) 30%, transparent); }
+.trace-top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.trace-n {
+  font-size: 9.5px; font-family: var(--mono); opacity: .45;
+  min-width: 12px;
+}
+.trace-top b { font-size: 11px; }
+.trace-args {
+  font-family: var(--mono); font-size: 10px; color: var(--muted);
+  background: var(--surface); padding: 1px 5px; border-radius: 4px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.trace-ms { font-size: 9.5px; font-family: var(--mono); opacity: .45; margin-left: auto; }
+.trace-fail { font-size: 9.5px; color: var(--danger); font-weight: 600; }
+.trace-out {
+  margin: 5px 0 0; padding: 6px 7px; max-height: 240px; overflow: auto;
+  background: var(--surface); border-radius: 6px;
+  font-family: var(--mono); font-size: 10px; line-height: 1.62;
+  white-space: pre-wrap; word-break: break-all; color: var(--muted);
+}
 .hash { font-size: 10px; opacity: .6; }
 </style>

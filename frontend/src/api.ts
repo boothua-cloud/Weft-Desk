@@ -473,10 +473,17 @@ export interface AuditSummary {
   byAction: AuditCount[]; byTarget: AuditCount[]
 }
 // 助手那条审计的结构化补充
+export interface AuditTraceItem {
+  tool: string; args?: string; result?: string; ok: boolean; ms?: number
+}
 export interface AuditAIMeta {
   session?: string; model?: string
   tools?: string[]; devices?: string[]
   prompt?: number; out?: number; blocked?: number; rounds?: number
+  // 原话与模型的最终回答：审计要能独立回答「问了什么、它说了什么」
+  question?: string; answer?: string
+  // 每一步工具调用：调了什么、参数、拿回来的内容
+  trace?: AuditTraceItem[]
 }
 export interface BatchFail { id: string; name: string; error: string }
 export interface BatchResult { done: number; failed: BatchFail[] }
@@ -578,6 +585,8 @@ export interface AIStep {
   ok: boolean
   ms: number
   summary: string
+  // detail 是工具返回的正文（已过凭据拦截），展开后看原文
+  detail: string
   // blocked > 0 表示这次返回里有凭据被拦下，界面要标出来
   blocked: number
 }
@@ -606,6 +615,8 @@ export interface AIConfigView {
   hasKey: boolean
   model: string
   baseUrl: string
+  // allowExec 是「允许执行命令」的总开关，关掉后助手不弹确认也不跑
+  allowExec: boolean
   models: AIModelOption[]
   sent: number
   blocked: number
@@ -913,7 +924,7 @@ export const api = {
   // ---------- 内置助手 ----------
   aiStatus: () => parse<AIConfigView>(WeftService.AIStatus()),
   // 只保存配置，不发请求：网络不通不该挡住保存
-  aiSetup: (cfg: { apiKey?: string; model?: string; baseUrl?: string }) =>
+  aiSetup: (cfg: { apiKey?: string; model?: string; baseUrl?: string; allowExec?: boolean }) =>
     parse<AIConfigView>(WeftService.AISetup(JSON.stringify(cfg))),
   aiTest: () => parse<{ reply: string; model: string }>(WeftService.TestAI()),
   aiChat: (req: { sessionId?: string; text: string; page?: string }) =>
@@ -923,4 +934,6 @@ export const api = {
   aiDelete: (sessionId: string) => WeftService.AIDelete(sessionId),
   aiClear: () => WeftService.AIClear(),
   aiSendLog: (limit = 20) => parse<AISendLog[]>(WeftService.AISendLog(limit)),
+  // 用户对一条待执行命令的回答。卡片可能已经超时，失败当忽略处理
+  aiApprove: (id: string, allow: boolean) => WeftService.AIApprove(id, allow),
 }

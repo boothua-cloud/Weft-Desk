@@ -2,14 +2,22 @@
 // 右侧助手抽屉。
 //
 // 定位是「当前这台设备、这个页面、这次失败的解释器」，不是聊天框：
-// 它自己调工具查、答完给依据、依据能点回原始页面。写操作第一版不做，
-// 所以界面上没有任何「执行」按钮，这是有意的。
-import { computed, nextTick, ref, watch } from 'vue'
+// 它自己调工具查、答完给依据、依据能点回原始页面。
+//
+// 它能执行命令，但每条都要用户点一次「执行」。后端把命令挂在一个 channel
+// 上等这个点击，所以卡片必须在最显眼的位置，不能藏进折叠区。
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { Events } from '@wailsio/runtime'
 import { api, type AIConfigView, type AIMessage, type AIRef, type AISession, type AISendLog } from '../api'
 import { t } from '../i18n'
 
 const props = defineProps<{ open: boolean; page: string }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'navigate', r: AIRef): void }>()
+const emit = defineEmits<{
+  (e: 'close'): void
+  (e: 'navigate', r: AIRef): void
+  // 有命令等确认：让 App 把抽屉拉出来，否则用户根本看不到
+  (e: 'demand'): void
+}>()
 
 const status = ref<AIConfigView | null>(null)
 const messages = ref<AIMessage[]>([])
@@ -35,6 +43,37 @@ const saving = ref(false)
 const testMsg = ref('')
 const sessions = ref<AISession[]>([])
 const ledger = ref<AISendLog[]>([])
+
+// 等用户点确认的那条命令。同时只会有一条：后端的对话循环是串行的。
+type Approval = {
+  id: string; host: string; addr: string; kind: string
+  command: string; risk: string; at: string
+}
+const approval = ref<Approval | null>(null)
+const allowExecInput = ref(true)
+let offApprove: (() => void) | null = null
+
+onMounted(() => {
+  try {
+    offApprove = Events.On('weft:ai-approve', (ev: any) => {
+      const d = ev?.data?.data ?? ev?.data
+      if (!d?.id) return
+      approval.value = d as Approval
+      emit('demand')
+      nextTick(() => scrollSoon())
+    })
+  } catch { /* 预览环境没有运行时 */ }
+})
+onUnmounted(() => { try { offApprove?.() } catch { /* 忽略 */ } })
+
+async function answerApproval(allow: boolean) {
+  const a = approval.value
+  if (!a) return
+  approval.value = null
+  try {
+    await api.aiApprove(a.id, allow)
+  } catch { /* 卡片已经超时，后端自己按拒绝处理了 */ }
+}
 
 const suggestions = computed(() => [
   t('现在有哪几台设备在线？'),
@@ -65,7 +104,7 @@ watch(() => props.open, (on) => {
   if (!on) return
   refreshStatus()
   nextTick(() => inputEl.value?.focus())
-})
+}, { immediate: true })
 
 function scrollSoon() {
   nextTick(() => {
@@ -160,6 +199,15 @@ function openSetup() {
   testMsg.value = ''
   modelInput.value = status.value?.model || 'deepseek-chat'
   baseInput.value = status.value?.baseUrl || ''
+  allowExecInput.value = status.value?.allowExec !== false
+}
+
+async function saveExec() {
+  try {
+    status.value = await api.aiSetup({ allowExec: allowExecInput.value })
+  } catch (e: any) {
+    testMsg.value = String(e?.message ?? e)
+  }
 }
 
 async function saveSetup(clearKey = false) {
@@ -256,6 +304,7 @@ function stepName(n: string) {
     probe_port: t('端口检查'),
     read_policy: t('读取策略'),
     recent_audit: t('审计日志'),
+    run_command: t('执行命令'),
   }
   return map[n] ?? n
 }
@@ -338,6 +387,13 @@ function close() {
             <small>{{ t(m.note) }}</small>
           </button>
         </div>
+        <label class="ai-switch">
+          <input type="checkbox" v-model="allowExecInput" @change="saveExec" />
+          <span>{{ t('允许执行命令') }}</span>
+        </label>
+        <p class="ai-tip">
+          {{ t('打开后它可以在你指定的机器上跑命令查状态。每条都会先弹一张卡片，上面写着哪台、跑什么、有什么风险，你点了才执行。关掉就只能查，不能动手。') }}
+        </p>
         <details class="ai-adv">
           <summary>{{ t('接口地址') }}</summary>
           <input v-model="baseInput" class="ai-input" spellcheck="false"
@@ -359,7 +415,7 @@ function close() {
         <div class="ai-note">
           <b>{{ t('数据怎么出去') }}</b>
           <p>{{ t('只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。') }}</p>
-          <p>{{ t('为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。') }}</p>
+          <p>{{ t('为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。执行命令时，命令原文和它的输出都会记进审计日志。') }}</p>
           <p>{{ t('对话只存在本机，不上传，也不用来训练。') }}</p>
         </div>
       </div>
@@ -381,7 +437,7 @@ function close() {
       <!-- 空态 -->
       <div v-else-if="!messages.length" class="ai-empty">
         <p class="ai-lead">{{ t('问这台设备、这条规则、这次失败。') }}</p>
-        <p class="ai-sub">{{ t('它会自己去查设备、端口和策略，答完给出依据。改配置这类事它只给做法，不动手。') }}</p>
+        <p class="ai-sub">{{ t('它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。') }}</p>
         <div class="ai-suggest">
           <button v-for="q in suggestions" :key="q" @click="send(q)">{{ q }}</button>
         </div>
@@ -412,6 +468,10 @@ function close() {
                   <span class="ai-step-ms">{{ s.ms }}ms</span>
                 </div>
                 <p class="ai-step-sum">{{ s.summary }}</p>
+                <details v-if="s.detail" class="ai-step-detail">
+                  <summary>{{ t('看返回内容') }}</summary>
+                  <pre>{{ s.detail }}</pre>
+                </details>
                 <p v-if="s.blocked" class="ai-step-block">
                   {{ t('这次返回里有 {n} 条凭据被拦下，没有发出去', { n: s.blocked }) }}
                 </p>
@@ -466,6 +526,21 @@ function close() {
           <span v-if="l.blocked" class="bad">−{{ l.blocked }}</span>
         </div>
         <p class="ai-tip">{{ t('只记发了哪几类内容，不存原文。') }}</p>
+      </div>
+
+      <div v-if="approval" class="ai-approve" :class="{ danger: !!approval.risk }">
+        <div class="ai-approve-top">
+          <b>{{ t('要在 {host} 上执行', { host: approval.host }) }}</b>
+          <span v-if="approval.addr" class="ai-approve-addr">{{ approval.addr }}</span>
+        </div>
+        <pre class="ai-approve-cmd">{{ approval.command }}</pre>
+        <p v-if="approval.risk" class="ai-approve-risk">{{ approval.risk }}</p>
+        <div class="ai-approve-act">
+          <button class="ai-btn" @click="answerApproval(false)">{{ t('不执行') }}</button>
+          <button class="ai-btn primary" :class="{ risky: !!approval.risk }" @click="answerApproval(true)">
+            {{ approval.risk ? t('知道风险，执行') : t('执行') }}
+          </button>
+        </div>
       </div>
 
       <div class="ai-input-wrap">
@@ -612,6 +687,45 @@ function close() {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ai-step-block { margin: 3px 0 0; font-size: 10px; line-height: 1.6; color: var(--warn); }
+.ai-step-detail { margin-top: 4px; }
+.ai-step-detail summary { font-size: 10px; color: var(--faint); cursor: pointer; }
+.ai-step-detail pre {
+  margin: 5px 0 0; padding: 7px 8px; max-height: 200px; overflow: auto;
+  background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 7px;
+  font-family: var(--mono); font-size: 10px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-all; color: var(--muted);
+}
+
+/* ---- 执行确认 ---- */
+.ai-switch {
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11.5px; color: var(--text); margin-top: 6px; cursor: pointer;
+}
+.ai-switch input { width: 14px; height: 14px; accent-color: var(--brand); cursor: pointer; }
+
+/* 卡片顶在输入框上面，不能被折叠或滚动带走：后端在等这一次点击 */
+.ai-approve {
+  margin: 0 0 8px; padding: 10px 11px;
+  border: 1px solid var(--brand-line); border-radius: 10px;
+  background: var(--brand-soft);
+  animation: ai-approve-in .18s ease-out;
+}
+.ai-approve.danger { border-color: color-mix(in srgb, var(--danger) 45%, transparent); background: var(--danger-soft); }
+@keyframes ai-approve-in { from { opacity: 0; transform: translateY(6px); } }
+.ai-approve-top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.ai-approve-top b { font-size: 11.5px; }
+.ai-approve-addr { font-size: 10px; font-family: var(--mono); opacity: .6; }
+.ai-approve-cmd {
+  margin: 7px 0 0; padding: 8px 9px; border-radius: 7px;
+  background: var(--surface); border: 1px solid var(--line-soft);
+  font-family: var(--mono); font-size: 11px; line-height: 1.6;
+  white-space: pre-wrap; word-break: break-all; color: var(--text);
+  max-height: 126px; overflow: auto;
+}
+.ai-approve-risk {
+  margin: 7px 0 0; font-size: 10.5px; line-height: 1.6; color: var(--danger); font-weight: 600;
+}
+.ai-approve-act { display: flex; gap: 6px; justify-content: flex-end; margin-top: 9px; }
 
 /* ---- 依据 ---- */
 .ai-refs { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -666,6 +780,9 @@ function close() {
 .ai-btn.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .ai-btn.primary:hover { background: var(--brand-2); color: var(--on-brand); }
 .ai-btn.danger { color: var(--danger); }
+/* 危险命令的执行键用红底：和普通那条长一样，手快就点过去了 */
+.ai-btn.primary.risky { background: var(--danger); border-color: var(--danger); color: var(--surface); }
+.ai-btn.primary.risky:hover { background: var(--danger); border-color: var(--danger); color: var(--surface); filter: brightness(.94); }
 .ai-btn:disabled { opacity: .5; cursor: not-allowed; }
 .ai-tip { margin: 4px 0 0; font-size: 10.5px; line-height: 1.7; color: var(--faint); }
 .ai-tip.strong { color: var(--text); }

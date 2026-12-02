@@ -75,6 +75,10 @@ type WeftService struct {
 	// aiMu 把助手的一次完整对话（含工具循环）串起来。连点两次时，
 	// 两条对话需要的上下文顺序会互相踩。
 	aiMu sync.Mutex
+	// aiApprovals 是等用户点「执行」的那几条命令，按 id 存。
+	// 助手的工具调用会阻塞在这个 channel 上，所以它不能被 aiMu 保护：
+	// 批准是另一个调用打进来的。
+	aiApprovals map[string]*aiApproval
 	// nameSync 是 /etc/hosts 同步的运行态，与 cfg.NameSync（用户开关）分开：
 	// 开关是意图，这里记的是「实际写成了什么样」。
 	nameSync nameSyncState

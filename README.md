@@ -6,7 +6,9 @@ Headscale 的桌面客户端。tsnet 节点跑在应用进程里，不用另外�
 
 macOS（Apple 芯片和 Intel 同一个包）、Windows（x64 / ARM64）、Linux（x64 / ARM64，deb / rpm）都有安装包，装完即可运行。
 
-![总览](docs/screenshots/overview.png)
+![总览](docs/screenshots/demo.gif)
+
+上面 27 秒依次是总览、应用管理、端口转发、数据传输、文件互传、终端，最后是设置里的设备管理、ACL 策略和审计日志。
 
 ## 为什么写这个
 

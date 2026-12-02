@@ -23,6 +23,9 @@ type AIStep struct {
 	OK      bool   `json:"ok"`
 	Ms      int64  `json:"ms"`
 	Summary string `json:"summary"`
+	// Detail 是这次工具返回的正文（已过凭据拦截），展开后能看到原文。
+	// 审计日志也存它的一部分，用来回答「助手当时到底跑了什么」。
+	Detail string `json:"detail"`
 	// Blocked 是这次返回里被拦下的 L3 条数，>0 时界面要标一行
 	Blocked int `json:"blocked"`
 }

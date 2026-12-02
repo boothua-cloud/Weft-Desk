@@ -2329,6 +2329,7 @@ export const EN: Record<string, Translation> = {
   '保存策略模板': 'Save policy template',
   '保存配置': 'Save settings',
   'AI 提问': 'Ask the assistant',
+  'AI 提问（含执行）': 'Ask the assistant (ran commands)',
   '配置 AI 助手': 'Configure the assistant',
   '清空助手记录': 'Clear assistant history',
   '调整审计保留': 'Change audit retention',
@@ -2588,8 +2589,10 @@ export const EN: Record<string, Translation> = {
     'to open the drawer, and again to close it. You can rebind it in settings.',
   '第一次用要先填 Key：抽屉里点「配置」，填 DeepSeek 的 Key，保存后点「测试连接」。Key 存在系统钥匙串里，不进数据库，界面上只显示后四位。':
     'The first time you need a key: open the drawer, click Configure, paste a DeepSeek key, save, then Test connection. The key lives in the system keychain, never in the database, and the panel only shows the last four characters.',
-  '它能做的是查：在线设备、某台的详情、端口通不通、ACL 策略、最近的审计。全是只读的，不改配置、不执行命令、不碰终端。要改东西时它给做法，由你点。':
-    'What it can do is look things up: which devices are online, one device in detail, whether a port answers, the ACL policy, recent audit entries. All read-only: it changes no settings, runs no commands, touches no terminal. When something needs changing it tells you how, and you do it.',
+  '它能查在线设备、某台的详情、端口通不通、ACL 策略和最近的审计。也能在指定机器上跑命令，本机写 local，其余写设备名、终端列表里的主机名或 IP。每条执行前都会弹一张卡片，写清在哪台跑、跑什么、有什么风险，你点了才跑。':
+    'It looks up which devices are online, one device in detail, whether a port answers, the ACL policy and recent audit entries. It can also run commands on a machine you name: write local for this Mac, or a device name, a host from your terminal list, or an IP. Every command raises a card saying where it will run, what it will run and what the risk is, and nothing runs until you approve it.',
+  '删除、格式化、重启这类命令会标红，按钮也换成红的。助手设置里有一个总开关，关掉就只能查不能动手。':
+    'Commands that delete, format or reboot are marked in red, and so is the button. The assistant settings have a master switch; turn it off and it can only look things up.',
   '答案底下那排小标签是依据，点一下跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。':
     'The tags under an answer are its sources; click one to jump to that device, diagnostic or audit entry. The lookups line above expands to show which tools ran and how many devices were read. The footer records how much text left the machine and how many credentials were redacted.',
   '每次提问都会写进审计日志，动作叫「AI 提问」，和人工操作并排能查。':
@@ -2614,16 +2617,26 @@ export const EN: Record<string, Translation> = {
   '数据怎么出去': 'Where the data goes',
   '只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。':
     'Nothing leaves the machine until you press send. Device lists, policy and probe results are stripped of credentials locally first; private keys, passwords and tokens are always blocked.',
-  '为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。':
-    'When it checks a port for you, it really opens one TCP connection to that device, same as pressing check on the diagnose page.',
+  '为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。执行命令时，命令原文和它的输出都会记进审计日志。':
+    'When it checks a port for you, it really opens one TCP connection to that device, same as pressing check on the diagnose page. When it runs a command, the command and its output both go into the audit log.',
   '对话只存在本机，不上传，也不用来训练。':
     'Conversations stay on this machine. They are not uploaded and not used for training.',
   '最近的对话': 'Recent conversations',
   '还没有对话。问一句就开始。': 'No conversations yet. Ask something to start.',
   '未命名': 'Untitled',
   '问这台设备、这条规则、这次失败。': 'Ask about this device, this rule, this failure.',
-  '它会自己去查设备、端口和策略，答完给出依据。改配置这类事它只给做法，不动手。':
-    'It looks up devices, ports and policy on its own, then shows the evidence. It will tell you how to change config, but will not change it.',
+  '它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。':
+    'It looks up devices, ports and policy on its own, then shows the evidence. When it needs to run something it asks first, and only runs what you approve.',
+  '允许执行命令': 'Allow running commands',
+  '打开后它可以在你指定的机器上跑命令查状态。每条都会先弹一张卡片，上面写着哪台、跑什么、有什么风险，你点了才执行。关掉就只能查，不能动手。':
+    'When on, it can run commands on a machine you name to check its state. Every command raises a card saying which host, what will run and what the risk is; nothing runs until you approve it. Turn it off and it can only look things up.',
+  '执行命令': 'Run command',
+  '看返回内容': 'Show response',
+  '要在 {host} 上执行': 'Run on {host}',
+  '不执行': 'Skip',
+  '知道风险，执行': 'Run anyway',
+  '原话': 'Question',
+  '回答': 'Answer',
   '还没接入模型。': 'No model connected yet.',
   '填一把 Key': 'Paste a key',
   '就能用。': 'to start.',

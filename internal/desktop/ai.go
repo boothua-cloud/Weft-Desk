@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"runtime"
@@ -34,6 +35,9 @@ import (
 const (
 	aiKVModel = "ai.model"
 	aiKVBase  = "ai.baseUrl"
+	// aiKVExec 是「允许助手执行命令」的总开关。默认开：每条命令还要
+	// 单独确认，真正的闸门在那张卡片上。
+	aiKVExec = "ai.allowExec"
 )
 
 // aiModelOptions 是预设。只给支持 function calling 的模型：
@@ -51,9 +55,11 @@ var aiModelOptions = []aiModelOption{
 
 // AIConfigView 是设置页与抽屉要的状态。
 type AIConfigView struct {
-	HasKey    bool            `json:"hasKey"`
-	Model     string          `json:"model"`
-	BaseURL   string          `json:"baseUrl"`
+	HasKey  bool   `json:"hasKey"`
+	Model   string `json:"model"`
+	BaseURL string `json:"baseUrl"`
+	// AllowExec 是执行命令的总开关。关掉后 run_command 直接拒绝。
+	AllowExec bool            `json:"allowExec"`
 	Models    []aiModelOption `json:"models"`
 	Sent      int             `json:"sent"`
 	Blocked   int             `json:"blocked"`
@@ -70,11 +76,13 @@ func (s *WeftService) aiCfg() ai.Config {
 	base := s.store.GetKV(aiKVBase)
 	// 环境变量优先：无头环境（CI、服务器）没有钥匙串，Linux 上也可能
 	// 没有 Secret Service，这两种情况下不给一个入口就完全用不了。
-	if v := strings.TrimSpace(os.Getenv("WEFT_AI_KEY")); v != "" {
-		key = v
+	// 存在即优先，空值也算：测试要模拟「没配 Key」，而机器上的钥匙串
+	// 可能真的有一把，只有显式设成空才能盖掉它。
+	if v, ok := os.LookupEnv("WEFT_AI_KEY"); ok {
+		key = strings.TrimSpace(v)
 	}
-	if v := strings.TrimSpace(os.Getenv("WEFT_AI_BASE")); v != "" {
-		base = v
+	if v, ok := os.LookupEnv("WEFT_AI_BASE"); ok {
+		base = strings.TrimSpace(v)
 	}
 	return ai.Config{APIKey: key, Model: modelName, BaseURL: base}
 }
@@ -84,12 +92,13 @@ func (s *WeftService) AIStatus() (string, error) {
 	cfg := s.aiCfg()
 	sent, blocked := s.store.CountAISend()
 	view := AIConfigView{
-		HasKey:  cfg.APIKey != "",
-		Model:   cfg.Model,
-		BaseURL: cfg.BaseURL,
-		Models:  aiModelOptions,
-		Sent:    sent,
-		Blocked: blocked,
+		HasKey:    cfg.APIKey != "",
+		Model:     cfg.Model,
+		BaseURL:   cfg.BaseURL,
+		AllowExec: s.aiExecAllowed(),
+		Models:    aiModelOptions,
+		Sent:      sent,
+		Blocked:   blocked,
 	}
 	if cfg.BaseURL == "" {
 		view.BaseURL = ai.DefaultBase
@@ -108,6 +117,8 @@ type AISetupReq struct {
 	// BaseURL 也是指针：nil 不改，空串恢复默认地址。用户设过中转地址之后
 	// 想回到官方地址，得有办法清掉，不能只靠「不改」。
 	BaseURL *string `json:"baseUrl"`
+	// AllowExec 也是指针：nil 不变，true/false 才是明确要求。
+	AllowExec *bool `json:"allowExec"`
 }
 
 // AISetup 保存接入配置。只做校验，不发请求：验证 Key 是 TestAI 的事，
@@ -135,6 +146,13 @@ func (s *WeftService) AISetup(raw string) (string, error) {
 	if req.Model != "" {
 		_ = s.store.SetKV(aiKVModel, req.Model)
 	}
+	if req.AllowExec != nil {
+		v := "0"
+		if *req.AllowExec {
+			v = "1"
+		}
+		_ = s.store.SetKV(aiKVExec, v)
+	}
 	// 只接受 http(s)，否则后面拼接出来的是个本地路径，报错会很难懂
 	if req.BaseURL != nil {
 		b := strings.TrimSpace(*req.BaseURL)
@@ -159,6 +177,13 @@ func (s *WeftService) AISetup(raw string) (string, error) {
 	}
 	if keyNote != "" {
 		parts = append(parts, keyNote)
+	}
+	if req.AllowExec != nil {
+		if *req.AllowExec {
+			parts = append(parts, "允许执行命令")
+		} else {
+			parts = append(parts, "禁止执行命令")
+		}
 	}
 	s.audit("配置 AI 助手", strings.Join(parts, " · "), nil)
 	return s.AIStatus()
@@ -283,7 +308,7 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 			// 已经把用户消息存了，这里只回错误：界面上那句话还在，
 			// 用户重发一次就行，不用重新打一遍。
 			// 失败也要进审计：哪句话被拦了、模型那边报了什么，事后要能对上
-			s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, err)
+			s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, "", err)
 			return "", err
 		}
 		usage.Prompt += rep.Usage.Prompt
@@ -313,6 +338,7 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 				OK:      !strings.HasPrefix(out.Text, "失败："),
 				Ms:      time.Since(started).Milliseconds(),
 				Summary: summaryOf(out.Text),
+				Detail:  clipOutput(clean, 1200),
 				Blocked: blocked,
 			}
 			steps = append(steps, step)
@@ -340,7 +366,7 @@ func (s *WeftService) AIChat(raw string) (string, error) {
 		blockedTotal, usage.Prompt, usage.Completion)
 	// 同一张审计表：助手做了什么和人工做了什么并排能看，
 	// 回看「这批设备是谁查的」时不用在两个地方拼
-	s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, nil)
+	s.auditAIChat(sessionID, text, client.Model, steps, refs, usage, blockedTotal, finalText, nil)
 
 	sent, blockedAll := s.store.CountAISend()
 	return toJSON(aiChatResp{
@@ -388,8 +414,9 @@ func (s *WeftService) aiSystemPrompt(page string) string {
 	b.WriteString("3. 拿不准就说不确定，并说明还缺哪一条信息才能判断。\n")
 	b.WriteString("4. 回答控制在四段以内：先给结论，再给依据，最后说下一步该点哪里。不要用客套话。\n")
 	b.WriteString("5. 不要编造设备名、IP、版本号、端口状态。\n")
-	b.WriteString("6. 你没有写权限：不能改配置、不能执行命令、不能点击界面。需要修改时给出具体做法，由用户自己操作。\n")
-	b.WriteString("7. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先列候选让用户确认。\n\n")
+	b.WriteString("6. 你能在一台机器上执行命令：用 run_command，本机填 local，远程填设备名、终端列表里的主机名或 IP。每条命令都会先弹给用户确认，他没点就不会跑。跑之前说清楚这一条要看什么；一条命令尽量把相关的都拿到（例如 df -h; free -h; uptime），不要一条条试。\n")
+	b.WriteString("7. 不要用命令去改配置、删文件、重启服务。这类事给出命令让用户自己执行。用户拒绝过一次的命令不要换个写法再来。\n")
+	b.WriteString("8. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先 list_devices 看有哪些机器，不要猜。\n\n")
 	fmt.Fprintf(&b, "当前时间：%s\n", time.Now().Format("2006-01-02 15:04:05"))
 	fmt.Fprintf(&b, "本机：%s（%s），平台 %s，版本 %s\n", orDash(host), orDash(selfIP), runtime.GOOS, appinfo.Version)
 	fmt.Fprintf(&b, "隧道：%s，服务端 %s\n", state, cfg.BaseURL)
@@ -460,6 +487,23 @@ func aiToolDefs() []ai.Tool {
 				},
 			},
 		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name: "run_command",
+				Description: "在一台机器上执行一条 shell 命令，返回输出和退出码。执行前会弹给用户确认，用户点了才跑，不点就什么都不会发生。" +
+					"host 填 local 表示本机，其余填设备名、终端列表里的主机名或 IP。适合查状态：df -h、free -h、uptime、" +
+					"systemctl status、journalctl -n 50、ss -lntp、ping、curl -I。不要用它改配置、删文件、重启服务。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"host":    map[string]any{"type": "string", "description": "local，或者设备名、终端列表里的主机名、IP"},
+						"command": map[string]any{"type": "string", "description": "要执行的命令。一条命令尽量把要看的都拿到，用分号串起来，不要连着试"},
+					},
+					"required": []string{"host", "command"},
+				},
+			},
+		},
 	}
 }
 
@@ -470,9 +514,11 @@ func (s *WeftService) runAITool(ctx context.Context, name, rawArgs string) toolO
 		ctx = context.Background()
 	}
 	var args struct {
-		Name  string `json:"name"`
-		Port  int    `json:"port"`
-		Limit int    `json:"limit"`
+		Name    string `json:"name"`
+		Port    int    `json:"port"`
+		Limit   int    `json:"limit"`
+		Host    string `json:"host"`
+		Command string `json:"command"`
 	}
 	if strings.TrimSpace(rawArgs) != "" {
 		if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
@@ -490,15 +536,18 @@ func (s *WeftService) runAITool(ctx context.Context, name, rawArgs string) toolO
 		return s.toolReadPolicy()
 	case "recent_audit":
 		return s.toolRecentAudit(args.Limit)
+	case "run_command":
+		return s.toolRunCommand(ctx, args.Host, args.Command)
 	}
 	return toolOutcome{Text: "失败：没有这个工具（" + name + "）。", Fields: "无"}
 }
 
 func (s *WeftService) toolListDevices() toolOutcome {
 	peers := s.aiPeers()
-	if len(peers) == 0 {
+	hosts, _ := s.store.ListSshHosts()
+	if len(peers) == 0 && len(hosts) == 0 {
 		return toolOutcome{
-			Text:   "还没连上隧道，读不到设备列表。让用户先在总览页连接。",
+			Text:   "还没连上隧道，终端列表里也没有主机。让用户先在总览页连接。",
 			Fields: "设备列表",
 		}
 	}
@@ -518,12 +567,28 @@ func (s *WeftService) toolListDevices() toolOutcome {
 			handshakeText(p.HandshakeSec),
 		}, "\t"))
 	}
-	head := fmt.Sprintf("共 %d 台，在线 %d 台。path=直连 表示已打通 UDP；中继 表示全靠 DERP。\n", len(peers), online)
+	head := fmt.Sprintf("tailnet 共 %d 台，在线 %d 台。path=直连 表示已打通 UDP；中继 表示全靠 DERP。\n", len(peers), online)
+
+	// 终端列表单独一段：用户日常连的机器有一大半不在这条 tailnet 里
+	// （内网 IP、公网跳板），只报 tailnet 的话，问它 10.x 那台它会说查不到。
+	if len(hosts) > 0 {
+		head += fmt.Sprintf("\n本机终端列表 %d 台（这些机器可以用 run_command 执行命令）：\n", len(hosts))
+		head += "name\thost\tport\tuser\tgroup\tnode\n"
+		for _, h := range hosts {
+			head += strings.Join([]string{
+				h.Name, h.Host, strconv.Itoa(h.Port), orDash(h.User),
+				orDash(h.Group), orDash(h.Note),
+			}, "\t") + "\n"
+		}
+	}
+	if h, ip := s.aiSelf(); h != "" || ip != "" {
+		head += fmt.Sprintf("\n本机自己：host=%s ip=%s，执行命令时 host 写 local。\n", orDash(h), orDash(ip))
+	}
 	return toolOutcome{
-		Text:   head + strings.Join(lines, "\n"),
+		Text:   head + "\n" + strings.Join(lines, "\n"),
 		Fields: "设备列表",
 		Refs: []model.AIRef{{
-			Label: fmt.Sprintf("设备 %d 台 · %d 在线", len(peers), online),
+			Label: fmt.Sprintf("设备 %d 台 · %d 在线 · 终端 %d 台", len(peers), online, len(hosts)),
 			Page:  "overview",
 		}},
 	}
@@ -532,19 +597,29 @@ func (s *WeftService) toolListDevices() toolOutcome {
 func (s *WeftService) toolDeviceDetail(q string) toolOutcome {
 	q = strings.TrimSpace(q)
 	if q == "" {
-		return toolOutcome{Text: "失败：要指定设备名或 IP。", Fields: "无"}
+		return toolOutcome{Text: "失败：要指定设备名、终端列表里的主机名或 IP。", Fields: "无"}
 	}
-	p, ok := s.findPeer(q)
+	t, ok := s.resolveAITarget(q)
 	if !ok {
 		names := []string{}
 		for _, x := range s.aiPeers() {
 			names = append(names, x.Name+"("+x.IP+")")
 		}
+		if hosts, err := s.store.ListSshHosts(); err == nil {
+			for _, h := range hosts {
+				names = append(names, h.Name+"("+h.Host+")")
+			}
+		}
 		return toolOutcome{
-			Text:   "没找到「" + q + "」。现有设备：" + strings.Join(names, "、"),
+			Text:   "没找到「" + q + "」。能查的机器：" + strings.Join(names, "、"),
 			Fields: "设备列表",
 		}
 	}
+	// 终端列表里的主机：tailnet 只认得到它的 IP，更多信息在本地配置里
+	if t.Kind == "ssh" {
+		return s.sshHostDetail(t.Host)
+	}
+	p := t.Peer
 	var b strings.Builder
 	fmt.Fprintf(&b, "name: %s\nip: %s\nos: %s\nonline: %t\n", p.Name, p.IP, p.OS, p.Online)
 	path := "DERP 中继"
@@ -599,14 +674,68 @@ func (s *WeftService) toolDeviceDetail(q string) toolOutcome {
 	}
 }
 
+// sshHostDetail 回答「这台是什么」。终端列表里的机器可能压根不在 tailnet，
+// 也可能就是某台 tailnet 设备的另一个入口（内网 IP），两种都交代清楚。
+func (s *WeftService) sshHostDetail(h model.SshHost) toolOutcome {
+	var b strings.Builder
+	b.WriteString("来源：本机终端列表\n")
+	fmt.Fprintf(&b, "name: %s\nhost: %s\nport: %d\nuser: %s\n", h.Name, h.Host, h.Port, orDash(h.User))
+	fmt.Fprintf(&b, "auth: %s\n", orDash(h.Auth))
+	if h.Group != "" || h.Note != "" {
+		fmt.Fprintf(&b, "group: %s\nnote: %s\n", orDash(h.Group), orDash(h.Note))
+	}
+	if h.ViaHostID != "" {
+		via := h.ViaHostID
+		if j, err := s.store.SshHost(h.ViaHostID); err == nil {
+			via = j.Name + "(" + j.Host + ")"
+		}
+		fmt.Fprintf(&b, "via: %s\n", via)
+	}
+	if h.Fingerprint != "" {
+		b.WriteString("hostKey: 已固定，换了会拒绝连接\n")
+	}
+	// 同一个地址在 tailnet 里也有对应设备时，把那边看到的状态带上
+	if p, ok := s.findPeer(h.Host); ok {
+		path := "中继"
+		if p.CurAddr != "" {
+			path = "直连"
+		}
+		fmt.Fprintf(&b, "\ntailnet 里对应 %s：online=%t path=%s handshake=%s\n",
+			p.Name, p.Online, path, handshakeText(p.HandshakeSec))
+	}
+	if fw, err := s.store.ListForwards(); err == nil {
+		hit := []string{}
+		for _, f := range fw {
+			if f.Target == h.Host || strings.EqualFold(f.Target, h.Name) {
+				hit = append(hit, fmt.Sprintf("%s(:%d→:%d,enabled=%t)", f.Name, f.LocalPort, f.TargetPort, f.Enabled))
+			}
+		}
+		if len(hit) > 0 {
+			fmt.Fprintf(&b, "forwards: %s\n", strings.Join(hit, "、"))
+		}
+	}
+	b.WriteString("\n可以用 run_command 在这台上执行命令，执行前会请用户确认。")
+	return toolOutcome{
+		Text:   b.String(),
+		Fields: "主机详情",
+		Refs:   []model.AIRef{{Label: h.Name + " " + h.Host, Page: "terminal"}},
+	}
+}
+
 func (s *WeftService) toolProbePort(ctx context.Context, q string, port int) toolOutcome {
 	if port <= 0 || port > 65535 {
 		return toolOutcome{Text: "失败：端口要在 1 到 65535 之间。", Fields: "无"}
 	}
-	p, ok := s.findPeer(q)
+	t, ok := s.resolveAITarget(q)
 	if !ok {
-		return toolOutcome{Text: "失败：找不到设备「" + q + "」。先用 list_devices 看有哪些设备。", Fields: "设备列表"}
+		return toolOutcome{Text: "失败：找不到「" + q + "」。先用 list_devices 看有哪些机器。", Fields: "设备列表"}
 	}
+	// tailnet 外的主机走普通 TCP 拨测：没有 peer 状态，也判不了 ACL，
+	// 但「端口通不通」这个结论仍然成立，比说「查不到」有用
+	if t.Kind != "tailscale" {
+		return s.toolProbePlain(ctx, t, port)
+	}
+	p := t.Peer
 	addr, err := netip.ParseAddr(p.IP)
 	if err != nil {
 		return toolOutcome{Text: "失败：这台设备的地址读不出来（" + p.IP + "）。", Fields: "无"}
@@ -660,6 +789,75 @@ func (s *WeftService) toolProbePort(ctx context.Context, q string, port int) too
 			{Label: label, Page: "diagnose", Target: p.IP},
 			{Label: p.Name + " " + p.IP, Page: "overview", Target: p.IP},
 		},
+	}
+}
+
+// toolProbePlain 对非 tailnet 主机做一次 TCP 拨测。
+// 判不出是不是 ACL 挡的（本机规则只管 tailnet 内），所以不下那种结论。
+func (s *WeftService) toolProbePlain(ctx context.Context, t aiTarget, port int) toolOutcome {
+	target := net.JoinHostPort(t.Addr, strconv.Itoa(port))
+	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	started := time.Now()
+	conn, derr := (&net.Dialer{}).DialContext(cctx, "tcp", target)
+	ms := time.Since(started).Milliseconds()
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "target: %s port %d\n", t.label(), port)
+	fmt.Fprintf(&b, "source: %s\n", pickKind(t.Kind))
+	if derr == nil {
+		conn.Close()
+		fmt.Fprintf(&b, "dial: 成功，%dms\n", ms)
+		b.WriteString("verdict: 端口通，对端有服务在听。\n")
+		return toolOutcome{
+			Text:   b.String(),
+			Fields: "端口探测",
+			Refs:   []model.AIRef{{Label: fmt.Sprintf("%s:%d 通", t.Name, port), Page: "terminal"}},
+		}
+	}
+	code := dialFailure(derr)
+	fmt.Fprintf(&b, "dial: 失败，%dms\ndialCode: %s\n", ms, code)
+	switch code {
+	case "refused":
+		b.WriteString("verdict: 包到了对端，那个端口没有服务在听。要么服务没起，要么它绑在别的地址上。\n")
+	case "timeout":
+		b.WriteString("verdict: 没有回应。可能是防火墙丢包、机器关机，或者地址根本不通。本机 ACL 只对 tailnet 内生效，这里判不了。\n")
+	case "dns":
+		b.WriteString("verdict: 名字解析不出来。检查拼写，或者换成 IP 试。\n")
+	default:
+		b.WriteString("verdict: 连不上。" + derr.Error() + "\n")
+	}
+	return toolOutcome{
+		Text:   b.String(),
+		Fields: "端口探测",
+		Refs:   []model.AIRef{{Label: fmt.Sprintf("%s:%d %s", t.Name, port, code), Page: "terminal"}},
+	}
+}
+
+func pickKind(kind string) string {
+	switch kind {
+	case "local":
+		return "本机"
+	case "ssh":
+		return "终端列表"
+	default:
+		return "直接给的地址"
+	}
+}
+
+// dialFailure 把拨测错误归成三类。判据和诊断页保持一致，
+// 因为用户会在两个地方看到同一个端口的不同说法。
+func dialFailure(err error) string {
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "refused"):
+		return "refused"
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "i/o timeout"):
+		return "timeout"
+	case strings.Contains(msg, "no such host") || strings.Contains(msg, "lookup"):
+		return "dns"
+	default:
+		return "other"
 	}
 }
 
@@ -956,19 +1154,48 @@ type aiAuditMeta struct {
 	Out     int      `json:"out,omitempty"`
 	Blocked int      `json:"blocked,omitempty"`
 	Rounds  int      `json:"rounds,omitempty"`
+	// Question 是原话（不截成一行），Answer 是模型的最终回答。
+	// 审计要能独立回答「当时问了什么、它说了什么」，不该反过来依赖对话表：
+	// 对话可以删，审计删不掉。
+	Question string `json:"question,omitempty"`
+	Answer   string `json:"answer,omitempty"`
+	// Trace 是每一步工具调用：调了什么、参数、拿回来的内容。
+	// 用户要看的正是这一段，光有工具名等于什么都没记。
+	Trace []aiTraceItem `json:"trace,omitempty"`
+}
+
+// aiTraceItem 是一条工具调用的审计留痕。Result 取脱敏后的返回正文，
+// 截断到 600 字：够看清跑了什么命令、输出了什么，又不至于撑爆一行记录。
+type aiTraceItem struct {
+	Tool   string `json:"tool"`
+	Args   string `json:"args,omitempty"`
+	Result string `json:"result,omitempty"`
+	OK     bool   `json:"ok"`
+	Ms     int64  `json:"ms,omitempty"`
 }
 
 // auditAIChat 把一次提问写进审计。问题本身是用户打的字，可能带密码、
 // 带内网地址，所以目标只留前 60 字，且和发给模型的内容一致——
 // 既然已经外发了，本地记下来不算多泄露一份。
 func (s *WeftService) auditAIChat(sessionID, question, modelName string,
-	steps []model.AIStep, refs []model.AIRef, usage ai.Usage, blocked int, err error) {
+	steps []model.AIStep, refs []model.AIRef, usage ai.Usage, blocked int, answer string, err error) {
 
 	m := aiAuditMeta{Session: sessionID, Model: modelName, Blocked: blocked}
 	m.Prompt, m.Out = usage.Prompt, usage.Completion
+	m.Question = clipOutput(question, 400)
+	if answer != "" {
+		m.Answer = clipOutput(answer, 1200)
+	}
 	devices := []string{}
 	for _, st := range steps {
 		m.Tools = append(m.Tools, st.Name)
+		m.Trace = append(m.Trace, aiTraceItem{
+			Tool:   st.Name,
+			Args:   clipOutput(st.Arg, 200),
+			Result: clipOutput(st.Detail, 600),
+			OK:     st.OK,
+			Ms:     st.Ms,
+		})
 	}
 	m.Tools = dedupeStrings(m.Tools)
 	m.Rounds = len(steps)
@@ -985,10 +1212,18 @@ func (s *WeftService) auditAIChat(sessionID, question, modelName string,
 	raw, _ := json.Marshal(m)
 
 	q := []rune(strings.TrimSpace(strings.ReplaceAll(question, "\n", " ")))
-	if len(q) > 60 {
-		q = append(q[:60], '…')
+	if len(q) > 80 {
+		q = append(q[:80], '…')
 	}
-	s.auditMeta("AI 提问", string(q), string(raw), err)
+	label := "AI 提问"
+	// 有命令执行的一眼能分出来：翻日志时先找这几条
+	for _, t := range m.Trace {
+		if t.Tool == "run_command" {
+			label = "AI 提问（含执行）"
+			break
+		}
+	}
+	s.auditMeta(label, string(q), string(raw), err)
 }
 
 // auditMeta 和 audit 一样，多带一段结构化补充。

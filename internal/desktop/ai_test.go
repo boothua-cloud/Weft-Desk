@@ -18,7 +18,7 @@ type fakeEngine struct {
 	peers []model.PeerInfo
 }
 
-func (f fakeEngine) Peers() []model.PeerInfo       { return f.peers }
+func (f fakeEngine) Peers() []model.PeerInfo        { return f.peers }
 func (f fakeEngine) Name() string                   { return "fake" }
 func (f fakeEngine) Status() (bool, string, string) { return true, "100.64.0.20", "workstation" }
 
@@ -124,7 +124,7 @@ func TestAIFindPeerPrefersExact(t *testing.T) {
 func TestAISystemPromptHasRules(t *testing.T) {
 	svc := aiTestService(t, samplePeers())
 	p := svc.aiSystemPrompt("overview")
-	for _, want := range []string{"只根据工具返回的事实", "没有写权限", "隧道总览"} {
+	for _, want := range []string{"只根据工具返回的事实", "run_command", "先弹给用户确认", "隧道总览"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("提示词缺 %q：\n%s", want, p)
 		}

@@ -6,7 +6,9 @@ macOS (Apple silicon and Intel in one package), Windows (x64 / ARM64) and Linux 
 
 [中文说明](README.md)
 
-![Overview](docs/screenshots/overview.png)
+![Overview](docs/screenshots/demo.gif)
+
+27 seconds: overview, apps, port forwarding, config transfer, file transfer, terminal, then device management, ACL policy and audit log in Settings.
 
 ## Why another Headscale UI
 

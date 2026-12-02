@@ -32,8 +32,8 @@ func mockModel(t *testing.T, calls *int) *httptest.Server {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Errorf("请求体不是 JSON：%v", err)
 		}
-		if len(req.Tools) != 5 {
-			t.Errorf("应该暴露 5 个只读工具，实际 %d", len(req.Tools))
+		if len(req.Tools) != 6 {
+			t.Errorf("应该暴露 6 个工具，实际 %d", len(req.Tools))
 		}
 		// 第一轮：没有工具结果，要求查设备
 		hasToolResult := false

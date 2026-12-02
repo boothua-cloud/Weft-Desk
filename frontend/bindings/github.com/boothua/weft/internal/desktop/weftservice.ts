@@ -19,6 +19,14 @@ import * as time$0 from "../../../../../time/models.js";
 import * as $models from "./models.js";
 
 /**
+ * AIApprove 是用户在卡片上点的结果。返回错误只表示这张卡已经失效，
+ * 界面上直接忽略即可（比如两次点击、或者已经超时）。
+ */
+export function AIApprove(id: string, allow: boolean): $CancellablePromise<void> {
+    return $Call.ByID(791269416, id, allow);
+}
+
+/**
  * AIChat 跑一轮完整对话：模型 → 工具 → 模型，直到它给出最终回答。
  * 
  * 整个循环串行：同一个人连点两次，两条对话会互相插进上下文，
