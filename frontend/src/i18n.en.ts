@@ -2589,6 +2589,8 @@ export const EN: Record<string, Translation> = {
     'to open the drawer, and again to close it. You can rebind it in settings.',
   '第一次用要先填 Key：抽屉里点「配置」，填 DeepSeek 的 Key，保存后点「测试连接」。Key 存在系统钥匙串里，不进数据库，界面上只显示后四位。':
     'The first time you need a key: open the drawer, click Configure, paste a DeepSeek key, save, then Test connection. The key lives in the system keychain, never in the database, and the panel only shows the last four characters.',
+  '设备清单里既有隧道里的设备，也有终端工具里登记的内网地址和跳板机，两者一样对待，不会因为它不在隧道里就说查不到。':
+    'The device list covers both machines in the tunnel and the LAN addresses and jump hosts registered in the terminal tool. They are treated the same, and it will not claim it cannot find a machine just because it is not in the tunnel.',
   '它能查在线设备、某台的详情、端口通不通、ACL 策略和最近的审计。也能在指定机器上跑命令，本机写 local，其余写设备名、终端列表里的主机名或 IP。每条执行前都会弹一张卡片，写清在哪台跑、跑什么、有什么风险，你点了才跑。':
     'It looks up which devices are online, one device in detail, whether a port answers, the ACL policy and recent audit entries. It can also run commands on a machine you name: write local for this Mac, or a device name, a host from your terminal list, or an IP. Every command raises a card saying where it will run, what it will run and what the risk is, and nothing runs until you approve it.',
   '删除、格式化、重启这类命令会标红，按钮也换成红的。助手设置里有一个总开关，关掉就只能查不能动手。':

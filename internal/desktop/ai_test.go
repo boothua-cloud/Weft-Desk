@@ -50,7 +50,7 @@ func samplePeers() []model.PeerInfo {
 func TestAIToolListDevices(t *testing.T) {
 	svc := aiTestService(t, samplePeers())
 	out := svc.runAITool(nil, "list_devices", "{}")
-	for _, want := range []string{"db-01", "100.64.0.11", "win-dev", "共 2 台", "在线 1 台"} {
+	for _, want := range []string{"db-01", "100.64.0.11", "win-dev", "共 2 台", "1 台在线", "exec=no"} {
 		if !strings.Contains(out.Text, want) {
 			t.Fatalf("输出缺 %q：\n%s", want, out.Text)
 		}
@@ -63,7 +63,7 @@ func TestAIToolListDevices(t *testing.T) {
 func TestAIToolListDevicesNoTunnel(t *testing.T) {
 	svc := aiTestService(t, nil)
 	out := svc.runAITool(nil, "list_devices", "{}")
-	if !strings.Contains(out.Text, "还没连上") {
+	if !strings.Contains(out.Text, "一台机器都没有") {
 		t.Fatalf("没连上时应该说清楚：%s", out.Text)
 	}
 }

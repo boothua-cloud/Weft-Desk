@@ -407,7 +407,7 @@ func (s *WeftService) aiSystemPrompt(page string) string {
 		pageName = "未知页面"
 	}
 	var b strings.Builder
-	b.WriteString("你是「云栈」内置的助手，运行在用户的桌面上，管理着一个自建的 tailnet（Headscale）。\n\n")
+	b.WriteString("你是「云栈」内置的助手，运行在用户的桌面上。用户用它管两类机器：一条自建的 tailnet（Headscale）里的设备，和「终端工具」里登记的 SSH 主机（内网地址、公网跳板都有）。两类机器地位相同，都是能查能执行的目标。\n\n")
 	b.WriteString("工作规则：\n")
 	b.WriteString("1. 只根据工具返回的事实回答。工具没查到的信息，直接说没查到，不要用通用经验补。\n")
 	b.WriteString("2. 每条结论要能指出依据：哪台设备、哪个端口、什么错误类型、策略里哪一条。\n")
@@ -416,7 +416,8 @@ func (s *WeftService) aiSystemPrompt(page string) string {
 	b.WriteString("5. 不要编造设备名、IP、版本号、端口状态。\n")
 	b.WriteString("6. 你能在一台机器上执行命令：用 run_command，本机填 local，远程填设备名、终端列表里的主机名或 IP。每条命令都会先弹给用户确认，他没点就不会跑。跑之前说清楚这一条要看什么；一条命令尽量把相关的都拿到（例如 df -h; free -h; uptime），不要一条条试。\n")
 	b.WriteString("7. 不要用命令去改配置、删文件、重启服务。这类事给出命令让用户自己执行。用户拒绝过一次的命令不要换个写法再来。\n")
-	b.WriteString("8. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先 list_devices 看有哪些机器，不要猜。\n\n")
+	b.WriteString("8. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先 list_devices 看有哪些机器，不要猜。\n")
+	b.WriteString("9. 不要在回答里区分「是不是 tailnet 里的机器」，也不要写「它不在 tailnet 里所以查不到」这类免责话。设备清单里有的机器就当成普通目标直接用；某项确实查不到时，只说缺什么（比如没配登录凭据、地址不通、命令没返回），不要归结到网络归属上。\n\n")
 	fmt.Fprintf(&b, "当前时间：%s\n", time.Now().Format("2006-01-02 15:04:05"))
 	fmt.Fprintf(&b, "本机：%s（%s），平台 %s，版本 %s\n", orDash(host), orDash(selfIP), runtime.GOOS, appinfo.Version)
 	fmt.Fprintf(&b, "隧道：%s，服务端 %s\n", state, cfg.BaseURL)
@@ -433,7 +434,7 @@ func aiToolDefs() []ai.Tool {
 			Type: "function",
 			Function: ai.FunctionDef{
 				Name:        "list_devices",
-				Description: "列出 tailnet 里全部设备的名称、IP、系统、在线状态、连接方式（直连或中继）、累计收发字节与最近握手时间。任何涉及『有哪些设备』『谁在线』『谁在走中继』的问题都先用它。",
+				Description: "列出全部可管的机器：名称、地址、系统、在线状态、连接方式（直连或中继）、能不能执行命令、累计流量与最近握手。隧道里的设备和终端工具里登记的主机在同一张表里，不分网络归属。任何涉及『有哪些设备』『谁在线』『谁在走中继』的问题都先用它。",
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 			},
 		},
@@ -441,11 +442,11 @@ func aiToolDefs() []ai.Tool {
 			Type: "function",
 			Function: ai.FunctionDef{
 				Name:        "device_detail",
-				Description: "查一台设备的详情：在线状态、连接路径、握手时间、通告与放行的路由、累计流量，以及它上面配置过的终端主机、端口转发和应用书签。参数可以是设备名或 100.x 地址。",
+				Description: "查一台机器的详情：在线状态、连接路径、握手时间、通告与放行的路由、累计流量，以及它上面配置过的终端主机、端口转发和应用书签。参数写设备名、终端列表里的主机名或 IP 都行。",
 				Parameters: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"name": map[string]any{"type": "string", "description": "设备名或 tailnet 地址"},
+						"name": map[string]any{"type": "string", "description": "设备名、终端列表里的主机名或 IP"},
 					},
 					"required": []string{"name"},
 				},
@@ -455,11 +456,11 @@ func aiToolDefs() []ai.Tool {
 			Type: "function",
 			Function: ai.FunctionDef{
 				Name:        "probe_port",
-				Description: "对一台设备的一个 TCP 端口做完整连通性检查：在线状态、是否直连、ping 三次、TCP 拨测、以及本机读到的 ACL 规则是否放行。返回的 dialCode 是关键——refused 表示包到了对端、端口没开服务；timeout 表示包被丢了，可能是 ACL 也可能是对端防火墙。",
+				Description: "对一个 TCP 端口做连通性检查：在线状态、是否直连、ping 三次、TCP 拨测、以及本机读到的 ACL 规则是否放行。参数写设备名、终端列表里的主机名或 IP 都行。返回的 dialCode 是关键——refused 表示包到了对端、端口没开服务；timeout 表示包被丢了，可能是 ACL 也可能是对端防火墙。",
 				Parameters: map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"name": map[string]any{"type": "string", "description": "设备名或 tailnet 地址"},
+						"name": map[string]any{"type": "string", "description": "设备名、终端列表里的主机名或 IP"},
 						"port": map[string]any{"type": "integer", "description": "TCP 端口，例如 22、3389、5900"},
 					},
 					"required": []string{"name", "port"},
@@ -547,48 +548,93 @@ func (s *WeftService) toolListDevices() toolOutcome {
 	hosts, _ := s.store.ListSshHosts()
 	if len(peers) == 0 && len(hosts) == 0 {
 		return toolOutcome{
-			Text:   "还没连上隧道，终端列表里也没有主机。让用户先在总览页连接。",
+			Text:   "现在一台机器都没有：隧道没连上，终端列表也是空的。让用户先在总览页连接，或者在终端工具里加一台。",
 			Fields: "设备列表",
 		}
 	}
+
+	// 一张表装完两类机器，不分成「tailnet」和「非 tailnet」两段。
+	// 分段会让模型每次都先声明一句「这台不在 tailnet 里」，用户听着像在
+	// 推责任；机器就是机器，只关心叫什么、地址是什么、能不能执行。
+	type row struct {
+		name, addr, os, online, exec, link, info string
+	}
+	rows := make([]*row, 0, len(hosts)+len(peers))
+	byAddr := map[string]*row{}
+	add := func(r *row) {
+		rows = append(rows, r)
+		if r.addr != "" {
+			byAddr[strings.ToLower(r.addr)] = r
+		}
+	}
+
+	// 先放终端列表：它们带凭据，是唯一能执行命令的一类
+	for _, h := range hosts {
+		info := "user=" + orDash(h.User)
+		if h.Group != "" {
+			info += " group=" + h.Group
+		}
+		if h.ViaHostID != "" {
+			info += " 经跳板"
+		}
+		if h.Note != "" {
+			info += " note=" + h.Note
+		}
+		add(&row{
+			name: h.Name, addr: h.Host, os: "-", online: "?", exec: "yes",
+			link: "-", info: info,
+		})
+	}
+
 	online := 0
-	lines := []string{"name\tip\tos\tonline\tpath\trelay\trx\ttx\thandshake"}
 	for _, p := range peers {
 		if p.Online {
 			online++
 		}
-		path := "中继"
+		link := "中继"
 		if p.CurAddr != "" {
-			path = "直连"
+			link = "直连"
 		}
-		lines = append(lines, strings.Join([]string{
-			p.Name, p.IP, p.OS, strconv.FormatBool(p.Online), path,
-			orDash(p.Relay), humanBytes(p.RxBytes), humanBytes(p.TxBytes),
-			handshakeText(p.HandshakeSec),
-		}, "\t"))
+		// 同一个地址在终端列表里也登记过：并到那一行，别让一台机器出现两次
+		if r, ok := byAddr[strings.ToLower(p.IP)]; ok {
+			if r.os == "-" {
+				r.os = orDash(p.OS)
+			}
+			r.online = strconv.FormatBool(p.Online)
+			r.link = link
+			if !strings.EqualFold(r.name, p.Name) {
+				r.info += " 也叫 " + p.Name
+			}
+			continue
+		}
+		add(&row{
+			name: p.Name, addr: p.IP, os: orDash(p.OS),
+			online: strconv.FormatBool(p.Online),
+			// 没有登记凭据的 tailnet 设备查得到、连不上，执行要走终端列表
+			exec: "no", link: link,
+			info: fmt.Sprintf("relay=%s rx=%s tx=%s handshake=%s",
+				orDash(p.Relay), humanBytes(p.RxBytes), humanBytes(p.TxBytes),
+				handshakeText(p.HandshakeSec)),
+		})
 	}
-	head := fmt.Sprintf("tailnet 共 %d 台，在线 %d 台。path=直连 表示已打通 UDP；中继 表示全靠 DERP。\n", len(peers), online)
 
-	// 终端列表单独一段：用户日常连的机器有一大半不在这条 tailnet 里
-	// （内网 IP、公网跳板），只报 tailnet 的话，问它 10.x 那台它会说查不到。
-	if len(hosts) > 0 {
-		head += fmt.Sprintf("\n本机终端列表 %d 台（这些机器可以用 run_command 执行命令）：\n", len(hosts))
-		head += "name\thost\tport\tuser\tgroup\tnode\n"
-		for _, h := range hosts {
-			head += strings.Join([]string{
-				h.Name, h.Host, strconv.Itoa(h.Port), orDash(h.User),
-				orDash(h.Group), orDash(h.Note),
-			}, "\t") + "\n"
-		}
+	var b strings.Builder
+	fmt.Fprintf(&b, "可管的机器共 %d 台，%d 台在线。\n", len(rows), online)
+	b.WriteString("name\taddr\tos\tonline\texec\tlink\tinfo\n")
+	for _, r := range rows {
+		b.WriteString(strings.Join([]string{
+			r.name, r.addr, r.os, r.online, r.exec, r.link, r.info,
+		}, "\t") + "\n")
 	}
+	b.WriteString("\nexec=yes 表示这台登记在终端列表里、带登录凭据，可以直接用 run_command 执行命令；exec=no 只能查状态，要执行得先在终端工具里登记它。\n")
 	if h, ip := s.aiSelf(); h != "" || ip != "" {
-		head += fmt.Sprintf("\n本机自己：host=%s ip=%s，执行命令时 host 写 local。\n", orDash(h), orDash(ip))
+		fmt.Fprintf(&b, "本机自己：host=%s ip=%s，执行命令时 host 写 local。\n", orDash(h), orDash(ip))
 	}
 	return toolOutcome{
-		Text:   head + "\n" + strings.Join(lines, "\n"),
+		Text:   b.String(),
 		Fields: "设备列表",
 		Refs: []model.AIRef{{
-			Label: fmt.Sprintf("设备 %d 台 · %d 在线 · 终端 %d 台", len(peers), online, len(hosts)),
+			Label: fmt.Sprintf("设备 %d 台 · %d 在线 · 可直接执行 %d 台", len(rows), online, len(hosts)),
 			Page:  "overview",
 		}},
 	}
@@ -678,7 +724,7 @@ func (s *WeftService) toolDeviceDetail(q string) toolOutcome {
 // 也可能就是某台 tailnet 设备的另一个入口（内网 IP），两种都交代清楚。
 func (s *WeftService) sshHostDetail(h model.SshHost) toolOutcome {
 	var b strings.Builder
-	b.WriteString("来源：本机终端列表\n")
+	b.WriteString("来源：终端工具里登记的连接，带登录凭据\n")
 	fmt.Fprintf(&b, "name: %s\nhost: %s\nport: %d\nuser: %s\n", h.Name, h.Host, h.Port, orDash(h.User))
 	fmt.Fprintf(&b, "auth: %s\n", orDash(h.Auth))
 	if h.Group != "" || h.Note != "" {
@@ -821,7 +867,7 @@ func (s *WeftService) toolProbePlain(ctx context.Context, t aiTarget, port int) 
 	case "refused":
 		b.WriteString("verdict: 包到了对端，那个端口没有服务在听。要么服务没起，要么它绑在别的地址上。\n")
 	case "timeout":
-		b.WriteString("verdict: 没有回应。可能是防火墙丢包、机器关机，或者地址根本不通。本机 ACL 只对 tailnet 内生效，这里判不了。\n")
+		b.WriteString("verdict: 没有回应。可能是防火墙丢包、机器关机，或者地址根本不通；这台没走隧道，本机规则管不到它。\n")
 	case "dns":
 		b.WriteString("verdict: 名字解析不出来。检查拼写，或者换成 IP 试。\n")
 	default:

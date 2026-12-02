@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mdToHtml } from '../markdown'
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type AuditAIMeta, type AuditEvent, type AuditIntegrity, type AuditSummary } from '../api'
 import { reloadTick } from '../bus'
@@ -341,7 +342,8 @@ async function exportCSV() {
 
                   <div v-if="aiMeta(e)!.answer" class="ai-kv block">
                     <span class="ai-key">{{ t('回答') }}</span>
-                    <p class="ai-text">{{ aiMeta(e)!.answer }}</p>
+                    <!-- 模型答的就是 Markdown，按纯文本摊开会满屏星号 -->
+                    <div class="ai-text md" v-html="mdToHtml(aiMeta(e)!.answer)"></div>
                   </div>
                 </div>
                 <div v-if="e.hash" class="ai-kv">

@@ -9,6 +9,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type AIConfigView, type AIMessage, type AIRef, type AISession, type AISendLog } from '../api'
+import { mdToHtml } from '../markdown'
 import { t } from '../i18n'
 
 const props = defineProps<{ open: boolean; page: string }>()
@@ -451,7 +452,9 @@ function close() {
       <!-- 消息 -->
       <template v-else>
         <div v-for="m in messages" :key="m.id" class="ai-msg" :class="m.role">
-          <div class="ai-bubble">{{ m.content }}</div>
+          <!-- 用户说的是原话，按纯文本留着换行；助手答的是 Markdown，得排版 -->
+          <div v-if="m.role === 'user'" class="ai-bubble">{{ m.content }}</div>
+          <div v-else class="ai-bubble md" v-html="mdToHtml(m.content)"></div>
 
           <div v-if="m.steps && m.steps.length" class="ai-steps">
             <button class="ai-steps-head" @click="toggleSteps(m.id)">
