@@ -718,12 +718,14 @@ table.tbl tr:last-child td { border-bottom: 0; }
 .mono { font-family: var(--mono); font-size: 11px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
 .row { display: flex; align-items: center; gap: 10px; }
 .spread { display: flex; align-items: center; justify-content: space-between; }
-/* 列宽用 minmax(0, 1fr)：写 1fr 时下限是 auto，卡里只要有一个不能断行的
-   长串（比如不带空格的地址、带一串查询参数的链接），那一列就会被它撑宽，
-   同排另外两列被挤到只剩几十像素。minmax(0, …) 把下限压到 0，
-   文字再长也只在格子里出省略号。 */
+/* 列宽只用 minmax(0, 1fr)，不写 1fr：1fr 的下限是 auto，卡里只要有一个
+   不能断行的长串（不带空格的地址、带一串查询参数的链接），那一列就会被
+   它撑宽，同排另外两列被挤到只剩几十像素。minmax(0, …) 把下限压到 0，
+   文字再长也只在格子里出省略号。
+   .grid3 再进一步用 auto-fill：列数由可用宽度算，不再靠 @media 断点，
+   窗口宽度卡在断点附近时也不会出现「两列挤成一宽一窄」。 */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
@@ -822,6 +824,7 @@ html[data-theme="dark"] .ai-fab {
 /* ---------------- 应用卡 / 单选卡 / 色板 ---------------- */
 
 .appcard {
+  min-width: 0; overflow: hidden;
   border: 1px solid var(--line); border-radius: var(--r); padding: 14px;
   background: var(--surface); display: flex; flex-direction: column; gap: 10px;
   transition: border-color .15s, transform .15s, box-shadow .15s;
@@ -1012,7 +1015,6 @@ html[data-theme="dark"] .ai-fab {
 
 @media (max-width: 1080px) {
   .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .grid3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
 }
 
