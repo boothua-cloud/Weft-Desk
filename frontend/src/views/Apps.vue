@@ -423,7 +423,8 @@ function openLabel(a: AppBookmark) {
           </button>
           <div class="app-name">
             <b>{{ a.name }}</b>
-            <div class="url mono" style="color:var(--faint);font-size:10.5px;margin-top:3px">{{ a.url }}</div>
+            <div class="url mono" style="color:var(--faint);font-size:10.5px;margin-top:3px"
+                 :title="a.url">{{ a.url }}</div>
             <div v-if="usedText(a.lastOpen)" class="faint" style="font-size:10px;margin-top:2px">
               {{ usedText(a.lastOpen) }}
             </div>
