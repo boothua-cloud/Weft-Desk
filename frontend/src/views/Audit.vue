@@ -138,6 +138,23 @@ function toolLabel(n: string): string {
     read_policy: t('读取策略'),
     recent_audit: t('审计日志'),
     run_command: t('执行命令'),
+    list_apps: t('应用列表'),
+    list_forwards: t('端口转发'),
+    list_ssh_hosts: t('终端主机'),
+    save_app: t('保存书签'),
+    delete_app: t('删除书签'),
+    open_app: t('打开应用'),
+    save_forward: t('保存转发'),
+    delete_forward: t('删除转发'),
+    toggle_forward: t('启停转发'),
+    save_ssh_host: t('保存主机'),
+    delete_ssh_host: t('删除主机'),
+    save_policy: t('保存策略'),
+    tunnel: t('隧道开关'),
+    set_exit_node: t('出口节点'),
+    set_advertise: t('路由通告'),
+    approve_routes: t('批准路由'),
+    set_forward_options: t('转发开关'),
   }
   return map[n] ?? n
 }

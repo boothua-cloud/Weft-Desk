@@ -45,10 +45,11 @@ const testMsg = ref('')
 const sessions = ref<AISession[]>([])
 const ledger = ref<AISendLog[]>([])
 
-// 等用户点确认的那条命令。同时只会有一条：后端的对话循环是串行的。
+// 等用户点确认的那次动作。同时只会有一条：后端的对话循环是串行的。
+// 命令和各种「改一下配置」共用一张卡，换的只是标题和正文。
 type Approval = {
-  id: string; host: string; addr: string; kind: string
-  command: string; risk: string; at: string
+  id: string; title: string; sub: string; kind: string
+  detail: string; risk: string; confirm: string; at: string
 }
 const approval = ref<Approval | null>(null)
 const allowExecInput = ref(true)
@@ -77,9 +78,9 @@ async function answerApproval(allow: boolean) {
 }
 
 const suggestions = computed(() => [
+  t('应用管理里有哪些应用？'),
   t('现在有哪几台设备在线？'),
   t('谁在占流量？'),
-  t('哪几台设备还在走中继？'),
   t('帮我看看 ACL 里有没有明显问题'),
 ])
 
@@ -306,6 +307,23 @@ function stepName(n: string) {
     read_policy: t('读取策略'),
     recent_audit: t('审计日志'),
     run_command: t('执行命令'),
+    list_apps: t('应用列表'),
+    list_forwards: t('端口转发'),
+    list_ssh_hosts: t('终端主机'),
+    save_app: t('保存书签'),
+    delete_app: t('删除书签'),
+    open_app: t('打开应用'),
+    save_forward: t('保存转发'),
+    delete_forward: t('删除转发'),
+    toggle_forward: t('启停转发'),
+    save_ssh_host: t('保存主机'),
+    delete_ssh_host: t('删除主机'),
+    save_policy: t('保存策略'),
+    tunnel: t('隧道开关'),
+    set_exit_node: t('出口节点'),
+    set_advertise: t('路由通告'),
+    approve_routes: t('批准路由'),
+    set_forward_options: t('转发开关'),
   }
   return map[n] ?? n
 }
@@ -390,10 +408,10 @@ function close() {
         </div>
         <label class="ai-switch">
           <input type="checkbox" v-model="allowExecInput" @change="saveExec" />
-          <span>{{ t('允许执行命令') }}</span>
+          <span>{{ t('允许助手动手') }}</span>
         </label>
         <p class="ai-tip">
-          {{ t('打开后它可以在你指定的机器上跑命令查状态。每条都会先弹一张卡片，上面写着哪台、跑什么、有什么风险，你点了才执行。关掉就只能查，不能动手。') }}
+          {{ t('打开后它能执行命令，也能改应用书签、端口转发、终端主机和 ACL 策略。每一次动手都会先弹一张卡片，写着要做什么、有什么风险，你点了才生效。关掉就只读不改。') }}
         </p>
         <details class="ai-adv">
           <summary>{{ t('接口地址') }}</summary>
@@ -533,15 +551,15 @@ function close() {
 
       <div v-if="approval" class="ai-approve" :class="{ danger: !!approval.risk }">
         <div class="ai-approve-top">
-          <b>{{ t('要在 {host} 上执行', { host: approval.host }) }}</b>
-          <span v-if="approval.addr" class="ai-approve-addr">{{ approval.addr }}</span>
+          <b>{{ approval.title || t('要在 {host} 上执行', { host: approval.sub }) }}</b>
+          <span v-if="approval.sub" class="ai-approve-addr">{{ approval.sub }}</span>
         </div>
-        <pre class="ai-approve-cmd">{{ approval.command }}</pre>
+        <pre class="ai-approve-cmd">{{ approval.detail }}</pre>
         <p v-if="approval.risk" class="ai-approve-risk">{{ approval.risk }}</p>
         <div class="ai-approve-act">
-          <button class="ai-btn" @click="answerApproval(false)">{{ t('不执行') }}</button>
+          <button class="ai-btn" @click="answerApproval(false)">{{ t('不做') }}</button>
           <button class="ai-btn primary" :class="{ risky: !!approval.risk }" @click="answerApproval(true)">
-            {{ approval.risk ? t('知道风险，执行') : t('执行') }}
+            {{ approval.risk ? t('知道风险，{act}', { act: approval.confirm || t('执行') }) : (approval.confirm || t('执行')) }}
           </button>
         </div>
       </div>

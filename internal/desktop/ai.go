@@ -414,10 +414,12 @@ func (s *WeftService) aiSystemPrompt(page string) string {
 	b.WriteString("3. 拿不准就说不确定，并说明还缺哪一条信息才能判断。\n")
 	b.WriteString("4. 回答控制在四段以内：先给结论，再给依据，最后说下一步该点哪里。不要用客套话。\n")
 	b.WriteString("5. 不要编造设备名、IP、版本号、端口状态。\n")
-	b.WriteString("6. 你能在一台机器上执行命令：用 run_command，本机填 local，远程填设备名、终端列表里的主机名或 IP。每条命令都会先弹给用户确认，他没点就不会跑。跑之前说清楚这一条要看什么；一条命令尽量把相关的都拿到（例如 df -h; free -h; uptime），不要一条条试。\n")
-	b.WriteString("7. 不要用命令去改配置、删文件、重启服务。这类事给出命令让用户自己执行。用户拒绝过一次的命令不要换个写法再来。\n")
-	b.WriteString("8. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先 list_devices 看有哪些机器，不要猜。\n")
-	b.WriteString("9. 不要在回答里区分「是不是 tailnet 里的机器」，也不要写「它不在 tailnet 里所以查不到」这类免责话。设备清单里有的机器就当成普通目标直接用；某项确实查不到时，只说缺什么（比如没配登录凭据、地址不通、命令没返回），不要归结到网络归属上。\n\n")
+	b.WriteString("6. 你能动的地方比你以为的多：查设备与端口、读 ACL、读审计、读应用书签/端口转发/终端主机，执行命令，增删改应用书签、端口转发、终端主机，保存 ACL 策略，打开应用，连接或断开隧道，切换出口节点，批准子网路由，改转发全局开关。工具清单里有的就一定能做，不要说自己没有某个工具、读不到某个页面。确实缺数据时，说清楚缺哪一项、让用户在哪里点一下。\n")
+	b.WriteString("7. 凡是会改东西的操作（执行命令、增删改书签/转发/主机、保存 ACL），工具都会先弹给用户确认，他点了才生效。用户取消就当没发生，不要换个写法重试同一条。\n")
+	b.WriteString("8. 一次只做一件事。改配置前先用 list_apps / list_forwards / list_ssh_hosts / read_policy 读现状，把「现在是什么、要改成什么」说清楚，再调写工具。不要一口气批量改多项。\n")
+	b.WriteString("9. 执行命令用 run_command：本机填 local，远程填设备名、终端列表里的主机名或 IP。一条命令尽量把要看的都拿到（例如 df -h; free -h; uptime），不要一条条试。改配置、删文件、重启服务不要用命令绕，用对应的工具或者交给用户。\n")
+	b.WriteString("10. 设备名和 IP 以工具返回为准。用户说的名字可能只是近似，找不到时先 list_devices 看有哪些机器，不要猜。\n")
+	b.WriteString("11. 不要在回答里区分「是不是 tailnet 里的机器」，也不要写「它不在 tailnet 里所以查不到」这类免责话。设备清单里有的机器就当成普通目标直接用；某项确实查不到时，只说缺什么（比如没配登录凭据、地址不通、命令没返回），不要归结到网络归属上。\n\n")
 	fmt.Fprintf(&b, "当前时间：%s\n", time.Now().Format("2006-01-02 15:04:05"))
 	fmt.Fprintf(&b, "本机：%s（%s），平台 %s，版本 %s\n", orDash(host), orDash(selfIP), runtime.GOOS, appinfo.Version)
 	fmt.Fprintf(&b, "隧道：%s，服务端 %s\n", state, cfg.BaseURL)
@@ -491,6 +493,246 @@ func aiToolDefs() []ai.Tool {
 		{
 			Type: "function",
 			Function: ai.FunctionDef{
+				Name:        "list_apps",
+				Description: "列出应用管理里的全部书签：名称、地址、分组、打开方式、最近打开时间。问『应用管理里有哪些』『有没有配某个系统』时用它，不要说自己读不到。",
+				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "list_forwards",
+				Description: "列出端口转发规则：名称、目标、本地端口、是否启用、经过哪台跳板机、当前监听状态。问『哪些端口映射着』『某个服务为什么连不上』时先看这个。",
+				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "list_ssh_hosts",
+				Description: "列出终端工具里登记的 SSH 主机：名称、地址、端口、用户、认证方式、分组、跳板机、是否录制。要改或删某台机器前先用它拿准确名字。",
+				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "save_app",
+				Description: "新增或修改一条应用书签。名字已存在就是修改。会先弹确认卡，用户点了才写入。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name":      map[string]any{"type": "string", "description": "显示名称"},
+						"url":       map[string]any{"type": "string", "description": "完整地址，带 http:// 或 https://"},
+						"group":     map[string]any{"type": "string", "description": "分组，例如 个人、家用、公司；可以不填"},
+						"open_mode": map[string]any{"type": "string", "description": "window 应用内打开（默认），browser 系统浏览器"},
+						"old_name":  map[string]any{"type": "string", "description": "改名字时填原来的名字，用来找到那一条"},
+					},
+					"required": []string{"name", "url"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "delete_app",
+				Description: "删除一条应用书签。会先弹确认卡，删掉就找不回来了。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name": map[string]any{"type": "string", "description": "书签名称，可以是名字的一部分"},
+					},
+					"required": []string{"name"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "open_app",
+				Description: "打开一条应用书签（应用内窗口或系统浏览器）。没有副作用，不弹确认。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name":    map[string]any{"type": "string", "description": "书签名称"},
+						"browser": map[string]any{"type": "boolean", "description": "true 表示用系统浏览器打开"},
+					},
+					"required": []string{"name"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "save_forward",
+				Description: "新增或修改一条端口转发：把本机端口映射到某台机器的端口。会先弹确认卡。名字已存在就是修改。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name":        map[string]any{"type": "string", "description": "规则名称，例如 内网 MySQL"},
+						"target":      map[string]any{"type": "string", "description": "目标地址：100.x、内网 IP 或域名"},
+						"target_port": map[string]any{"type": "integer", "description": "目标端口"},
+						"local_port":  map[string]any{"type": "integer", "description": "本机监听端口，不填就用目标端口"},
+						"kind":        map[string]any{"type": "string", "description": "ssh、mysql、postgres、redis、rdp、custom，不填按 custom"},
+						"via":         map[string]any{"type": "string", "description": "经哪台 SSH 主机跳过去，填终端列表里的名字；不填直连"},
+						"enabled":     map[string]any{"type": "boolean", "description": "是否立即启用，默认 true"},
+					},
+					"required": []string{"name", "target", "target_port"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "delete_forward",
+				Description: "删除一条端口转发。会先弹确认卡，正在连的会话会断。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name": map[string]any{"type": "string", "description": "规则名称，可以是名字的一部分"},
+					},
+					"required": []string{"name"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "toggle_forward",
+				Description: "启用或停用一条已有的端口转发。会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name":    map[string]any{"type": "string", "description": "规则名称"},
+						"enabled": map[string]any{"type": "boolean", "description": "true 启用，false 停用"},
+					},
+					"required": []string{"name", "enabled"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "save_ssh_host",
+				Description: "在终端工具里新增或修改一台 SSH 主机。会先弹确认卡。密码只在用户主动给出时才传，不要自己编。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name":     map[string]any{"type": "string", "description": "显示名称，不填就用 user@host"},
+						"host":     map[string]any{"type": "string", "description": "地址：IP 或域名"},
+						"port":     map[string]any{"type": "integer", "description": "端口，默认 22"},
+						"user":     map[string]any{"type": "string", "description": "登录用户名"},
+						"group":    map[string]any{"type": "string", "description": "分组，可以不填"},
+						"note":     map[string]any{"type": "string", "description": "备注，可以不填"},
+						"password": map[string]any{"type": "string", "description": "登录密码；用户没给就别填，留着让他自己填"},
+						"key_path": map[string]any{"type": "string", "description": "私钥文件路径，填了就按私钥登录"},
+					},
+					"required": []string{"host", "user"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "delete_ssh_host",
+				Description: "从终端工具里删除一台 SSH 主机。会先弹确认卡，登录配置和存下的密码一起没了。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"name": map[string]any{"type": "string", "description": "主机名称，可以是名字的一部分"},
+					},
+					"required": []string{"name"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "save_policy",
+				Description: "整段替换线上 ACL 策略。必须传完整 JSON，不能只传改动的片段：先 read_policy 拿原文，在原文上改完再传。会先弹确认卡，旧版本留在历史里。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"content": map[string]any{"type": "string", "description": "完整的新策略 JSON 原文"},
+					},
+					"required": []string{"content"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "tunnel",
+				Description: "查看或切换隧道的连接状态。action=status 只读；connect / disconnect 会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"action": map[string]any{"type": "string", "description": "status、connect 或 disconnect"},
+					},
+					"required": []string{"action"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "set_exit_node",
+				Description: "切换本机的出口节点：target 填设备名或 100.x，传空字符串表示不用出口节点、走直连。会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"target": map[string]any{"type": "string", "description": "设备名或地址；空表示取消出口节点"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "set_advertise",
+				Description: "改本机对外通告的子网路由，或把自己设成出口节点。routes 逗号分隔，例如 192.168.1.0/24；serve_exit=true 表示通告 0.0.0.0/0。会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"routes":     map[string]any{"type": "string", "description": "要通告的网段，逗号分隔"},
+						"serve_exit": map[string]any{"type": "boolean", "description": "true 表示当出口节点"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "approve_routes",
+				Description: "批准某台设备通告的子网路由，批准后这些网段才真正可达。routes 不填就用它通告的全部。会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"device": map[string]any{"type": "string", "description": "设备名"},
+						"routes": map[string]any{"type": "string", "description": "要批准的网段，逗号分隔；不填按设备通告的来"},
+					},
+					"required": []string{"device"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
+				Name:        "set_forward_options",
+				Description: "改端口转发的全局开关：是否开 SOCKS5 代理、端口多少、隧道连上后是否自动启用全部转发。会先弹确认卡。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"socks_enabled": map[string]any{"type": "boolean", "description": "是否启用 SOCKS5"},
+						"socks_port":    map[string]any{"type": "integer", "description": "SOCKS5 端口，不填保持原值"},
+						"auto_forward":  map[string]any{"type": "boolean", "description": "隧道连上后自动启用转发"},
+					},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: ai.FunctionDef{
 				Name: "run_command",
 				Description: "在一台机器上执行一条 shell 命令，返回输出和退出码。执行前会弹给用户确认，用户点了才跑，不点就什么都不会发生。" +
 					"host 填 local 表示本机，其余填设备名、终端列表里的主机名或 IP。适合查状态：df -h、free -h、uptime、" +
@@ -515,11 +757,34 @@ func (s *WeftService) runAITool(ctx context.Context, name, rawArgs string) toolO
 		ctx = context.Background()
 	}
 	var args struct {
-		Name    string `json:"name"`
-		Port    int    `json:"port"`
-		Limit   int    `json:"limit"`
-		Host    string `json:"host"`
-		Command string `json:"command"`
+		Name       string `json:"name"`
+		Port       int    `json:"port"`
+		Limit      int    `json:"limit"`
+		Host       string `json:"host"`
+		Command    string `json:"command"`
+		URL        string `json:"url"`
+		Group      string `json:"group"`
+		OpenMode   string `json:"open_mode"`
+		OldName    string `json:"old_name"`
+		Browser    bool   `json:"browser"`
+		Target     string `json:"target"`
+		TargetPort int    `json:"target_port"`
+		LocalPort  int    `json:"local_port"`
+		Kind       string `json:"kind"`
+		Via        string `json:"via"`
+		Enabled    *bool  `json:"enabled"`
+		User       string `json:"user"`
+		Note       string `json:"note"`
+		Password   string `json:"password"`
+		KeyPath    string `json:"key_path"`
+		Content    string `json:"content"`
+		Action     string `json:"action"`
+		ServeExit  bool   `json:"serve_exit"`
+		Device     string `json:"device"`
+		Routes     string `json:"routes"`
+		SocksOn    *bool  `json:"socks_enabled"`
+		SocksPort  int    `json:"socks_port"`
+		AutoFwd    *bool  `json:"auto_forward"`
 	}
 	if strings.TrimSpace(rawArgs) != "" {
 		if err := json.Unmarshal([]byte(rawArgs), &args); err != nil {
@@ -539,6 +804,45 @@ func (s *WeftService) runAITool(ctx context.Context, name, rawArgs string) toolO
 		return s.toolRecentAudit(args.Limit)
 	case "run_command":
 		return s.toolRunCommand(ctx, args.Host, args.Command)
+
+	case "list_apps":
+		return s.toolListApps()
+	case "list_forwards":
+		return s.toolListForwards()
+	case "list_ssh_hosts":
+		return s.toolListSshHosts()
+	case "save_app":
+		return s.toolSaveApp(ctx, args.Name, args.URL, args.Group, args.OpenMode, args.OldName)
+	case "delete_app":
+		return s.toolDeleteApp(ctx, args.Name)
+	case "open_app":
+		return s.toolOpenApp(args.Name, args.Browser)
+	case "save_forward":
+		return s.toolSaveForward(ctx, args.Name, args.Target, args.TargetPort, args.LocalPort, args.Kind, args.Via, args.Enabled)
+	case "delete_forward":
+		return s.toolDeleteForward(ctx, args.Name)
+	case "toggle_forward":
+		enabled := true
+		if args.Enabled != nil {
+			enabled = *args.Enabled
+		}
+		return s.toolToggleForward(ctx, args.Name, enabled)
+	case "save_ssh_host":
+		return s.toolSaveSshHost(ctx, args.Name, args.Host, args.Port, args.User, args.Group, args.Note, args.Password, args.KeyPath)
+	case "delete_ssh_host":
+		return s.toolDeleteSshHost(ctx, args.Name)
+	case "save_policy":
+		return s.toolSavePolicy(ctx, args.Content)
+	case "tunnel":
+		return s.toolTunnel(ctx, args.Action)
+	case "set_exit_node":
+		return s.toolSetExitNode(ctx, args.Target)
+	case "set_advertise":
+		return s.toolSetAdvertise(ctx, args.Routes, args.ServeExit)
+	case "approve_routes":
+		return s.toolApproveRoutes(ctx, args.Device, args.Routes)
+	case "set_forward_options":
+		return s.toolSetForwardOptions(ctx, args.SocksOn, args.SocksPort, args.AutoFwd)
 	}
 	return toolOutcome{Text: "失败：没有这个工具（" + name + "）。", Fields: "无"}
 }

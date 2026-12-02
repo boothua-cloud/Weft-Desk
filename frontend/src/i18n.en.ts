@@ -2593,6 +2593,8 @@ export const EN: Record<string, Translation> = {
     'The device list covers both machines in the tunnel and the LAN addresses and jump hosts registered in the terminal tool. They are treated the same, and it will not claim it cannot find a machine just because it is not in the tunnel.',
   '它能查在线设备、某台的详情、端口通不通、ACL 策略和最近的审计。也能在指定机器上跑命令，本机写 local，其余写设备名、终端列表里的主机名或 IP。每条执行前都会弹一张卡片，写清在哪台跑、跑什么、有什么风险，你点了才跑。':
     'It looks up which devices are online, one device in detail, whether a port answers, the ACL policy and recent audit entries. It can also run commands on a machine you name: write local for this Mac, or a device name, a host from your terminal list, or an IP. Every command raises a card saying where it will run, what it will run and what the risk is, and nothing runs until you approve it.',
+  '界面上能点的功能它基本都能做：加、改、删应用书签，配端口转发，登记或删除终端主机，保存 ACL 策略，打开应用。凡是会改动东西的，都先弹卡片确认，你点了才生效，点「不做」就当没发生。':
+    'It can do most of what the UI can: add, edit and delete app bookmarks, configure port forwards, register or remove SSH hosts, save the ACL policy, and open apps. Anything that changes state shows a confirmation card first; nothing happens unless you click through.',
   '删除、格式化、重启这类命令会标红，按钮也换成红的。助手设置里有一个总开关，关掉就只能查不能动手。':
     'Commands that delete, format or reboot are marked in red, and so is the button. The assistant settings have a master switch; turn it off and it can only look things up.',
   '答案底下那排小标签是依据，点一下跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。':
@@ -2630,12 +2632,28 @@ export const EN: Record<string, Translation> = {
   '它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。':
     'It looks up devices, ports and policy on its own, then shows the evidence. When it needs to run something it asks first, and only runs what you approve.',
   '允许执行命令': 'Allow running commands',
+  '允许助手动手': 'Let the assistant act',
   '打开后它可以在你指定的机器上跑命令查状态。每条都会先弹一张卡片，上面写着哪台、跑什么、有什么风险，你点了才执行。关掉就只能查，不能动手。':
     'When on, it can run commands on a machine you name to check its state. Every command raises a card saying which host, what will run and what the risk is; nothing runs until you approve it. Turn it off and it can only look things up.',
+  '打开后它能执行命令，也能改应用书签、端口转发、终端主机和 ACL 策略。每一次动手都会先弹一张卡片，写着要做什么、有什么风险，你点了才生效。关掉就只读不改。':
+    'When on, it can run commands and change app bookmarks, port forwards, SSH hosts and the ACL policy. Every change shows a card first, saying what it will do and what the risk is. When off, it only reads.',
   '执行命令': 'Run command',
+  '应用列表': 'App list',
+  '保存书签': 'Save bookmark',
+  '删除书签': 'Delete bookmark',
+  '保存转发': 'Save forward',
+  '删除转发': 'Delete forward',
+  '启停转发': 'Toggle forward',
+  '保存主机': 'Save host',
+  '删除主机': 'Delete host',
+  '保存策略': 'Save policy',
+  '隧道开关': 'Tunnel',
+  '路由通告': 'Advertise routes',
   '看返回内容': 'Show response',
   '要在 {host} 上执行': 'Run on {host}',
   '不执行': 'Skip',
+  '不做': 'Skip',
+  '知道风险，{act}': '{act} anyway',
   '知道风险，执行': 'Run anyway',
   '原话': 'Question',
   '回答': 'Answer',
@@ -2662,6 +2680,7 @@ export const EN: Record<string, Translation> = {
   '可用 · {m}': 'Works · {m}',
   '已删除本机保存的 Key': 'The saved key was deleted from this machine',
   '请求失败': 'Request failed',
+  '应用管理里有哪些应用？': 'Which apps are in App Management?',
   '现在有哪几台设备在线？': 'Which devices are online right now?',
   '谁在占流量？': 'Who is using the bandwidth?',
   '哪几台设备还在走中继？': 'Which devices are still going through a relay?',

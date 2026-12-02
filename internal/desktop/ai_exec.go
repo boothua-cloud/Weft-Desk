@@ -129,17 +129,31 @@ func (s *WeftService) aiSelf() (host, ip string) {
 
 // ---------- 用户确认 ----------
 
-// aiApproval 是一条等确认的命令。reply 只收一次，收到就删。
+// aiApproval 是一条等用户确认的动作。reply 只收一次，收到就删。
+//
+// 卡片不只给命令用：加书签、删转发、改 ACL 都是「说一声再动手」，
+// 换的只是标题和正文，确认这一步是同一套。
 type aiApproval struct {
 	ID      string `json:"id"`
-	Host    string `json:"host"`
-	Addr    string `json:"addr"`
+	Title   string `json:"title"`
+	Sub     string `json:"sub"`
 	Kind    string `json:"kind"`
-	Command string `json:"command"`
+	Detail  string `json:"detail"`
 	Risk    string `json:"risk"`
+	Confirm string `json:"confirm"`
 	At      string `json:"at"`
 
 	reply chan bool
+}
+
+// aiAsk 是准备弹到界面上的一次确认。Confirm 为空时按「执行」。
+type aiAsk struct {
+	Title   string
+	Sub     string
+	Kind    string
+	Detail  string
+	Risk    string
+	Confirm string
 }
 
 // AIApprove 是用户在卡片上点的结果。返回错误只表示这张卡已经失效，
@@ -158,8 +172,21 @@ func (s *WeftService) AIApprove(id string, allow bool) error {
 	return nil
 }
 
-// askAIApproval 把命令发到界面上等一次点击。没有界面就是拒绝。
+// askAIApproval 把一条命令发到界面上等一次点击。
 func (s *WeftService) askAIApproval(ctx context.Context, t aiTarget, cmd, risk string) (bool, error) {
+	sub := t.Addr
+	if t.Kind == "ssh" {
+		sub = fmt.Sprintf("%s:%d", t.Host.Host, t.Host.Port)
+	}
+	return s.askAIAction(ctx, aiAsk{
+		Title: "要在 " + t.Name + " 上执行", Sub: sub,
+		Kind: "command", Detail: cmd, Risk: risk, Confirm: "执行",
+	})
+}
+
+// askAIAction 把任何一次写操作发到界面上等一次点击。没有界面就是拒绝：
+// 没有人能确认的时候，宁可什么都不做。
+func (s *WeftService) askAIAction(ctx context.Context, req aiAsk) (bool, error) {
 	s.mu.Lock()
 	app := s.app
 	if s.aiApprovals == nil {
@@ -169,9 +196,18 @@ func (s *WeftService) askAIApproval(ctx context.Context, t aiTarget, cmd, risk s
 	if app == nil {
 		return false, errors.New("没有界面可以确认")
 	}
+	// 总开关关掉时，连卡片都不弹：设置里写着「只读不改」，
+	// 就不该先让用户点一下再告诉他不行。
+	if !s.aiExecAllowed() {
+		return false, errors.New("用户关掉了助手的动手权限，这次只做说明，不改东西")
+	}
+	if req.Confirm == "" {
+		req.Confirm = "执行"
+	}
 	ap := &aiApproval{
-		ID: "ap-" + randHex(4), Host: t.Name, Addr: t.Addr, Kind: t.Kind,
-		Command: cmd, Risk: risk, At: time.Now().Format("15:04:05"),
+		ID: "ap-" + randHex(4), Title: req.Title, Sub: req.Sub, Kind: req.Kind,
+		Detail: req.Detail, Risk: req.Risk, Confirm: req.Confirm,
+		At:    time.Now().Format("15:04:05"),
 		reply: make(chan bool, 1),
 	}
 	s.mu.Lock()
@@ -185,8 +221,8 @@ func (s *WeftService) askAIApproval(ctx context.Context, t aiTarget, cmd, risk s
 
 	// 只发界面要的字段：reply 是 channel，序列化会失败
 	app.Event.Emit("weft:ai-approve", map[string]any{
-		"id": ap.ID, "host": ap.Host, "addr": ap.Addr,
-		"kind": ap.Kind, "command": ap.Command, "risk": ap.Risk, "at": ap.At,
+		"id": ap.ID, "title": ap.Title, "sub": ap.Sub, "kind": ap.Kind,
+		"detail": ap.Detail, "risk": ap.Risk, "confirm": ap.Confirm, "at": ap.At,
 	})
 
 	timer := time.NewTimer(aiApproveWait)
@@ -195,9 +231,9 @@ func (s *WeftService) askAIApproval(ctx context.Context, t aiTarget, cmd, risk s
 	case ok := <-ap.reply:
 		return ok, nil
 	case <-timer.C:
-		return false, errors.New("等了 2 分钟没人确认，这条命令没执行")
+		return false, errors.New("等了 2 分钟没人确认，这次操作没有执行")
 	case <-contextOrDone(ctx):
-		return false, errors.New("这次对话已经结束，命令没执行")
+		return false, errors.New("这次对话已经结束，操作没有执行")
 	}
 }
 
