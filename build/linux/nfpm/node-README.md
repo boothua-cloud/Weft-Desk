@@ -56,6 +56,18 @@ sudo weft login --control https://你的服务端 --authkey <密钥> --advertise
 sudo systemctl restart weft
 ```
 
+装好之后要加段、删段、整段重设，不用再跑 login：
+
+```sh
+sudo weft routes                          # 看当前通告了什么
+sudo weft routes set 10.1.20.0/22,10.18.0.0/24   # 整体重设
+sudo weft routes add 10.20.6.0/24         # 加一段
+sudo weft routes rm 10.18.0.0/24          # 删一段
+sudo weft routes set --clear              # 全部停掉
+```
+
+改完当场生效并写回 `/etc/weft/config.json`，不用重启服务。
+
 通告只是让服务端知道这条路由，还要在服务端的「子网路由」页批准一次，对端才能用。
 Linux 上云栈会自动开 `ip_forward`，并给通告的网段装 NAT 和转发规则；断开或卸载时撤掉。
 没装 `iptables` 的机器会在 `weft status` 的「错误」里写明转发没配上。

@@ -220,6 +220,26 @@ func (r *Runner) SetForwards(rules []model.ForwardRule) error {
 	return r.cfg.Save(r.cfgPath)
 }
 
+// SetAdvertise 换掉本机对外通告的子网。和桌面版同一套顺序：先让引擎按新
+// 列表重下偏好（在跑就当场生效，没在跑只更新内存），成功后再落盘。
+//
+// 服务端那边还要批准一次，不批准的话对端拿不到这段路由——这一步在服务器上，
+// 这里只能把话写在返回之后。
+func (r *Runner) SetAdvertise(routes []string) error {
+	ps, err := model.ParseRoutes(routes)
+	if err != nil {
+		return err
+	}
+	list := model.RouteStrings(ps)
+	if err := r.eng.SetAdvertise(list, false); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.cfg.AdvertiseRoutes = list
+	r.mu.Unlock()
+	return r.cfg.Save(r.cfgPath)
+}
+
 func (r *Runner) Status() Status {
 	r.mu.RLock()
 	running, started, lastErr := r.running, r.started, r.lastErr
@@ -379,6 +399,27 @@ func (r *Runner) mux() http.Handler {
 			return
 		}
 		writeJSON(w, r.Status().Forwards)
+	}))
+	mux.HandleFunc("/v1/routes", r.guard(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			writeJSON(w, r.Status().Advertise)
+			return
+		}
+		if req.Method != http.MethodPut {
+			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 PUT")
+			return
+		}
+		req.Body = http.MaxBytesReader(w, req.Body, 64<<10)
+		var routes []string
+		if err := json.NewDecoder(req.Body).Decode(&routes); err != nil {
+			writeErr(w, http.StatusBadRequest, "网段读不出来："+err.Error())
+			return
+		}
+		if err := r.SetAdvertise(routes); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, r.Status().Advertise)
 	}))
 	mux.HandleFunc("/v1/received", r.guard(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, r.rec.list(50))

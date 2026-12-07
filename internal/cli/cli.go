@@ -41,7 +41,7 @@ func MaybeRun(args []string) (bool, int) {
 	}
 	cmd := args[1]
 	switch cmd {
-	case "serve", "status", "login", "up", "down", "forward", "send",
+	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
 		"received", "service", "upgrade", "version", "help", "-h", "--help",
 		// --version 是顺手写的习惯用法，不给它开个口子的话，
 		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
@@ -106,6 +106,8 @@ func run(cmd string, args []string) error {
 		return cmdUpDown(args, false)
 	case "forward":
 		return cmdForward(args)
+	case "routes":
+		return cmdRoutes(args)
 	case "received":
 		return cmdReceived(args)
 	case "send":
@@ -125,6 +127,9 @@ func usage() {
   status [--json]       看隧道、设备、转发
   login --control URL   写配置：服务地址，可选 --authkey / --apikey / --hostname / --insecure
                         当子网网关再加 --advertise-routes 192.168.1.0/24
+  routes                看当前通告了哪些子网
+  routes set 网段        重设通告网段（--clear 清空）
+  routes add / rm 网段   加一段 / 删一段
   up / down             连上 / 断开
   forward list          列出端口转发
   forward add --target IP --port N [--local N] [--name 名字]
@@ -619,6 +624,132 @@ func cmdForward(args []string) error {
 		return nil
 	}
 	return fmt.Errorf("不认识的动作：%s", sub)
+}
+
+// ---------- routes ----------
+
+// cmdRoutes 改本机对外通告的子网。不用重新登录：走控制接口，服务在跑就当场
+// 重下偏好，本机的 NAT 和转发放行跟着重配。
+func cmdRoutes(args []string) error {
+	g := parse(args)
+	sub := "list"
+	if len(g.rest) > 0 {
+		sub = g.rest[0]
+	}
+
+	raw, err := call(g.config, http.MethodGet, "/v1/routes", nil)
+	if err != nil {
+		return err
+	}
+	var current []string
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return err
+	}
+
+	switch sub {
+	case "list":
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		if len(current) == 0 {
+			fmt.Fprintln(out, "还没通告任何子网。要当内网网关：weft routes set 10.1.20.0/22")
+			return nil
+		}
+		fmt.Fprintf(out, "通告 %d 段：%s\n", len(current), strings.Join(current, "、"))
+		fmt.Fprintln(out, "服务端批准后对端才能用。查批准状态：headscale nodes list-routes")
+		return nil
+
+	case "set", "add", "rm":
+		list, err := routesAfter(current, sub, g.rest[1:])
+		if err != nil {
+			return err
+		}
+		raw, err := call(g.config, http.MethodPut, "/v1/routes", list)
+		if err != nil {
+			return err
+		}
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "已停止通告子网")
+			return nil
+		}
+		fmt.Fprintf(out, "已通告：%s\n", strings.Join(list, "、"))
+		fmt.Fprintf(out, "服务端还没批准的话对端拿不到：headscale nodes approve-routes -i <节点ID> -r %s\n",
+			strings.Join(list, ","))
+		return nil
+	}
+	return fmt.Errorf("不认识的动作：%s。用法：weft routes [list | set 网段 | add 网段 | rm 网段]", sub)
+}
+
+// routesAfter 按动作算出改完之后要下发的完整列表：set 覆盖，add 并进去，
+// rm 删掉。三种都先解析一遍，顺手去重、规范化，别让 10.1.20.5/22 这种
+// 带主机位的写法混进配置。
+func routesAfter(current []string, action string, args []string) ([]string, error) {
+	if len(args) == 1 && (args[0] == "--clear" || args[0] == "none") {
+		if action != "set" {
+			return nil, fmt.Errorf("清空用 weft routes set --clear")
+		}
+		return nil, nil
+	}
+	if len(args) == 0 {
+		switch action {
+		case "set":
+			return nil, fmt.Errorf("要指定网段：weft routes set 10.1.20.0/22。清空写 weft routes set --clear")
+		case "add":
+			return nil, fmt.Errorf("要指定网段：weft routes add 10.20.6.0/24")
+		default:
+			return nil, fmt.Errorf("要指定网段：weft routes rm 10.20.6.0/24")
+		}
+	}
+
+	want, err := model.ParseRoutes(args)
+	if err != nil {
+		return nil, err
+	}
+	wantList := model.RouteStrings(want)
+
+	switch action {
+	case "set":
+		return wantList, nil
+
+	case "add":
+		merged, err := model.ParseRoutes(append(append([]string(nil), current...), wantList...))
+		if err != nil {
+			return nil, err
+		}
+		return model.RouteStrings(merged), nil
+
+	case "rm":
+		have := map[string]bool{}
+		for _, r := range current {
+			have[r] = true
+		}
+		var missing []string
+		for _, r := range wantList {
+			if !have[r] {
+				missing = append(missing, r)
+			}
+		}
+		if len(missing) > 0 {
+			return nil, fmt.Errorf("没有这条：%s。先 weft routes 看当前通告了什么", strings.Join(missing, "、"))
+		}
+		drop := map[string]bool{}
+		for _, r := range wantList {
+			drop[r] = true
+		}
+		kept := make([]string, 0, len(current))
+		for _, r := range current {
+			if !drop[r] {
+				kept = append(kept, r)
+			}
+		}
+		return kept, nil
+	}
+	return nil, fmt.Errorf("不认识的动作：%s", action)
 }
 
 func flags(args []string) map[string]string {
