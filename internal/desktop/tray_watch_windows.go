@@ -54,6 +54,9 @@ func (u *appUI) rebuildTray() {
 	u.applyTray(false)
 	time.Sleep(300 * time.Millisecond)
 	u.applyTray(true)
+	// 新菜单的状态行和提醒数字要立刻对，不能等下一个 3 秒 tick
+	u.refreshTrayStatus()
+	u.syncAlerts()
 	log.Printf("[ui] 托盘图标已重建")
 }
 
