@@ -357,7 +357,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <li>{{ t('管理页整块消失或提示没配 Key：说明 API Key 无效或过期，去服务端') }} <span class="mono">headscale apikeys create</span> {{ t('换一把。') }}</li>
                 <li>{{ t('ACL 改完不生效：策略是整份替换，确认没覆盖掉别人的规则；保存前先点「校验」。文件模式的策略只能读，改服务器上的文件后执行') }} <span class="mono">systemctl reload headscale</span>。</li>
                 <li> {{ t('看详细日志：') }}<template v-if="isMac">{{ t('终端里跑') }} <span class="mono">{{ t('/Applications/云栈.app/Contents/MacOS/weft --diag') }}</span></template><template v-else>{{ t('在安装目录里用命令行启动') }} <span class="mono">weft.exe --diag</span></template>，<span class="mono">[system]</span> {{ t('开头的是节点日志，会打印每个对端的在线状态和 DERP。') }} </li>
-                <li>{{ t('应用内窗口白屏且地址是 https：多半是自签证书。窗口里会显示「证书校验没通过」，点那页上的「用浏览器打开」；想让窗口自己也能打开，就把内网 CA 装进系统钥匙串并设为信任。') }}</li>
+                <li>{{ t('应用内窗口白屏且地址是 https：多半是证书不被信任。窗口里会显示一页说明和具体原因，点「在浏览器中打开」即可；想让窗口自己也能打开，就把站点根证书导入系统钥匙串并设为信任，再点「重新检测」。') }}</li>
                 <li>{{ t('窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。') }}</li>
               </ul>
             </section>

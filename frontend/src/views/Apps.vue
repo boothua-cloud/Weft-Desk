@@ -388,7 +388,7 @@ function openLabel(a: AppBookmark) {
     </div>
 
     <div v-if="hasHTTPS" class="notice warn" style="margin-bottom:14px">
-      {{ t('有应用用了 HTTPS：证书是自签的话，应用窗口打不开，点开会引导你用系统浏览器。') }}
+      {{ t('列表中有 HTTPS 地址。若站点证书不受系统信任，应用内窗口无法显示页面，打开时会提示改用系统浏览器。') }}
     </div>
 
     <div class="filter-bar">
@@ -545,7 +545,7 @@ function openLabel(a: AppBookmark) {
         </div>
         <button class="btn primary" style="width:100%;height:38px" @click="submit">{{ t('保存') }}</button>
         <div class="notice info" style="margin-top:16px">
-          {{ t('地址支持 100.x IP、MagicDNS 和自定义域名。打开时在本地起反向代理（127.0.0.1 随机端口），系统浏览器按钮也走它，只在云栈运行时有效。') }}
+          {{ t('地址支持 100.x 地址、MagicDNS 名称和自定义域名，由系统路由直接访问，不经过本地代理。') }}
         </div>
       </div>
     </template>

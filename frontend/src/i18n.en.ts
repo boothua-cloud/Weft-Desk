@@ -341,8 +341,8 @@ export const EN: Record<string, Translation> = {
   '有 {n} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍': { one: '{n} app has no icon. Retry it on its own, or wait until the site is up and fetch again', other: '{n} apps have no icon. Retry them on their own, or wait until the sites are up and fetch again' },
   '重试': 'Retry',
   '还有 {n} 个，原因大概同上': { one: '{n} more, probably the same reason', other: '{n} more, probably the same reason' },
-  '有应用用了 HTTPS：证书是自签的话，应用窗口打不开，点开会引导你用系统浏览器。':
-    'Some apps use HTTPS: with a self-signed certificate the in-app window cannot open, and you are pointed at the system browser instead.',
+  '列表中有 HTTPS 地址。若站点证书不受系统信任，应用内窗口无法显示页面，打开时会提示改用系统浏览器。':
+    'The list contains HTTPS addresses. If a site certificate is not trusted by the system, the in-app window cannot display it and you will be offered the system browser instead.',
   '搜索名称 / 地址…': 'Search name / address…',
   '清空条件': 'Clear filters',
   '拖动卡片可以调整顺序': 'Drag cards to reorder',
@@ -384,8 +384,8 @@ export const EN: Record<string, Translation> = {
   '重新抓取': 'Refetch',
   '去掉图标，退回颜色块 + 名字首字': 'Remove the icon and fall back to a color block with initials',
   '清除图标': 'Clear icon',
-  '地址支持 100.x IP、MagicDNS 和自定义域名。打开时在本地起反向代理（127.0.0.1 随机端口），系统浏览器按钮也走它，只在云栈运行时有效。':
-    'Addresses can be 100.x IPs, MagicDNS names or custom domains. Opening starts a local reverse proxy on a random 127.0.0.1 port, which the system-browser button also uses. Only works while Weft is running.',
+  '地址支持 100.x 地址、MagicDNS 名称和自定义域名，由系统路由直接访问，不经过本地代理。':
+    'Addresses may be 100.x addresses, MagicDNS names, or custom domains. They are reached directly through system routing, with no local proxy.',
 
   // ---------- 操作记录 ----------
   '全部结果': 'All results',
@@ -1991,8 +1991,6 @@ export const EN: Record<string, Translation> = {
     'Apps: open from the card, edit or delete from the top right',
   '每张卡片三个动作：':
     'Each card has three actions: ',
-  '（在本地起反向代理，用独立窗口加载，浏览器按钮同样走它）、':
-    ' (starts a local reverse proxy and loads it in its own window; the browser button uses it too),',
   '用系统浏览器打开、':
     'open in the system browser, and ',
   '（按书签里设的方式）、':
@@ -2279,8 +2277,8 @@ export const EN: Record<string, Translation> = {
     'start it from a command line in the install folder:',
   '开头的是节点日志，会打印每个对端的在线状态和 DERP。':
     'lines that start with this are node logs, printing each peer\'s state and DERP.',
-  '应用内窗口白屏且地址是 https：多半是自签证书。窗口里会显示「证书校验没通过」，点那页上的「用浏览器打开」；想让窗口自己也能打开，就把内网 CA 装进系统钥匙串并设为信任。':
-    'A blank in-app window on an https address usually means a self-signed certificate. The window shows a certificate error page; click "Open in browser" there. To make the window itself work, import that internal CA into the system keychain and trust it.',
+  '应用内窗口白屏且地址是 https：多半是证书不被信任。窗口里会显示一页说明和具体原因，点「在浏览器中打开」即可；想让窗口自己也能打开，就把站点根证书导入系统钥匙串并设为信任，再点「重新检测」。':
+    'A blank in-app window on an https address usually means the certificate is not trusted. The window explains the exact reason; click "Open in browser". To use the site inside the window, import the site\'s root certificate into the system keychain, trust it, then click "Check again".',
   '已知边界':
     ' Known limits',
   '只对接 Headscale 的':

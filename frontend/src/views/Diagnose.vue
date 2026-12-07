@@ -428,7 +428,7 @@ watch(reloadTick, () => {
       </div>
 
       <div v-if="!state?.connected" class="notice warn diag-notice">
-        {{ t('还没连上。下面这台机器的自检会说清楚卡在哪一步——是没登录、网卡没建起来，还是服务端根本连不上。') }}
+        {{ t('还没连上。下面的自检会说明卡在哪一步，可能是没有登录、网卡没有建立，也可能是服务端连不上。') }}
       </div>
       <div v-else-if="state?.lastError" class="notice warn diag-notice">
         {{ t('引擎报告：{e}', { e: state.lastError }) }}
@@ -509,7 +509,7 @@ watch(reloadTick, () => {
           <b class="route-verdict" :class="r.tone">{{ r.verdict }}</b>
         </div>
         <div v-if="self.routes.some((r) => !r.known)" class="faint" style="margin-top:8px;font-size:10.5px">
-          {{ t('服务端的设备列表里没找到这几条路由对应的设备，只能按本机看到的情况判断——多半不在同一个账号下，或管理 Key 权限不够。') }}
+          {{ t('服务端的设备列表里没有这几条路由对应的设备，只能按本机情况判断。常见原因是不在同一个账号下，或管理 Key 权限不够。') }}
         </div>
       </div>
 

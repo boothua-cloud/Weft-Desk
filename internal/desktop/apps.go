@@ -94,7 +94,7 @@ func (s *WeftService) FetchAppIcon(id string) (string, error) {
 		a.IconData, a.IconError = data, ""
 		return toJSON(a)
 	}
-	return "", lang.Errf("未找到应用: %s", id)
+	return "", lang.E("没有找到这个应用，它可能已被删除")
 }
 
 // iconErrText 把网络层的英文报错换成人话。前端会把它直接贴在
@@ -199,17 +199,17 @@ func (s *WeftService) ClearAppIcon(id string) error {
 func appTargetURL(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return "", lang.E("书签地址是空的")
+		return "", lang.E("请填写应用地址")
 	}
 	if !strings.Contains(s, "://") {
 		s = "http://" + s
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" {
-		return "", lang.Errf("书签地址无效：%s", raw)
+		return "", lang.Errf("地址格式不正确：%s", raw)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
-		return "", lang.Errf("书签只支持 http / https：%s", raw)
+		return "", lang.Errf("只支持 http 或 https 地址：%s", raw)
 	}
 	return s, nil
 }
@@ -224,14 +224,14 @@ func (s *WeftService) OpenApp(id string) error {
 			continue
 		}
 		if s.app == nil {
-			return lang.Errf("应用窗口尚未就绪")
+			return lang.Errf("应用窗口还没有准备好，请稍后再试")
 		}
 		if model.NormalizeOpenMode(a.OpenMode, a.Browser) == model.OpenModeBrowserTab {
 			return s.OpenInBrowser(id)
 		}
 		return s.openInWindow(a)
 	}
-	return lang.Errf("未找到应用: %s", id)
+	return lang.E("没有找到这个应用，它可能已被删除")
 }
 
 // openInWindow 走应用内 WebView，地址原样加载：TUN 已接管路由，10.x / 100.x
@@ -254,12 +254,15 @@ func (s *WeftService) openInWindow(a model.AppBookmark) error {
 func (s *WeftService) openAppWindow(name, target string) error {
 	// 自签证书在系统 WebView 里只会白屏，开窗前先探一次，有问题直接给说明页
 	if msg := s.tlsProbe(target); msg != "" {
-		html := appLoadingHTML(name)
-		if port := ensureControlServer(s); port > 0 {
-			html = appTLSProblemHTML(name, target, msg, port, ctrlToken)
+		w, err := s.newAppWindow(name, appLoadingHTML(name))
+		if err != nil {
+			return err
 		}
-		_, err := s.newAppWindow(name, html)
-		return err
+		// 说明页上的动作要指回这个窗口（打开浏览器后就把它关掉），
+		// 所以得先有窗口再填内容。
+		port := ensureControlServer(s)
+		w.SetHTML(appTLSProblemHTML(name, target, msg, port, ctrlToken, w.ID()))
+		return nil
 	}
 	w, err := s.newAppWindow(name, appLoadingHTML(name))
 	if err != nil {
@@ -276,7 +279,7 @@ func (s *WeftService) openAppWindow(name, target string) error {
 // newAppWindow 建窗口、挂菜单、居中显示。加载页和证书说明页共用。
 func (s *WeftService) newAppWindow(name, html string) (*application.WebviewWindow, error) {
 	if s.app == nil {
-		return nil, lang.Errf("应用窗口尚未就绪")
+		return nil, lang.Errf("应用窗口还没有准备好，请稍后再试")
 	}
 	// HTML 先给一页本地内容：目标站点在内网，首字节可能要等一两秒，
 	// 直接给 URL 会先白屏一段。直接给 http:// 也有概率被当成资源路径处理。
@@ -288,7 +291,7 @@ func (s *WeftService) newAppWindow(name, html string) (*application.WebviewWindo
 		BackgroundColour: application.NewRGB(244, 246, 249),
 	})
 	if w == nil || w.ID() == 0 {
-		return nil, lang.Errf("创建应用窗口失败")
+		return nil, lang.Errf("窗口创建失败，请重试")
 	}
 	// 页面里塞浮动菜单和右键菜单：刷新 / 缩放 / 钉住 / 检查器 / 关窗
 	s.attachOverlay(w)
@@ -315,7 +318,7 @@ func (s *WeftService) OpenInBrowser(id string) error {
 		_ = s.store.MarkAppOpened(id)
 		return openSystemURL(openURL)
 	}
-	return lang.Errf("未找到应用: %s", id)
+	return lang.E("没有找到这个应用，它可能已被删除")
 }
 
 // openSystemURL 交给系统默认浏览器打开。地址是内网 IP 也能到，

@@ -81,8 +81,9 @@ func ensureControlServer(svc *WeftService) int {
 		// 粘贴：系统 WebView 里 execCommand('paste') 被禁，只能回 Go 侧读剪贴板
 		mux.HandleFunc("/paste", guard(svc.ctrlPaste))
 		mux.HandleFunc("/zoom", guard(svc.ctrlZoom))
-		// 证书说明页上的「用浏览器打开」
+		// 证书说明页上的「用浏览器打开」和「重试」
 		mux.HandleFunc("/browser", guard(svc.ctrlBrowser))
+		mux.HandleFunc("/retry", guard(svc.ctrlRetry))
 
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -102,25 +103,34 @@ func ensureControlServer(svc *WeftService) int {
 
 // windowAction 按窗口 ID 找到目标窗口再执行动作。
 func (s *WeftService) windowAction(id, action string) {
-	if s.app == nil || id == "" {
+	w := s.findWindow(id)
+	if w == nil {
 		return
+	}
+	switch action {
+	case "close":
+		w.Close()
+	case "pin":
+		w.SetAlwaysOnTop(true)
+	case "unpin":
+		w.SetAlwaysOnTop(false)
+	case "devtools":
+		w.OpenDevTools()
+	}
+}
+
+// findWindow 按注入脚本里那个窗口 ID 找窗口。窗口可能已经被用户关掉，
+// 所以调用方一律按「找不到就什么都不做」处理。
+func (s *WeftService) findWindow(id string) application.Window {
+	if s.app == nil || id == "" {
+		return nil
 	}
 	for _, w := range s.app.Window.GetAll() {
-		if fmt.Sprint(w.ID()) != id {
-			continue
+		if fmt.Sprint(w.ID()) == id {
+			return w
 		}
-		switch action {
-		case "close":
-			w.Close()
-		case "pin":
-			w.SetAlwaysOnTop(true)
-		case "unpin":
-			w.SetAlwaysOnTop(false)
-		case "devtools":
-			w.OpenDevTools()
-		}
-		return
 	}
+	return nil
 }
 
 // ctrlNewWindow 给页面里的 target=_blank / window.open 兜底：在云栈里开新窗口，
@@ -128,14 +138,14 @@ func (s *WeftService) windowAction(id, action string) {
 func (s *WeftService) ctrlNewWindow(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.URL.Query().Get("u"))
 	if raw == "" {
-		http.Error(w, lang.T("新窗口地址是空的"), http.StatusBadRequest)
+		http.Error(w, lang.T("缺少要打开的地址"), http.StatusBadRequest)
 		return
 	}
 	// 只放行 http/https：页面能把任意字符串递过来，file:// 会被 WebView
 	// 当本地文件读，javascript: 能直接在当前窗口里执行。
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		http.Error(w, lang.T("只支持打开 http / https 地址"), http.StatusBadRequest)
+		http.Error(w, lang.T("只支持 http 或 https 地址"), http.StatusBadRequest)
 		return
 	}
 	title := strings.TrimSpace(r.URL.Query().Get("n"))
@@ -150,12 +160,14 @@ func (s *WeftService) ctrlNewWindow(w http.ResponseWriter, r *http.Request) {
 }
 
 // ctrlBrowser 把地址交给系统浏览器。证书说明页上的按钮走这里：
-// 页面本身在 WebView 里，点 <a target=_blank> 只会被我们的脚本又收回云栈。
+// 说明页在 WebView 里，点 <a target=_blank> 只会被我们的脚本又收回云栈。
+// 浏览器起来之后说明页就没事干了，顺手把窗口关掉：留着只会是一个白着的框。
 func (s *WeftService) ctrlBrowser(w http.ResponseWriter, r *http.Request) {
-	raw := strings.TrimSpace(r.URL.Query().Get("u"))
+	q := r.URL.Query()
+	raw := strings.TrimSpace(q.Get("u"))
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		http.Error(w, lang.T("只支持打开 http / https 地址"), http.StatusBadRequest)
+		http.Error(w, lang.T("只支持 http 或 https 地址"), http.StatusBadRequest)
 		return
 	}
 	if err := openSystemURL(raw); err != nil {
@@ -163,6 +175,46 @@ func (s *WeftService) ctrlBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte("ok"))
+	// 先让响应发出去再关窗：同步 Close 会把 WebView 拆掉，
+	// 这次请求就成了「打开成功但页面报网络错误」。
+	if id := q.Get("w"); id != "" {
+		go func() {
+			time.Sleep(150 * time.Millisecond)
+			s.windowAction(id, "close")
+		}()
+	}
+}
+
+// ctrlRetry 重新探一次证书。用户可能刚把内网 CA 装进钥匙串，
+// 这时候「重试」应该直接进站点，而不是再开一个窗口。
+// 还是不行就回一句话，说明页留着让人接着装证书。
+func (s *WeftService) ctrlRetry(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	raw := strings.TrimSpace(q.Get("u"))
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		http.Error(w, lang.T("只支持 http 或 https 地址"), http.StatusBadRequest)
+		return
+	}
+	win := s.findWindow(q.Get("w"))
+	if win == nil {
+		http.Error(w, lang.T("窗口已经不在了"), http.StatusNotFound)
+		return
+	}
+	if msg := s.tlsProbe(raw); msg != "" {
+		_, _ = w.Write([]byte("还是不行：" + msg))
+		return
+	}
+	name := strings.TrimSpace(q.Get("n"))
+	if name == "" {
+		name = u.Host
+	}
+	win.SetHTML(appLoadingHTML(name))
+	_, _ = w.Write([]byte("ok"))
+	go func(w application.Window, target string) {
+		time.Sleep(300 * time.Millisecond)
+		w.SetURL(target)
+	}(win, raw)
 }
 
 // ctrlPaste 把系统剪贴板里的文字给页面。WKWebView 里 execCommand('paste')
@@ -201,7 +253,7 @@ func (s *WeftService) ctrlZoom(w http.ResponseWriter, r *http.Request) {
 		if raw := q.Get("z"); raw != "" {
 			v, err := strconv.ParseFloat(raw, 64)
 			if err != nil {
-				http.Error(w, lang.T("缩放值不是数字"), http.StatusBadRequest)
+				http.Error(w, lang.T("缩放比例不是有效数字"), http.StatusBadRequest)
 				return
 			}
 			z = v
