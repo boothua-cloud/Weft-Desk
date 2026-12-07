@@ -341,8 +341,8 @@ export const EN: Record<string, Translation> = {
   '有 {n} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍': { one: '{n} app has no icon. Retry it on its own, or wait until the site is up and fetch again', other: '{n} apps have no icon. Retry them on their own, or wait until the sites are up and fetch again' },
   '重试': 'Retry',
   '还有 {n} 个，原因大概同上': { one: '{n} more, probably the same reason', other: '{n} more, probably the same reason' },
-  '有应用用了 HTTPS：自签证书在应用窗口里会白屏。去服务端编辑弹窗打开「信任内网应用的自签证书」。':
-    'Some apps use HTTPS: a self-signed certificate gives you a blank window. Turn on "Trust self-signed certificates for internal apps" in the server edit dialog.',
+  '有应用用了 HTTPS：证书是自签的话，应用窗口打不开，点开会引导你用系统浏览器。':
+    'Some apps use HTTPS: with a self-signed certificate the in-app window cannot open, and you are pointed at the system browser instead.',
   '搜索名称 / 地址…': 'Search name / address…',
   '清空条件': 'Clear filters',
   '拖动卡片可以调整顺序': 'Drag cards to reorder',
@@ -1234,8 +1234,6 @@ export const EN: Record<string, Translation> = {
   'CA 证书': 'CA certificate',
   '贴了只认这份 CA；留空就不校验证书，能连上但挡不住中间人。caddy 的 CA 在 {caddy}，mkcert 的用 {mkcert} 找。':
     'With a CA pasted here only that CA is trusted. Leave it empty to skip verification: it connects, but cannot stop a man in the middle. The caddy CA is at {caddy}; find mkcert with {mkcert}.',
-  '信任内网应用的自签证书': 'Trust self-signed certificates for internal apps',
-  '应用窗口打开内网 https 站点时不报错': 'Stops errors when the app window opens internal https sites',
   '服务端地址': 'Server address',
   '两把钥匙': 'Two keys',
   '检查一下': 'Check it',
@@ -1999,8 +1997,8 @@ export const EN: Record<string, Translation> = {
     'open in the system browser, and ',
   '（按书签里设的方式）、':
     ' (as set on the bookmark), ',
-  '编辑。 打开方式在表单里选：应用内窗口能置顶，也能跟着应用一起关；浏览器标签是在系统浏览器里开一个普通标签，要用扩展或密码自动填充就选它。 应用是自签 HTTPS 时应用内窗口会白屏，在服务端编辑弹窗里打开「信任内网应用的自签证书」。 反代只在云栈运行期间有效，关掉应用链接就断了。':
-    'Edit. The open mode is picked in the form: an in-app window can stay on top and closes with Weft; a browser tab opens a normal tab in the system browser, pick it when you need extensions or password autofill. A self-signed HTTPS app shows a blank window in-app; switch on "Trust self-signed certificates" in the server dialog. The proxy only lives while Weft runs, so the link dies when the app closes.',
+  '编辑。 打开方式在表单里选：应用内窗口能置顶，也能跟着应用一起关；浏览器标签是在系统浏览器里开一个普通标签，要用扩展或密码自动填充就选它。 应用是自签 HTTPS 时应用内窗口打不开，开窗时会有一页说明，点「用浏览器打开」交给系统浏览器，它会给「继续访问」的入口。':
+    'Edit. The open mode is picked in the form: an in-app window can stay on top and closes with Weft; a browser tab opens a normal tab in the system browser, pick it when you need extensions or password autofill. A self-signed HTTPS app cannot open in-app: the window shows a page whose "Open in browser" button hands it to the system browser, which offers "proceed anyway".',
   '图标是保存时自动从站点抓的：先读页面里的':
     'Icons are fetched from the site when you save: it reads the',
   '， 按声明的尺寸从大到小试，最后才退回':
@@ -2281,8 +2279,8 @@ export const EN: Record<string, Translation> = {
     'start it from a command line in the install folder:',
   '开头的是节点日志，会打印每个对端的在线状态和 DERP。':
     'lines that start with this are node logs, printing each peer\'s state and DERP.',
-  '应用内窗口白屏且地址是 https：打开服务端弹窗里的「信任内网应用的自签证书」，或改用系统浏览器。':
-    'A blank in-app window on an https address means a self-signed certificate: switch on "Trust self-signed certificates" in the server dialog, or open the page in the system browser.',
+  '应用内窗口白屏且地址是 https：多半是自签证书。窗口里会显示「证书校验没通过」，点那页上的「用浏览器打开」；想让窗口自己也能打开，就把内网 CA 装进系统钥匙串并设为信任。':
+    'A blank in-app window on an https address usually means a self-signed certificate. The window shows a certificate error page; click "Open in browser" there. To make the window itself work, import that internal CA into the system keychain and trust it.',
   '已知边界':
     ' Known limits',
   '只对接 Headscale 的':

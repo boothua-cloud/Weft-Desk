@@ -136,7 +136,6 @@ func (c *Config) ModelConfig() model.Config {
 		Hostname:        c.NodeName(),
 		AdvertiseRoutes: c.AdvertiseRoutes,
 		AuthKey:         c.AuthKey,
-		AllowInsecure:   c.AllowInsecure,
 		CACert:          c.CAPem,
 		ControlInsecure: c.AllowInsecure && c.CAPem == "",
 		AutoConnect:     true,

@@ -27,8 +27,7 @@ type Config struct {
 	// ExitNodeServe 让本机当出口节点：把自己的 0.0.0.0/0 通告出去，
 	// 服务端批准后，别人的全部流量从这台机器出去。
 	ExitNodeServe  bool   `json:"exitNodeServe"`
-	AllowInsecure  bool   `json:"allowInsecure"` // 信任内网应用自签 HTTPS 证书
-	AuthKey        string `json:"authKey"`       // 隧道注册用，存钥匙串
+	AuthKey        string `json:"authKey"` // 隧道注册用，存钥匙串
 	AutoConnect    bool   `json:"autoConnect"`
 	AutoReconnect  bool   `json:"autoReconnect"`
 	MinimizeToTray bool   `json:"minimizeToTray"`
@@ -72,14 +71,13 @@ const ConfigVersion = 1
 
 // Profile 是一个 Headscale 服务端的连接配置。
 type Profile struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	ControlPlane  string `json:"controlPlane"`
-	BaseURL       string `json:"baseURL"`
-	Tailnet       string `json:"tailnet"`
-	AuthMode      string `json:"authMode"`
-	AllowInsecure bool   `json:"allowInsecure"`
-	Hostname      string `json:"hostname"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	ControlPlane string `json:"controlPlane"`
+	BaseURL      string `json:"baseURL"`
+	Tailnet      string `json:"tailnet"`
+	AuthMode     string `json:"authMode"`
+	Hostname     string `json:"hostname"`
 	// 服务端是自签证书时的两选一：给 CA，或者干脆不校验。
 	CACert          string `json:"caCert"`
 	ControlInsecure bool   `json:"controlInsecure"`

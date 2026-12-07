@@ -77,7 +77,6 @@ async function save() {
       hostname: '',
       apiKey: apiKey.value.trim(),
       authKey: authKey.value.trim(),
-      allowInsecure: selfSigned.value,
       caCert: '',
       // 打开「自签证书」但没贴 CA：只跳过校验。贴 CA 的路径在设置页的编辑弹窗里
       controlInsecure: selfSigned.value,

@@ -15,7 +15,7 @@ const emit = defineEmits(['refresh', 'notify'])
 const cfg = ref<Config>({
   controlPlane: 'headscale', baseURL: 'https://hs.example.com', tailnet: '-',
   authMode: 'apikey', apiStyle: 'auto', tunnelEngine: 'system', hostname: '',
-  allowInsecure: false, authKey: '',
+  authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
   nameSync: false, previewChannel: false, sshRecord: false,
@@ -29,7 +29,7 @@ const helper = ref<HelperStatus | null>(null)
 const helperBusy = ref(false)
 
 // 服务端列表：多个 Headscale 之间切换
-type ProfileRow = { id: string; name: string; baseURL: string; hostname?: string; allowInsecure?: boolean }
+type ProfileRow = { id: string; name: string; baseURL: string; hostname?: string }
 const profiles = ref<ProfileRow[]>([])
 const activeProfileID = ref('')
 const newProfileName = ref('')

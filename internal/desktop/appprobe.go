@@ -14,7 +14,7 @@ import (
 
 // 应用窗口遇到自签证书只会白屏：WKWebView / WebView2 不给「继续访问」的入口，
 // 页面上也没有任何提示。开窗前先用同一套出站通道握一次手，证书有问题就直接
-// 显示一页说明，告诉用户该去哪儿打开「信任自签证书」，或者改用系统浏览器。
+// 显示一页说明，把用户交给系统浏览器。
 
 // tlsProbe 返回证书问题的说明，没有问题时返回空串。
 // 连不上、超时都不算证书问题，那种情况交给窗口里的代理报错。
@@ -73,7 +73,7 @@ func certProblemText(err error, host string) string {
 }
 
 // appTLSProblemHTML 是证书有问题时窗口里显示的那一页。
-// 两个出口：去服务端设置里打开信任开关，或者用系统浏览器（它会给出「继续访问」）。
+// 出口只有一个：交给系统浏览器，它会给「继续访问」的入口。
 func appTLSProblemHTML(name, target, reason string, port int, token string) string {
 	link := fmt.Sprintf("http://127.0.0.1:%d/browser?t=%s&u=%s",
 		port, url.QueryEscape(token), url.QueryEscape(target))
@@ -94,9 +94,8 @@ a.btn:hover{filter:brightness(.97)}
 <h1>` + htmlEscape(name) + ` 打不开</h1>
 <p class="sub">` + htmlEscape(target) + `</p>
 <div class="reason">` + htmlEscape(reason) + `</div>
-<div class="how">在「服务」里编辑这台机器，打开 <b>信任内网应用的自签证书</b>，
-之后应用会经本机代理访问它，证书校验在云栈这边放宽。<br>
-临时看一眼也可以交给系统浏览器，它会给「继续访问」的入口。</div>
+<div class="how">应用内窗口不认自签证书，也没有「继续访问」的入口，只能交给系统浏览器。<br>
+想让应用内窗口也能打开，就把这台机器的 CA 装进系统钥匙串并设为信任。</div>
 <div class="row">
 <a class="btn primary" href="` + link + `">用浏览器打开</a>
 <a class="btn" href="#" onclick="location.reload();return false">重试</a>

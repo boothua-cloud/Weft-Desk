@@ -69,7 +69,6 @@ type systemTUNEngine struct {
 	// 运行时长以它为准：连接可能是自动拉起的，服务层不一定知道什么时候开始。
 	since time.Time
 	cfg   model.Config
-	proxy *proxyHub
 	// proxyTUN 是本机接管默认路由的那块第三方隧道网卡（clash 之类）。
 	// 连不上服务端时它是第一嫌疑，界面上要说出来。
 	proxyTUN string
@@ -82,12 +81,7 @@ type systemTUNEngine struct {
 
 func newSystemTUNEngine() *systemTUNEngine {
 	// system 模式下出站走系统栈（已被 TUN 接管），这里不再经 netstack。
-	e := &systemTUNEngine{}
-	e.proxy = newProxyHub(func(ctx context.Context, network, addr string) (net.Conn, error) {
-		d := &net.Dialer{Timeout: 10 * time.Second}
-		return d.DialContext(ctx, network, addr)
-	})
-	return e
+	return &systemTUNEngine{}
 }
 
 func newSystemTUNEngineLegacy() *systemTUNEngine { return &systemTUNEngine{} }
@@ -386,25 +380,6 @@ func (e *systemTUNEngine) TailnetPeerUsers() map[string]string {
 	return out
 }
 
-// ResolveURL 原样返回：系统路由已接管，WebView 与任何程序都能直连 100.x。
-// ResolveURL 决定应用窗口最终加载的地址。
-//
-// WKWebView / WebView2 遇到自签证书会直接拒绝导航（没有"继续访问"的入口），
-// 表现就是白屏。开启"信任自签证书"后，把 https 目标改由本地 HTTP 反向代
-// 理承载：WebView 只访问 127.0.0.1，TLS 校验在 Go 侧按开关放宽。
-func (e *systemTUNEngine) ResolveURL(raw string) (string, error) {
-	e.mu.Lock()
-	proxy, insecure := e.proxy, e.cfg.AllowInsecure
-	e.mu.Unlock()
-	if proxy == nil || !insecure {
-		return raw, nil
-	}
-	if !strings.HasPrefix(strings.TrimSpace(raw), "https://") {
-		return raw, nil
-	}
-	return proxy.resolve(raw)
-}
-
 // NetstackDialer 走进程内 userspace 栈，不经过系统路由与 TUN。
 // 用它和 Dialer 做对照，就能判断「不通」是 TUN 层还是网络层。
 func (e *systemTUNEngine) NetstackDialer() dialFunc {
@@ -556,9 +531,6 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	}
 	sn := newSubnetRouter(ifName)
 	e.mu.Lock()
-	if e.proxy != nil {
-		e.proxy.setInsecure(c.AllowInsecure)
-	}
 	e.srv, e.dev, e.router, e.cancel = srv, dev, router, cancel
 	e.subnet = sn
 	e.selfTUN = ifName
@@ -1112,12 +1084,8 @@ func (e *systemTUNEngine) Down() error {
 	e.routes, e.skipped, e.since = nil, nil, time.Time{}
 	e.peerCache = nil
 	e.selfTUN = ""
-	proxy := e.proxy
 	e.mu.Unlock()
 
-	if proxy != nil {
-		proxy.closeAll()
-	}
 	if subnet != nil {
 		subnet.Disable() // 先撤 NAT，再关网卡，别留指向已消失接口的规则
 	}

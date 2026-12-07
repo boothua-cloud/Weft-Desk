@@ -234,13 +234,10 @@ func (s *WeftService) OpenApp(id string) error {
 	return lang.Errf("未找到应用: %s", id)
 }
 
-// openInWindow 走应用内 WebView。
+// openInWindow 走应用内 WebView，地址原样加载：TUN 已接管路由，10.x / 100.x
+// 都能直接到，不需要在中间套一层本地代理。
 func (s *WeftService) openInWindow(a model.AppBookmark) error {
-	raw, err := appTargetURL(a.URL)
-	if err != nil {
-		return err
-	}
-	target, err := s.engine.ResolveURL(raw)
+	target, err := appTargetURL(a.URL)
 	if err != nil {
 		return err
 	}
@@ -253,9 +250,7 @@ func (s *WeftService) openInWindow(a model.AppBookmark) error {
 	return nil
 }
 
-// openAppWindow 按最终地址开一个应用内窗口。target 必须是已经过 ResolveURL
-// 的地址：页面里点出来的新窗口本来就是 127.0.0.1 的代理地址，再过一次
-// ResolveURL 会把它当成新的内网 https 目标又包一层。
+// openAppWindow 按书签里的地址开一个应用内窗口，中间不做任何地址改写。
 func (s *WeftService) openAppWindow(name, target string) error {
 	// 自签证书在系统 WebView 里只会白屏，开窗前先探一次，有问题直接给说明页
 	if msg := s.tlsProbe(target); msg != "" {
@@ -312,12 +307,8 @@ func (s *WeftService) OpenInBrowser(id string) error {
 		if a.ID != id {
 			continue
 		}
-		// 系统浏览器同样走本地代理，避免依赖浏览器自身的路由。
-		raw, err := appTargetURL(a.URL)
-		if err != nil {
-			return err
-		}
-		openURL, err := s.engine.ResolveURL(raw)
+		// 系统浏览器也直连：路由已经在系统里，浏览器自己能到 10.x / 100.x。
+		openURL, err := appTargetURL(a.URL)
 		if err != nil {
 			return err
 		}
@@ -327,8 +318,8 @@ func (s *WeftService) OpenInBrowser(id string) error {
 	return lang.Errf("未找到应用: %s", id)
 }
 
-// openSystemURL 交给系统默认浏览器打开。地址可能是内网 IP，
-// 也可能是本机代理（开了「信任自签证书」时）。
+// openSystemURL 交给系统默认浏览器打开。地址是内网 IP 也能到，
+// 自签证书由浏览器自己给「继续访问」的入口。
 func openSystemURL(raw string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

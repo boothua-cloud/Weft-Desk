@@ -152,7 +152,6 @@ func (s *WeftService) SwitchProfile(id string) error {
 	cfg.BaseURL = target.BaseURL
 	cfg.Tailnet = target.Tailnet
 	cfg.AuthMode = target.AuthMode
-	cfg.AllowInsecure = target.AllowInsecure
 	cfg.CACert = target.CACert
 	cfg.ControlInsecure = target.ControlInsecure
 	if target.Hostname != "" {
@@ -210,7 +209,6 @@ func (s *WeftService) SaveProfile(name string) error {
 			BaseURL:         cfg.BaseURL,
 			Tailnet:         cfg.Tailnet,
 			AuthMode:        cfg.AuthMode,
-			AllowInsecure:   cfg.AllowInsecure,
 			Hostname:        cfg.Hostname,
 			CACert:          cfg.CACert,
 			ControlInsecure: cfg.ControlInsecure,
@@ -276,7 +274,6 @@ func (s *WeftService) DeleteProfile(ctx context.Context, id string) error {
 				cfg.BaseURL = p.BaseURL
 				cfg.Tailnet = p.Tailnet
 				cfg.AuthMode = p.AuthMode
-				cfg.AllowInsecure = p.AllowInsecure
 				cfg.CACert = p.CACert
 				cfg.ControlInsecure = p.ControlInsecure
 				if p.Hostname != "" {
@@ -327,7 +324,6 @@ type profileInput struct {
 	AuthKey         string `json:"authKey"`
 	ClearAPIKey     bool   `json:"clearApiKey"`
 	ClearAuthKey    bool   `json:"clearAuthKey"`
-	AllowInsecure   bool   `json:"allowInsecure"`
 	CACert          string `json:"caCert"`
 	ControlInsecure bool   `json:"controlInsecure"`
 }
@@ -390,7 +386,6 @@ func (s *WeftService) SaveProfileRaw(ctx context.Context, raw string) (string, e
 		BaseURL:         in.BaseURL,
 		Tailnet:         "-",
 		AuthMode:        "apikey",
-		AllowInsecure:   in.AllowInsecure,
 		Hostname:        hostname,
 		CACert:          strings.TrimSpace(in.CACert),
 		ControlInsecure: in.ControlInsecure,
@@ -426,7 +421,6 @@ func (s *WeftService) SaveProfileRaw(ctx context.Context, raw string) (string, e
 	if changedActive {
 		cfg.BaseURL = p.BaseURL
 		cfg.Hostname = p.Hostname
-		cfg.AllowInsecure = p.AllowInsecure
 		cfg.CACert = p.CACert
 		cfg.ControlInsecure = p.ControlInsecure
 		cfg.ControlPlane = p.ControlPlane
@@ -488,7 +482,6 @@ func syncProfileFromConfig(c *model.Config) {
 		c.Profiles[i].BaseURL = c.BaseURL
 		c.Profiles[i].Tailnet = c.Tailnet
 		c.Profiles[i].AuthMode = c.AuthMode
-		c.Profiles[i].AllowInsecure = c.AllowInsecure
 		c.Profiles[i].CACert = c.CACert
 		c.Profiles[i].ControlInsecure = c.ControlInsecure
 		c.Profiles[i].Hostname = c.Hostname

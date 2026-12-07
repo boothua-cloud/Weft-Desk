@@ -12,7 +12,6 @@ import { t } from '../i18n'
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify'])
 const apps = ref<AppBookmark[]>([])
-const allowInsecure = ref(true)
 const hasHTTPS = computed(() => apps.value.some((a) => a.url.trim().toLowerCase().startsWith('https://')))
 const keyword = ref('')
 const groupFilter = ref('')
@@ -388,8 +387,8 @@ function openLabel(a: AppBookmark) {
       </div>
     </div>
 
-    <div v-if="hasHTTPS && !allowInsecure" class="notice warn" style="margin-bottom:14px">
-      {{ t('有应用用了 HTTPS：自签证书在应用窗口里会白屏。去服务端编辑弹窗打开「信任内网应用的自签证书」。') }}
+    <div v-if="hasHTTPS" class="notice warn" style="margin-bottom:14px">
+      {{ t('有应用用了 HTTPS：证书是自签的话，应用窗口打不开，点开会引导你用系统浏览器。') }}
     </div>
 
     <div class="filter-bar">

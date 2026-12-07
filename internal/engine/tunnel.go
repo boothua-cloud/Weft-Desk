@@ -12,16 +12,17 @@ import (
 	"github.com/boothua/weft/internal/model"
 )
 
+// dialFunc 是引擎内统一的拨号签名，和 model.DialFunc 一致。
+type dialFunc = model.DialFunc
+
 // TunnelEngine 是隧道实现的抽象。目前只有系统接管（真实 TUN + 系统路由）一种，
-// 保留接口是为了端口转发、代理与诊断能拿到统一的 Dialer / ResolveURL。
+// 保留接口是为了端口转发与诊断能拿到统一的 Dialer。
 type TunnelEngine interface {
 	Name() string
 	Available() bool
 	Status() (running bool, selfIP, hostname string)
 	Up(c model.Config) error
 	Down() error
-	// ResolveURL 把 tailnet 内地址改写成本机可访问地址。
-	ResolveURL(raw string) (string, error)
 	LoginURL() string
 	// Dialer 给本地端口转发 / SOCKS5 用。
 	Dialer() dialFunc

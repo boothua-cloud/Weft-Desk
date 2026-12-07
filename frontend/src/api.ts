@@ -221,7 +221,6 @@ export interface Config {
   apiStyle: string
   tunnelEngine: string
   hostname: string
-  allowInsecure: boolean
   authKey: string
   autoConnect: boolean
   autoReconnect: boolean

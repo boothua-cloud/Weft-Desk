@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useEsc } from '../esc'
 import { t } from '../i18n'
 
-type Row = { id: string; name: string; baseURL: string; hostname?: string; allowInsecure?: boolean; caCert?: string; controlInsecure?: boolean }
+type Row = { id: string; name: string; baseURL: string; hostname?: string; caCert?: string; controlInsecure?: boolean }
 
 const props = defineProps<{ profile: Row | null }>()
 const emit = defineEmits(['close', 'saved', 'notify'])
@@ -16,7 +16,6 @@ const plainHTTP = computed(() => /^http:\/\//i.test(baseURL.value.trim()))
 const hostname = ref('')
 const apiKey = ref('')
 const authKey = ref('')
-const allowInsecure = ref(false)
 // 服务端是自签证书：贴了 CA 就只认这份 CA，没贴就跳过校验
 const selfSigned = ref(false)
 const caCert = ref('')
@@ -38,7 +37,6 @@ watch(
     name.value = p?.name ?? ''
     baseURL.value = p?.baseURL ?? ''
     hostname.value = p?.hostname ?? ''
-    allowInsecure.value = !!p?.allowInsecure
     caCert.value = p?.caCert ?? ''
     selfSigned.value = !!p?.caCert || !!p?.controlInsecure
     apiKey.value = ''
@@ -104,7 +102,6 @@ async function save() {
       authKey: authKey.value,
       clearApiKey: clearApi.value,
       clearAuthKey: clearAuth.value,
-      allowInsecure: allowInsecure.value,
       caCert: selfSigned.value ? caCert.value.trim() : '',
       controlInsecure: selfSigned.value && !caCert.value.trim(),
     }))
@@ -220,13 +217,6 @@ async function save() {
         </div>
       </section>
 
-      <section class="pf-sec pf-inline">
-        <div style="min-width:0">
-          <span class="pf-switch-title">{{ t('信任内网应用的自签证书') }}</span>
-          <p class="pf-hint" style="margin-top:4px">{{ t('应用窗口打开内网 https 站点时不报错') }}</p>
-        </div>
-        <button class="switch" :class="{ on: allowInsecure }" @click="allowInsecure = !allowInsecure"></button>
-      </section>
 
       <footer class="pf-foot">
         <button class="btn" @click="emit('close')">{{ t('取消') }}</button>

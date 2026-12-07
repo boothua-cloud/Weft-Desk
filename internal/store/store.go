@@ -233,7 +233,6 @@ func (s *Store) GetConfig() (model.Config, error) {
 			BaseURL:         c.BaseURL,
 			Tailnet:         c.Tailnet,
 			AuthMode:        c.AuthMode,
-			AllowInsecure:   c.AllowInsecure,
 			Hostname:        c.Hostname,
 			CACert:          c.CACert,
 			ControlInsecure: c.ControlInsecure,

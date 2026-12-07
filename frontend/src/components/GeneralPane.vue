@@ -11,7 +11,7 @@ const emit = defineEmits<{ (e: 'notify', m: string): void }>()
 const cfg = ref<Config>({
   controlPlane: 'headscale', baseURL: 'https://hs.example.com', tailnet: '-',
   authMode: 'apikey', apiStyle: 'auto', tunnelEngine: 'system', hostname: 'weft',
-  allowInsecure: false, authKey: '',
+  authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
   nameSync: false, previewChannel: false, sshRecord: false,

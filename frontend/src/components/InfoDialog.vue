@@ -237,7 +237,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <img src="/help/apps.png" alt="应用管理" />
                 <figcaption>{{ t('应用管理：卡片上直接打开，右上角可编辑或删') }}</figcaption>
               </figure>
-              <p style="margin-top:10px"> {{ t('每张卡片三个动作：') }}<span class="hl">{{ t('打开') }}</span>{{ t('（按书签里设的方式）、') }} <span class="mono">↗</span> {{ t('用系统浏览器打开、') }}<span class="mono">✎</span> {{ t('编辑。 打开方式在表单里选：应用内窗口能置顶，也能跟着应用一起关；浏览器标签是在系统浏览器里开一个普通标签，要用扩展或密码自动填充就选它。 应用是自签 HTTPS 时应用内窗口会白屏，在服务端编辑弹窗里打开「信任内网应用的自签证书」。 反代只在云栈运行期间有效，关掉应用链接就断了。') }} </p>
+              <p style="margin-top:10px"> {{ t('每张卡片三个动作：') }}<span class="hl">{{ t('打开') }}</span>{{ t('（按书签里设的方式）、') }} <span class="mono">↗</span> {{ t('用系统浏览器打开、') }}<span class="mono">✎</span> {{ t('编辑。 打开方式在表单里选：应用内窗口能置顶，也能跟着应用一起关；浏览器标签是在系统浏览器里开一个普通标签，要用扩展或密码自动填充就选它。 应用是自签 HTTPS 时应用内窗口打不开，开窗时会有一页说明，点「用浏览器打开」交给系统浏览器，它会给「继续访问」的入口。') }} </p>
               <p style="margin-top:8px"> {{ t('图标是保存时自动从站点抓的：先读页面里的') }} <span class="mono">&lt;link rel="icon"&gt;</span>{{ t('， 按声明的尺寸从大到小试，最后才退回') }} <span class="mono">/favicon.ico</span>{{ t('；1×1 的占位图会跳过。 抓歪了直接') }}<span class="hl">{{ t('点卡片上的图标') }}</span>{{ t('重抓这一张，图标右上角出现橙点说明上次没抓到， 鼠标停上去能看到原因。') }} </p>
               <p style="margin-top:8px"> {{ t('工具栏两个按钮分工不同：') }}<span class="hl">{{ t('补齐图标') }}</span> {{ t('只补还没有图标的，') }} <span class="hl">{{ t('重抓全部') }}</span> {{ t('连已经有图标的也按站点重来一遍。批量抓完如果有没抓到的， 上方出现一条黄条，逐个写着原因，每条右边有') }} <span class="hl">{{ t('重试') }}</span>{{ t('。 抓不到的留色块加名字首字；不想要图标了，在编辑抽屉里点') }} <span class="hl">{{ t('清除图标') }}</span>。
               </p>
@@ -357,7 +357,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <li>{{ t('管理页整块消失或提示没配 Key：说明 API Key 无效或过期，去服务端') }} <span class="mono">headscale apikeys create</span> {{ t('换一把。') }}</li>
                 <li>{{ t('ACL 改完不生效：策略是整份替换，确认没覆盖掉别人的规则；保存前先点「校验」。文件模式的策略只能读，改服务器上的文件后执行') }} <span class="mono">systemctl reload headscale</span>。</li>
                 <li> {{ t('看详细日志：') }}<template v-if="isMac">{{ t('终端里跑') }} <span class="mono">{{ t('/Applications/云栈.app/Contents/MacOS/weft --diag') }}</span></template><template v-else>{{ t('在安装目录里用命令行启动') }} <span class="mono">weft.exe --diag</span></template>，<span class="mono">[system]</span> {{ t('开头的是节点日志，会打印每个对端的在线状态和 DERP。') }} </li>
-                <li>{{ t('应用内窗口白屏且地址是 https：打开服务端弹窗里的「信任内网应用的自签证书」，或改用系统浏览器。窗口里如果直接显示了「证书校验没通过」，照那页上的两个按钮办就行。') }}</li>
+                <li>{{ t('应用内窗口白屏且地址是 https：多半是自签证书。窗口里会显示「证书校验没通过」，点那页上的「用浏览器打开」；想让窗口自己也能打开，就把内网 CA 装进系统钥匙串并设为信任。') }}</li>
                 <li>{{ t('窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。') }}</li>
               </ul>
             </section>

@@ -47,7 +47,10 @@ func TestAppTLSProblemHTMLEscapes(t *testing.T) {
 	if !strings.Contains(html, "127.0.0.1:1234/browser?t=tok") {
 		t.Errorf("说明页里的浏览器按钮没带控制端点或令牌: %s", html)
 	}
-	if !strings.Contains(html, "信任内网应用的自签证书") {
-		t.Error("说明页没告诉用户该打开哪个开关")
+	if !strings.Contains(html, "用浏览器打开") {
+		t.Error("说明页没给系统浏览器那条路")
+	}
+	if strings.Contains(html, "信任内网应用的自签证书") {
+		t.Error("反代和信任开关都去掉了，说明页不该再提")
 	}
 }
