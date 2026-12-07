@@ -73,6 +73,9 @@ type Runner struct {
 	lastErr  string
 	running  bool
 
+	// saveMu 串行化落盘，避免两个请求同时写同一个配置文件
+	saveMu sync.Mutex
+
 	upMu   sync.Mutex
 	ctlSrv *http.Server
 	ctlLn  net.Listener
@@ -212,18 +215,18 @@ func (r *Runner) applyForwards() error {
 func (r *Runner) SetForwards(rules []model.ForwardRule) error {
 	r.mu.Lock()
 	r.forwards = append([]model.ForwardRule(nil), rules...)
+	r.cfg.Forwards = append([]model.ForwardRule(nil), rules...)
 	r.mu.Unlock()
 	if err := r.applyForwards(); err != nil {
 		return err
 	}
-	r.cfg.Forwards = rules
-	return r.cfg.Save(r.cfgPath)
+	return r.save()
 }
 
 // SetAdvertise 换掉本机对外通告的子网。和桌面版同一套顺序：先让引擎按新
 // 列表重下偏好（在跑就当场生效，没在跑只更新内存），成功后再落盘。
 //
-// 服务端那边还要批准一次，不批准的话对端拿不到这段路由——这一步在服务器上，
+// 服务端那边还要批准一次，不批准的话对端拿不到这段路由，这一步在服务器上，
 // 这里只能把话写在返回之后。
 func (r *Runner) SetAdvertise(routes []string) error {
 	ps, err := model.ParseRoutes(routes)
@@ -237,13 +240,28 @@ func (r *Runner) SetAdvertise(routes []string) error {
 	r.mu.Lock()
 	r.cfg.AdvertiseRoutes = list
 	r.mu.Unlock()
-	return r.cfg.Save(r.cfgPath)
+	return r.save()
+}
+
+// save 把配置落盘。先加锁拷一份快照再写文件：两个请求同时改配置时，
+// 直接在原对象上序列化会和另一个请求的写入撞在一起，也会互相覆盖半份文件。
+func (r *Runner) save() error {
+	r.mu.RLock()
+	snap := *r.cfg
+	snap.AdvertiseRoutes = append([]string(nil), r.cfg.AdvertiseRoutes...)
+	snap.Forwards = append([]model.ForwardRule(nil), r.cfg.Forwards...)
+	r.mu.RUnlock()
+
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
+	return snap.Save(r.cfgPath)
 }
 
 func (r *Runner) Status() Status {
 	r.mu.RLock()
 	running, started, lastErr := r.running, r.started, r.lastErr
 	forwards := append([]model.ForwardRule(nil), r.forwards...)
+	advertise := append([]string(nil), r.cfg.AdvertiseRoutes...)
 	r.mu.RUnlock()
 
 	_, ip, host := r.eng.Status()
@@ -256,7 +274,7 @@ func (r *Runner) Status() Status {
 		Running:    running,
 		SelfIP:     ip,
 		Hostname:   host,
-		Advertise:  append([]string(nil), r.cfg.AdvertiseRoutes...),
+		Advertise:  advertise,
 		Control:    r.cfg.Control,
 		Listen:     r.cfg.listen(),
 		ConfigPath: r.cfgPath,
@@ -289,6 +307,10 @@ func (r *Runner) Status() Status {
 	}
 	if st.Forwards == nil {
 		st.Forwards = []model.ForwardRule{}
+	}
+	if st.Advertise == nil {
+		// 清空之后 JSON 里给 []，别给 null，不然调用方还得区分两种「没有」
+		st.Advertise = []string{}
 	}
 	if st.Peers == nil {
 		st.Peers = []Peer{}

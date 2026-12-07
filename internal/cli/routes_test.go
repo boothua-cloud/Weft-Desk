@@ -174,3 +174,14 @@ func TestCmdRoutesEndToEnd(t *testing.T) {
 		t.Fatalf("报错时不该改列表：%v", served)
 	}
 }
+
+// 手写的配置里可能带主机位，rm 要认得出是同一段
+func TestRoutesAfterRmNormalizesCurrent(t *testing.T) {
+	got, err := routesAfter([]string{"10.1.20.5/22"}, "rm", []string{"10.1.20.0/22"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("应该删干净，得到 %v", got)
+	}
+}

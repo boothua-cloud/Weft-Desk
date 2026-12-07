@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 )
 
@@ -112,4 +113,28 @@ func TestRoutesEndpoint(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("无 token 应该 401，实际 %d", resp.StatusCode)
 	}
+}
+
+// /v1/status 会被 CLI 和界面轮询，改路由是另一个请求。两条路同时读写的
+// 只有 cfg.AdvertiseRoutes 这一个切片，加锁范围不对就会踩到。
+func TestStatusAndSetAdvertiseConcurrent(t *testing.T) {
+	r, _ := newTestRunner(t)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			r.Status()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 50; i++ {
+			if err := r.SetAdvertise([]string{"10.1.20.0/22"}); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	}()
+	wg.Wait()
 }

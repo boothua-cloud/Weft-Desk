@@ -712,12 +712,19 @@ func routesAfter(current []string, action string, args []string) ([]string, erro
 	}
 	wantList := model.RouteStrings(want)
 
+	// 配置可能是手写的，里面留着 10.1.20.5/22 这种带主机位的写法。
+	// 先归一化再比对，否则 rm 会认不出同一段。
+	base := current
+	if ps, err := model.ParseRoutes(current); err == nil {
+		base = model.RouteStrings(ps)
+	}
+
 	switch action {
 	case "set":
 		return wantList, nil
 
 	case "add":
-		merged, err := model.ParseRoutes(append(append([]string(nil), current...), wantList...))
+		merged, err := model.ParseRoutes(append(append([]string(nil), base...), wantList...))
 		if err != nil {
 			return nil, err
 		}
@@ -725,7 +732,7 @@ func routesAfter(current []string, action string, args []string) ([]string, erro
 
 	case "rm":
 		have := map[string]bool{}
-		for _, r := range current {
+		for _, r := range base {
 			have[r] = true
 		}
 		var missing []string
@@ -741,8 +748,8 @@ func routesAfter(current []string, action string, args []string) ([]string, erro
 		for _, r := range wantList {
 			drop[r] = true
 		}
-		kept := make([]string, 0, len(current))
-		for _, r := range current {
+		kept := make([]string, 0, len(base))
+		for _, r := range base {
 			if !drop[r] {
 				kept = append(kept, r)
 			}
