@@ -222,7 +222,7 @@ async function exportCSV() {
           <template v-if="verify.brokenTime"> · {{ fmtWhen(verify.brokenTime) }}</template>
         </small>
       </div>
-      <span v-if="verify.anchor" class="chain-note" :title="t('更早的记录已按保留策略裁掉，锚点留着以便接续校验')">
+      <span v-if="verify.anchor" class="chain-note" :title="t('更早的记录已按保留策略清理，保留锚点以便接续校验')">
         {{ t('更早的记录已裁剪') }}
       </span>
       <button class="btn ghost sm" @click="openRetention = !openRetention">{{ t('保留策略') }}</button>

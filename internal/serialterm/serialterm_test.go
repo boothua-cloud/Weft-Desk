@@ -39,8 +39,8 @@ func TestDisplayName(t *testing.T) {
 // 出错文案要按「被占用 / 被拔了 / 没权限」分开，这三种用户要做的事完全不同。
 func TestDescribeOpenErr(t *testing.T) {
 	cases := []struct{ msg, want string }{
-		{"open /dev/cu.usbserial: resource busy", "被别的程序占着"},
-		{"open COM3: Access is denied.", "被别的程序占着"},
+		{"open /dev/cu.usbserial: resource busy", "已被其他程序占用"},
+		{"open COM3: Access is denied.", "已被其他程序占用"},
 		{"open /dev/cu.x: no such file or directory", "设备可能被拔了"},
 		{"open /dev/ttyUSB0: permission denied", "dialout"},
 	}

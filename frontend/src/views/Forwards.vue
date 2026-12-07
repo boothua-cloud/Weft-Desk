@@ -178,7 +178,7 @@ function fmtBytes(n?: number): string {
         <span class="faint">|</span>
         <span style="font-size:11.5px">SOCKS5</span>
         <button class="switch" :class="{ on: view?.socksEnabled }" :disabled="view?.bind === '0.0.0.0'"
-                :title="view?.bind === '0.0.0.0' ? t('监听范围是「同网段可达」时不能开：代理没有认证，等于把 tailnet 借给同网段的任何人') : ''"
+                :title="view?.bind === '0.0.0.0' ? t('监听范围为「同网段可达」时不可开启：代理没有认证，同网段内任何人都能使用') : ''"
                 @click="setOptions({ socksEnabled: !view?.socksEnabled })"></button>
         <input class="input" type="number" style="width:90px" :value="view?.socksPort" @change="(e: any) => setOptions({ socksPort: Number(e.target.value) || 1080 })" />
         <span class="faint">|</span>
@@ -240,7 +240,7 @@ function fmtBytes(n?: number): string {
               </div>
             </td>
           </tr>
-          <tr v-if="!(view?.rules ?? []).length"><td colspan="7" class="empty">{{ t('没有转发规则') }}</td></tr>
+          <tr v-if="!(view?.rules ?? []).length"><td colspan="7" class="empty">{{ t('暂无转发规则') }}</td></tr>
         </tbody>
       </table>
     </div>

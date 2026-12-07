@@ -442,7 +442,7 @@ function close() {
       <!-- 历史 -->
       <div v-else-if="historyOpen" class="ai-history">
         <p class="ai-h">{{ t('最近的对话') }}</p>
-        <p v-if="!sessions.length" class="ai-p">{{ t('还没有对话。问一句就开始。') }}</p>
+        <p v-if="!sessions.length" class="ai-p">{{ t('暂无对话记录。') }}</p>
         <button v-for="s in sessions" :key="s.id" class="ai-hist-row" @click="loadSession(s.id)">
           <span class="ai-hist-t">{{ s.title || t('未命名') }}</span>
           <small>{{ fmtAt(s.at) }} · {{ t('{n} 条', { n: s.count }) }}</small>
@@ -539,7 +539,7 @@ function close() {
         <span class="ai-out-hint">{{ t('只有点发送才会发出去') }}</span>
       </div>
       <div v-if="ledgerOpen" class="ai-ledger">
-        <p v-if="!ledger.length" class="ai-p">{{ t('还没有外发记录') }}</p>
+        <p v-if="!ledger.length" class="ai-p">{{ t('暂无外发记录') }}</p>
         <div v-for="l in ledger" :key="l.id" class="ai-ledger-row">
           <span>{{ fmtAt(l.at) }}</span>
           <span>{{ l.fields || t('仅问题') }}</span>
@@ -566,7 +566,7 @@ function close() {
 
       <div class="ai-input-wrap">
         <textarea ref="inputEl" v-model="input" class="ai-input ta" rows="1" spellcheck="false"
-                  :placeholder="status?.hasKey ? t('问点什么，比如「db-01 为什么连不上」') : t('先填一把 API Key')"
+                  :placeholder="status?.hasKey ? t('输入问题，例如「db-01 为什么连不上」') : t('先填一把 API Key')"
                   @keydown="onKey" @input="resizeInput" />
         <button class="ai-send" :disabled="!canSend" :title="t('发送')" @click="send()">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"

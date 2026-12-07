@@ -216,7 +216,7 @@ func (s *WeftService) SshScanConfig() (string, error) {
 	entries, err := sshcfg.Read(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return "", lang.Errf("没找到 %s。要是配置放在别处，可以手动新建一台", path)
+			return "", lang.Errf("没有找到 %s。如果配置在其他位置，可以手动新建一台", path)
 		}
 		return "", lang.Errf("读不了 %s：%v", path, err)
 	}
@@ -428,7 +428,7 @@ func (s *WeftService) checkViaChain(h model.SshHost) error {
 		byID[x.ID] = x
 	}
 	if _, ok := byID[h.ViaHostID]; !ok {
-		return lang.E("选的跳板机已经不在了，刷新一下清单再选")
+		return lang.E("所选跳板机已不存在，请刷新清单后重新选择")
 	}
 	seen := map[string]bool{}
 	if h.ID != "" {

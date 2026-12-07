@@ -136,10 +136,10 @@ export const EN: Record<string, Translation> = {
   '开机自动连接': 'Connect on launch',
   '打开云栈就把隧道建起来，不用再点一次': 'Bring the tunnel up as soon as Weft opens',
   '断线自动重连': 'Reconnect automatically',
-  '网络换了或者服务端抖一下，掉了自己接回去': 'Recover after a network change or a blip on the server',
+  '网络变化或服务端重启后会自动重连': 'Recover after a network change or a blip on the server',
   '托盘图标已显示': 'Tray icon shown',
   '托盘图标已隐藏': 'Tray icon hidden',
-  '这些偏好只存本机，拨一下就保存，跟服务端和隧道配置没有关系。':
+  '这些偏好仅保存在本机，修改后立即生效，不与服务端和隧道配置同步。':
     'These preferences stay on this machine and save instantly. They are separate from the server and tunnel settings.',
 
   // ---------- 关于 ----------
@@ -330,9 +330,9 @@ export const EN: Record<string, Translation> = {
   '已在新窗口打开 ': 'Opened in a new window: ',
   '打开失败：': 'Could not open: ',
   '共 {n} 个内网应用 · 书签保存在本地 SQLite': { one: '{n} internal app · bookmarks live in local SQLite', other: '{n} internal apps · bookmarks live in local SQLite' },
-  '给还没有图标的书签抓一遍，抓不到就留着色块': 'Fetch icons for bookmarks that have none. If it fails, the color block stays',
+  '为缺少图标的书签抓取图标，失败时保留色块': 'Fetch icons for bookmarks that have none. If it fails, the color block stays',
   '抓取中…': 'Fetching…',
-  '包括已经有图标的，全部按站点重新抓一遍': 'Includes bookmarks that already have an icon. Refetch every one from its site',
+  '包含已有图标，按站点全部重新抓取': 'Includes bookmarks that already have an icon. Refetch every one from its site',
   '重抓全部': 'Refetch all',
   '补齐图标 ({n})': 'Fill in icons ({n})',
   '扫描中…': 'Scanning…',
@@ -346,7 +346,7 @@ export const EN: Record<string, Translation> = {
   '搜索名称 / 地址…': 'Search name / address…',
   '清空条件': 'Clear filters',
   '拖动卡片可以调整顺序': 'Drag cards to reorder',
-  '点一下重新抓取图标': 'Click to refetch the icon',
+  '点击重新抓取图标': 'Click to refetch the icon',
   '用系统浏览器打开': 'Open in the system browser',
   '浏览器': 'Browser',
   '浏览器打开': 'Open in browser',
@@ -363,7 +363,7 @@ export const EN: Record<string, Translation> = {
   '名称 · 地址 · 分组 · 图标': 'Name · address · group · icon',
   '扫到的服务': 'Scanned services',
   '重新扫描': 'Rescan',
-  '扫的是 tailnet 里在线设备的常见端口，每台一次。点一下就能用： 网页类加进应用书签，其余加成端口转发。':
+  '扫的是 tailnet 里在线设备的常见端口，每台一次。点击即可用： 网页类加进应用书签，其余加成端口转发。':
     'Scans common ports on devices that are online in your tailnet, once per device. Click a result to use it: web services become app bookmarks, everything else becomes a port forward.',
   '正在扫 {done} / {total} 台': 'Scanning {done} of {total}',
   '还没扫过，点「重新扫描」开始。': 'Nothing scanned yet. Click Rescan to start.',
@@ -379,10 +379,10 @@ export const EN: Record<string, Translation> = {
   '图标': 'Icon',
   '已从站点抓到图标': 'Icon fetched from the site',
   '保存后自动抓取；抓不到就用下面的颜色和名字首字': 'Fetched after saving. If that fails, the color and initials below are used',
-  '按站点重新抓一遍': 'Refetch from the site',
-  '先保存，再抓图标': 'Save first, then fetch the icon',
+  '按站点重新抓取': 'Refetch from the site',
+  '请先保存，再抓取图标': 'Save first, then fetch the icon',
   '重新抓取': 'Refetch',
-  '去掉图标，退回颜色块 + 名字首字': 'Remove the icon and fall back to a color block with initials',
+  '移除图标，改用色块和名称首字': 'Remove the icon and fall back to a color block with initials',
   '清除图标': 'Clear icon',
   '地址支持 100.x 地址、MagicDNS 名称和自定义域名，由系统路由直接访问，不经过本地代理。':
     'Addresses may be 100.x addresses, MagicDNS names, or custom domains. They are reached directly through system routing, with no local proxy.',
@@ -420,7 +420,7 @@ export const EN: Record<string, Translation> = {
   '链断在第 {n} 条': 'Chain breaks at entry {n}',
   '每条都带着上一条的摘要，改动或删除任意一行都会在这里暴露':
     'Each entry carries the digest of the one before it, so any edit or deletion shows up here',
-  '更早的记录已按保留策略裁掉，锚点留着以便接续校验':
+  '更早的记录已按保留策略清理，保留锚点以便接续校验':
     'Older entries were trimmed by the retention policy; the anchor is kept so the chain still verifies',
   '更早的记录已裁剪': 'Older entries trimmed',
   '保留策略': 'Retention',
@@ -508,7 +508,7 @@ export const EN: Record<string, Translation> = {
   '转发引擎': 'Forwarding engine',
   '已停止': 'Stopped',
   '已启动': 'Started',
-  '监听范围是「同网段可达」时不能开：代理没有认证，等于把 tailnet 借给同网段的任何人':
+  '监听范围为「同网段可达」时不可开启：代理没有认证，同网段内任何人都能使用':
     'Cannot be on while listening on the local network: the proxy has no authentication, which hands your tailnet to anyone there',
   '连接后自动启动': 'Start after connecting',
   '监听范围': 'Listen on',
@@ -534,7 +534,7 @@ export const EN: Record<string, Translation> = {
   '禁用': 'Disable',
   '启用': 'Enable',
   '命令': 'Command',
-  '没有转发规则': 'No forward rules',
+  '暂无转发规则': 'No forward rules',
   '编辑规则': 'Edit rule',
   '生产数据库': 'Production database',
   '经由服务器': 'Route through',
@@ -560,7 +560,7 @@ export const EN: Record<string, Translation> = {
 
   // ---------- 子网路由 ----------
   '读取设备失败：': 'Could not load devices: ',
-  '服务端连不上，先恢复连接再改': 'Can\'t reach the server. Reconnect, then try again',
+  '服务端连接不可用，请先恢复连接再改': 'Can\'t reach the server. Reconnect, then try again',
   '已批准 ': 'Approved ',
   '已撤销 ': 'Reverted ',
   '{name}：{list}': '{name}: {list}',
@@ -583,7 +583,7 @@ export const EN: Record<string, Translation> = {
   '批准选中': 'Approve selected',
   '撤销选中（{n}）': 'Revert selected ({n})',
   '撤销选中': 'Revert selected',
-  '服务端连不上，先恢复连接': 'Can\'t reach the server. Reconnect first',
+  '服务端连接不可用，请先恢复连接': 'Can\'t reach the server. Reconnect first',
   '上次': 'Last',
   '取消全选': 'Clear selection',
   '选中当前列表': 'Select all shown',
@@ -608,7 +608,7 @@ export const EN: Record<string, Translation> = {
   '丢包': 'Loss',
   '{n} 次 · 每 2 秒': { one: '{n} sample · every 2s', other: '{n} samples · every 2s' },
   '请选择': 'Select',
-  '没有可选项': 'No options',
+  '暂无可选项': 'No options',
   '已清掉这个键位，动作还能从按钮和搜索面板执行': 'Cleared. The action still runs from buttons and the command palette',
   '要带 Ctrl 或 ⌘。光按字母会和打字抢键': 'Include Ctrl or ⌘. A bare letter would fight with typing',
   '{chord} 已经给了「{label}」，先换掉那边': '{chord} is already assigned to "{label}". Clear that one first',
@@ -737,7 +737,7 @@ export const EN: Record<string, Translation> = {
   '实时数据': 'Live data',
 
   // ---------- 服务端管理 · 表格与表单 ----------
-  '给没有 IP 的节点补分配地址。正常注册都有 IP，一般不用点':
+  '为没有 IP 的节点分配地址。正常注册的节点都有 IP，通常不需要执行':
     'Assign addresses to nodes that have none. Normal registrations already have one, so you rarely need this',
   '同步节点 IP': 'Sync node IPs',
   '手动添加节点': 'Add node manually',
@@ -780,7 +780,7 @@ export const EN: Record<string, Translation> = {
   '点右上角「新建授权 Key」生成一个': 'Click New auth key in the top right',
   '前缀': 'Prefix',
   '最后使用': 'Last used',
-  '当前正在用的这把不能批量处理': 'The key currently in use cannot be batch processed',
+  '当前正在使用的 Key 不能批量处理': 'The key currently in use cannot be batch processed',
   '立即作废，正在使用该 Key 的客户端会失去管理权限': 'Voids right away. Clients using this key lose admin access',
   '没有符合条件的 API Key': 'No API keys match',
   '还没有 API Key': 'No API keys yet',
@@ -822,7 +822,7 @@ export const EN: Record<string, Translation> = {
     'A CLI or OIDC login produces an Auth ID that you approve or reject here.',
   '用 headscale nodes list 查看': 'Find it with headscale nodes list',
   '或用 Auth ID 直接注册到成员': 'Or register straight to a member with an Auth ID',
-  '调试接口，直接在后端建一个节点记录，不跑真实客户端。':
+  '调试接口：直接在后端创建节点记录，不运行真实客户端。':
     'Debug endpoint: creates a node record on the server without running a real client.',
   '节点名': 'Node name',
   '路由（逗号分隔，可空）': 'Routes (comma separated, optional)',
@@ -851,8 +851,8 @@ export const EN: Record<string, Translation> = {
   '没抓到「{name}」的图标：': 'Could not fetch the icon for "{name}": ',
   '「{name}」改回色块图标': '"{name}" is back to a color block',
   '{n} / {n2} 个应用': '{n} / {n2} apps',
-  '上次没抓到：{iconError}\n点一下重新抓取': 'Last attempt failed: {iconError}\nClick to try again',
-  '上次没抓到：{iconError}': 'Last attempt failed: {iconError}',
+  '上次抓取失败：{iconError}\n点击重新抓取': 'Last attempt failed: {iconError}\nClick to try again',
+  '上次抓取失败：{iconError}': 'Last attempt failed: {iconError}',
   '已导出到 {path}': 'Exported to {path}',
   '开始发送 {count} 个文件': 'Sending {count} files',
   '发送失败：{error}': 'Send failed: {error}',
@@ -920,7 +920,7 @@ export const EN: Record<string, Translation> = {
   '已放行（对端回了拒绝）': 'Allowed, but the peer refused',
   '没读到规则': 'Could not read the rules',
   '放行了': 'Allowed',
-  '规则里没有这条': 'No such rule',
+  '规则中没有这一条': 'No such rule',
   '判不了：': 'Cannot tell: ',
   '规则里有客户端算不出来的写法': 'The rules use syntax the client cannot evaluate',
   '云栈 诊断  {at}': 'Weft diagnostics  {at}',
@@ -977,8 +977,8 @@ export const EN: Record<string, Translation> = {
   '这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。':
     'No other devices in this tailnet yet. Peers show up here once they come online.',
   ' · 上次 {at}': ' · last {at}',
-  '每 2 秒探一次，看延迟和丢包随时间怎么变': 'Pings every 2 seconds to show how latency and loss change over time',
-  '设备离线，探不出东西': 'Device is offline, nothing to measure',
+  '每 2 秒探测一次，观察延迟与丢包的变化': 'Pings every 2 seconds to show how latency and loss change over time',
+  '设备离线，无法探测': 'Device is offline, nothing to measure',
   '停止采样': 'Stop sampling',
   '延迟曲线': 'Latency',
   '检查': 'Check',
@@ -1000,14 +1000,14 @@ export const EN: Record<string, Translation> = {
   // ---------- ACL · 校验与保存 ----------
   '读取中…': 'Loading…',
   '读不到线上策略：{reason}': 'Could not read the live policy: {reason}',
-  '服务端连不上，先恢复连接再保存': 'Can\'t reach the server. Reconnect, then save',
+  '服务端连接不可用，请先恢复连接再保存': 'Can\'t reach the server. Reconnect, then save',
   '这条没改到，可能刚才已经被别处改过': 'This change did not apply. Something else may have changed it meanwhile',
   '读取 ACL 失败：': 'Could not load ACL: ',
   '这份策略没法用表单打开：': 'This policy cannot open in the form view: ',
   '格式化失败：': 'Could not format: ',
   '已格式化。注释和尾逗号没了，保存过去是纯 JSON。':
     'Formatted. Comments and trailing commas are gone, so what gets saved is plain JSON.',
-  '服务端过了，但源码写法不规范：{hints}。点「格式化」修一下。':
+  '服务端已接受，但源码格式不规范：{hints}。请点「格式化」修正。':
     'The server accepted it, but the source is non-standard: {hints}. Click Format to fix it.',
   '服务端过了，本地还有 {localErr} 处错误，多为组/标签引用对不上。':
     'The server accepted it, but {localErr} local errors remain, mostly group or tag references that do not resolve.',
@@ -1236,7 +1236,7 @@ export const EN: Record<string, Translation> = {
     'With a CA pasted here only that CA is trusted. Leave it empty to skip verification: it connects, but cannot stop a man in the middle. The caddy CA is at {caddy}; find mkcert with {mkcert}.',
   '服务端地址': 'Server address',
   '两把钥匙': 'Two keys',
-  '检查一下': 'Check it',
+  '连通检查': 'Check it',
   '填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。':
     'Enter the Headscale address, usually something like https://headscale.example.com. Ask your admin if unsure.',
   '都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。':
@@ -1314,7 +1314,7 @@ export const EN: Record<string, Translation> = {
   '密码登录': 'Password',
   '私钥登录': 'Private key',
   '已保存，留空表示不改': 'Saved. Leave empty to keep it',
-  '现在不填也行，第一次连的时候会问': 'You can leave it now; you will be asked on the first connection',
+  '可暂不填写，首次连接时会询问': 'You can leave it now; you will be asked on the first connection',
   '用文件': 'From file',
   '粘贴内容': 'Paste',
   '选择': 'Choose',
@@ -1511,9 +1511,9 @@ export const EN: Record<string, Translation> = {
   '已有': 'Already added',
   '需手动': 'Needs work',
   '经': 'via',
-  'config 里写了 ProxyJump，导入后经这台机器连':
+  '配置中包含 ProxyJump，导入后将通过这台机器连接':
     'ProxyJump in your config. It will connect through this host',
-  'config 里写了 ProxyJump，但那台机器不在清单里，导入后要自己选一台跳板机':
+  '配置中包含 ProxyJump，但该机器不在清单中，导入后需要手动选择跳板机':
     'ProxyJump in your config, but that host is not in your list. Pick a jump host after importing',
   '私钥路径按本机保存，配置不会跟着同步': 'Key paths stay on this machine and are not synced',
   '导入中…': 'Importing…',
@@ -1523,7 +1523,7 @@ export const EN: Record<string, Translation> = {
   'SSH 或串口': 'SSH or serial',
   'SSH 服务器': 'SSH server',
   '选一种连接方式，填完就能连': 'Pick a connection type and fill in the details',
-  '点一下编辑': 'Click to edit',
+  '点击编辑': 'Click to edit',
   '复制成新的连接': 'Copy as a new connection',
   '已复制为「{name}」': 'Copied as "{name}"',
   '地址是空的': 'Address is empty',
@@ -1631,8 +1631,8 @@ export const EN: Record<string, Translation> = {
   '这一类这次不搬，打开左边的开关才参与。': 'This category is skipped. Turn on its switch on the left to include it.',
   '本机还没有这一类数据。': 'Nothing in this category here yet.',
   '没找到匹配的条目。': 'No matching entries.',
-  '点一下藏起来': 'Click to hide',
-  '点一下显示': 'Click to show',
+  '点击藏起来': 'Click to hide',
+  '点击显示': 'Click to show',
   '换一个': 'New code',
   '对方按这个端口连过来': 'They connect to this port',
   '隧道连上后才开放': 'Opens once the tunnel is up',
@@ -1793,7 +1793,7 @@ export const EN: Record<string, Translation> = {
     'A fresh install opens a ',
   '三步向导':
     'three-step wizard',
-  '：服务地址、两把钥匙、测一下接口通不通。 可以随时点「跳过」——跳过一次就不再自动出现，之后想重跑，按':
+  '：服务地址、两把钥匙、测一下接口通不通。 可以随时点「跳过」：跳过一次后不再自动出现，之后想重跑，按':
     ': server address, two keys, and a reachability test. Skip it whenever you like; once skipped it stops showing up, and to run it again press',
   '搜「初始化向导」。 已经配过服务端的机器不会被打扰。':
     'and search for the setup wizard. Machines that already have a server are left alone.',
@@ -1851,7 +1851,7 @@ export const EN: Record<string, Translation> = {
     'Below the metrics is a ',
   '：上行（发出去）和下行（收回来）各一条线，每 2 秒采一个点，画最近两分钟， 头顶给当前速率和峰值。走直连和中继的流量都算在内，本机其他网卡的流量不算。 没连上时不采样；重连之后累计值归零，曲线从空的那一头重新长出来。':
     ' chart: one line up (sent) and one down (received), sampled every 2 seconds over the last two minutes, with the current rate and peak on top. Direct and relay traffic both count; other adapters on this machine do not. Nothing is sampled while disconnected, and after a reconnect the counters start from zero, so the curve grows from empty again.',
-  '下面依次是「对端节点」「生效中的网段」「快捷应用」和「最近事件」。对端节点列出谁在线、走的是直连还是中继，离线多久；点「看全部」跳到连接诊断。快捷应用就是「应用管理」里的书签，按最近用过的排前面，点一下直接打开，右侧「管理」跳过去维护。 没填 Auth Key 时，这里会出现「复制登录链接」，粘到浏览器里完成授权即可注册本机。 节点快到期时顶部会多一张提醒卡，点「取消到期」可续期。':
+  '下面依次是「对端节点」「生效中的网段」「快捷应用」和「最近事件」。对端节点列出谁在线、走的是直连还是中继，离线多久；点「看全部」跳到连接诊断。快捷应用就是「应用管理」里的书签，按最近用过的排前面，点击直接打开，右侧「管理」跳过去维护。 没填 Auth Key 时，这里会出现「复制登录链接」，粘到浏览器里完成授权即可注册本机。 节点快到期时顶部会多一张提醒卡，点「取消到期」可续期。':
     'Below that come peers, active subnets, quick apps and recent events. Peers lists who is online, whether the path is direct or relay, and how long an offline one has been away; See all jumps to Diagnostics. Quick apps are the bookmarks from Apps, most recently used first: click one to open it, or Manage to maintain it. With no Auth Key set, Copy login link appears here; paste it into a browser and authorize to register this machine. When the node is close to expiry a reminder card appears on top, and Cancel expiry renews it.',
   '设备、人员、授权 Key、API Key、ACL 这五件事都在':
     'Devices, users, auth keys, API keys and ACL all live under ',
@@ -1879,7 +1879,7 @@ export const EN: Record<string, Translation> = {
     'Manage on the right of each row opens the detail drawer: rename the host, tag it (',
   '）、勾选批准该节点通告的子网路由、 让节点立即到期或取消到期、删除设备。删除会连同它的路由一起消失，正在连的客户端会断开。':
     '), approve the subnet routes it advertises, expire the node now or cancel expiry, and delete it. Deleting also drops its routes and disconnects clients that are connected.',
-  '要一次处理好几台，就在第一列勾上（表头那格选的是当前筛选结果，不是整张表），底部浮出一条：':
+  '需要一次处理多台时，在第一列勾选（表头全选作用于当前筛选结果，而非整张表），底部会出现操作栏：':
     'To handle several at once, tick them in the first column (the header box selects the current filter, not the whole table) and a bar floats up at the bottom:',
   '、取消选择。 打标签是合并，服务端 tags 接口整份替换，直接写会把原有的冲掉；中间有一台失败不影响其余， 做完汇总「完成几台、失败几台」，失败的第一台带原因。':
     ', clear selection. Tagging merges: the server replaces the whole tag list, so writing it directly would wipe the existing tags. One failure does not stop the rest; when it finishes it reports how many worked and how many failed, with the reason for the first failure.',
@@ -1961,7 +1961,7 @@ export const EN: Record<string, Translation> = {
     'into',
   '、把':
     ', or',
-  '—— 这类改法唯一，点一下就好；目标写了组、设备不存在这些改法不唯一，只写说明不给按钮， 自动补等于替你拿主意。':
+  '这类改法唯一，点击即可；目标写了组、设备不存在这些改法不唯一，只写说明不给按钮， 自动补等于替你拿主意。':
     '; those have one obvious fix, so one click does it. A group written as a target or a device that does not exist has no single fix, so those only explain and leave the call to you.',
   '「保存并应用」不会直接写。先弹一个对比框，列出线上和待保存差在哪几行、':
     'Save and apply never writes straight away. It opens a diff first, listing which lines differ and how many ',
@@ -1977,7 +1977,7 @@ export const EN: Record<string, Translation> = {
     ') this tab is read-only and the page explains what to do.',
   '顶栏的':
     'The ',
-  '留着每次保存前的版本，最近 20 版。点一版能看到它和线上差在哪， 确认没问题再点「回到这一版」；回滚本身也会把当前版本记进历史，点错了还能回去。':
+  '保留每次保存前的版本，最近 20 版。点一版能看到它和线上差在哪， 确认没问题再点「回到这一版」；回滚本身也会把当前版本记进历史，点错了还能回去。':
     ' button in the top bar keeps the pre-save version of the last 20 saves. Open one to see how it differs from the live policy, then Restore this version. Restoring also records the current version in history, so a mis-click can be undone.',
   '旁边的':
     'The ',
@@ -2023,7 +2023,7 @@ export const EN: Record<string, Translation> = {
     ' orders by last opened, and each card notes when it was last used.',
   '应用窗口右上角那三个点是页面菜单：刷新、后退、复制地址、':
     'The three dots in the top right of an app window are the page menu: reload, back, copy address, ',
-  '钉在最前':
+  '始终置顶':
     'pin on top',
   '、关闭窗口。 钉住后窗口浮在别的应用上面，一边看日志一边点东西不会再找不到；钉住的状态跟这个窗口走，翻页也不会掉。':
     ' and close. A pinned window floats above other apps, so logs stay visible while you click around, and the pin survives navigation inside the app.',
@@ -2035,11 +2035,11 @@ export const EN: Record<string, Translation> = {
     ', and a switch on each row decides whether it moves this time. Click a row and the right side shows that category; search it, tick items one by one, and unticked ones stay put. Put the other device\'s address on top, then pick one of two paths: type the ',
   '， 或者切到':
     ' it generated, or switch to ',
-  '，点一下之后对方界面弹出确认框， 那边点同意这边自动继续，不用记码。批准只对这一次有效，过几分钟自动失效。':
+  '，点击后对方界面弹出确认框， 那边点同意这边自动继续，不用记码。批准只对这一次有效，过几分钟自动失效。':
     '; one click pops a confirmation on their side, they agree, and yours carries on without any code to read out. The approval covers that one transfer and expires after a few minutes.',
   '点':
     'Click ',
-  '能把对面的条目并进右边明细，分成本机、对方两段，两段各勾各的， 左边那一列「对方」才有数。底部一行是本机状态，点状态文字能展开端口。 书签看地址、转发看本地端口、终端服务器看「账号@地址:端口」，同一条两边都有时留改得晚的那份， 本机没有的才补进来，删除不同步。':
+  '能把对面的条目并进右边明细，分成本机、对方两段，两段各勾各的， 左边那一列「对方」才有数。底部一行是本机状态，点状态文字能展开端口。 书签看地址、转发看本地端口、终端服务器看「账号@地址：端口」，同一条两边都有时留改得晚的那份， 本机没有的才补进来，删除不同步。':
     ' to merge their entries into the detail pane, split into local and peer halves that are ticked separately; only then does the peer column on the left show numbers. The bottom line is this machine\'s state, and clicking it expands the port. Bookmarks go by address, forwards by local port, terminal servers by user@host:port. When both sides have the same entry the later edit wins, only missing ones are added, and deletions are never synced.',
   'ACL 把两台设备隔开、子网路由没批、版本又对不上时，改走文件：一台点':
     'When ACLs separate the two devices, routes are unapproved, or the versions do not match, use a file instead: on one machine click',
@@ -2091,7 +2091,7 @@ export const EN: Record<string, Translation> = {
     ' (click a server to connect) and the ',
   '。 文件面板走 SFTP，能浏览远程目录、上传下载、新建目录、重命名、删除，改配置不用再开别的工具。':
     '. The file panel speaks SFTP and browses remote folders, uploads, downloads, creates folders, renames and deletes, so editing a config never needs another tool.',
-  '第一次连要密码或私钥口令，可以勾「记住」存进系统钥匙串。主机指纹第一次连上自动记下； 往后对端指纹变了，顶上会出一条红带，写清原来和现在各是什么，确认「重新信任」才继续。 换机器、重装系统、中间有人转发都会触发，别顺手点过去。':
+  '第一次连要密码或私钥口令，可以勾「记住」存进系统钥匙串。主机指纹第一次连上自动记下； 往后对端指纹变了，顶上会出一条红带，写清原来和现在各是什么，确认「重新信任」才继续。 换机器、重装系统、中间有人转发都会触发，请不要直接确认。':
     'The first connection asks for a password or key passphrase, and Remember stores it in the system keychain. The host fingerprint is recorded on first connect; if it changes later, a red band on top shows the old and new values and nothing continues until you trust it again. A new machine, a reinstall or someone in the middle all trigger it, so do not click through out of habit.',
   '终端配色跟应用主题各管各的，亮色界面里可以留一个暗色终端。字号用':
     'The terminal theme is independent of the app theme, so a light UI can keep a dark terminal. Font size uses',
@@ -2105,7 +2105,7 @@ export const EN: Record<string, Translation> = {
     'The block on top is the ',
   '本机自检':
     'self-check',
-  '，不看对端，只看自己：引擎在不在跑、网卡建没建起来、 节点登录了没有、服务端能不能连上、出口是直连还是 DERP、子网路由有没有接管。 连不上的时候这块照样有内容——十有八九答案就在这里。':
+  '，只看本机，不看对端：引擎是否运行、网卡是否建立、节点是否登录、服务端是否可达、出口为直连还是 DERP、子网路由是否接管。连不上时这一区域仍有内容，大多数情况下答案就在这里。':
     ': it ignores peers and looks only at this machine, checking whether the engine runs, the adapter exists, the node is logged in, the server is reachable, the path is direct or DERP, and subnet routes are taken over. It still has content when nothing connects, and nine times out of ten the answer is right here.',
   '下面是设备列表。每台一行，右边的胶囊是当前路径：':
     'Below is the device list, one per row, with the current path as a pill on the right: ',
@@ -2123,7 +2123,7 @@ export const EN: Record<string, Translation> = {
     '· device offline, so nothing further to check; ask them to power it on;',
   '· 探测全丢，是链路问题，看 DERP 状态和中继区域，或者对方挡了 UDP；':
     '· every probe lost means the link, so check DERP status and relay region, or a firewall dropping UDP;',
-  '· 剩下的「端口不通」，看拨测返回的错误——这比规则表可靠：':
+  '· 剩下的「端口不通」，以探测返回的错误为准，这比规则表更可靠：':
     '· the remaining port failures come from the error the probe returned, which is more reliable than the rule table:',
   '&nbsp;&nbsp;连接被拒绝，说明包到了对端、ACL 放行了，就是那个端口没服务在听；':
     '&nbsp;&nbsp;connection refused: the packet arrived and the ACL let it through, nothing is listening on that port;',
@@ -2141,7 +2141,7 @@ export const EN: Record<string, Translation> = {
     'right now',
   '，云栈还留着一条':
     '; Weft also keeps a ',
-  '回答「一直稳不稳」： 在线设备右边的「延迟曲线」点开之后每 2 秒探一次，攒最近两分钟画成折线，头顶给当前、平均、最差和丢包率。 丢的那几次曲线会断开，底部标一道红条——掉下去和根本没回来是两件事。同一时刻只盯一台，切走或断线就停。':
+  '回答「一直稳不稳」： 在线设备右边的「延迟曲线」打开之后每 2 秒探一次，攒最近两分钟画成折线，头顶给当前、平均、最差和丢包率。 丢的那几次曲线会断开，底部标出一道红条，以区分延迟升高和完全无响应。同一时刻只盯一台，切走或断线就停。':
     ' for whether it stays up: open it from an online device and it probes every 2 seconds, drawing the last two minutes with current, average, worst and loss on top. Lost probes break the line and mark a red bar at the bottom, because a dropped sample and a lost packet are different things. Only one device is watched at a time; switching away or disconnecting stops it.',
   '要发的东西长一点，点「生成诊断包」，打成一个 zip：版本和平台、脱敏后的配置、本机自检结果、 完整诊断快照、日志末尾 800 行。管理密钥和授权 Key 整段换成':
     'When there is more to send, Create a diagnostics bundle packs a zip: version and platform, a scrubbed config, the self-check result, a full diagnostics snapshot and the last 800 log lines. Admin keys and auth keys are replaced with',
@@ -2151,9 +2151,9 @@ export const EN: Record<string, Translation> = {
     'keeps only the first two octets, and URLs lose path and query (the host stays, since the point is to see whether the server answers). The self-check and the diagnostics each get 6 seconds, so a bundle comes out even with the server down, and timed-out items say so. The file is selected in Finder when it finishes, ready to drag into a chat.',
   '改设备、改成员、动 Key、存策略、批量操作、问助手，都会在这里记一条：时间、动作、对象、结果。 排查「刚才那下到底成没成」不用再翻日志。':
     'Device changes, member changes, key operations, policy saves, batch actions and assistant questions each leave a record here: time, action, target, result. Working out whether that last thing worked no longer means digging through logs.',
-  '每条记录都带着上一条的摘要，串成一条链。有人改了一行、删了几条、或者把整张表清空，顶上的状态条会变红并指出断在第几条。这不是加密签名，挡住的是顺手改动，不是拿着库文件重算整条链的人。':
+  '每条记录都带着上一条的摘要，串成一条链。有人改了一行、删了几条、或者把全部记录清空，顶上的状态条会变红并指出断在第几条。这不是加密签名，挡住的是随意改动，不是拿着库文件重算整条链的人。':
     'Every entry carries the digest of the one before it, forming a chain. If a row is edited, entries are deleted, or the table is emptied, the bar at the top turns red and names the position where the chain breaks. This is not a cryptographic signature: it stops casual edits, not someone who takes the database file and recomputes the whole chain.',
-  '失败的行点一下展开，能看到服务端返回的原文。':
+  '失败的行点击展开，能看到服务端返回的原文。':
     'Expand a failed row to see the raw answer from the server. ',
   '筛选':
     'Filtering',
@@ -2203,7 +2203,7 @@ export const EN: Record<string, Translation> = {
     ' The bottom-left buttons and shortcuts',
   '搜索框':
     'Search box',
-  '在侧栏最上面，点一下打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在':
+  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在':
     ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Data transfer; devices, routes, members, keys and ACL moved under ',
   '， 其余也在左下角':
     ', and the rest live in the settings window opened by the ',
@@ -2211,7 +2211,7 @@ export const EN: Record<string, Translation> = {
     ' in the bottom left: General, Connection, Server, Shortcuts, Diagnostics, About. Switch on the left, read on the right, no jumping between pages. The audit log sits in the sidebar.',
   '侧栏最下面是当前':
     'At the bottom of the sidebar is the current ',
-  '：名字、绿点（连接状态），点开可以切换服务端， 菜单底部是「管理服务端…」。它下面一排按钮——主题、刷新、':
+  '：名字、绿点（连接状态），打开后可以切换服务端， 菜单底部是「管理服务端…」。下方一排按钮为主题、刷新、':
     ': its name and a green dot for the connection state. Open it to switch servers, with Manage servers… at the bottom of the menu. Below sit the theme, refresh and ',
   '，设置点了直接开窗口。':
     ' buttons, and settings opens the window straight away.',
@@ -2255,13 +2255,13 @@ export const EN: Record<string, Translation> = {
     'Closing the window only hides it; the app keeps running in the tray and the tunnel stays up. The tray menu lists, top to bottom: current state, connect or disconnect, show main window, help manual, settings, about, quit. To really quit, use Quit {v1}.',
   '连不上怎么排查':
     ' When it will not connect',
-  '连不上先走一遍「连接诊断」：能分清是对端离线、链路不通、ACL 挡了，还是对端没开服务。下面是它管不到的部分。':
+  '连不上先执行一次「连接诊断」：能分清是对端离线、链路不通、ACL 挡了，还是对端没开服务。下面是它管不到的部分。':
     'Run Diagnostics first: it separates an offline peer, a broken link, an ACL block and a service that is not running. What it cannot cover is below.',
   '起不来先看总览页大卡片：「上次启动失败：…」那句就是原因。':
     'If it will not start, read the big card on Overview: the line starting with Last start failed gives the reason.',
   '确认地址可达、两把 Key 没填反。API Key 用错成 Auth Key 时，管理页会直接提示。':
     'Check the address is reachable and the two keys are not swapped. Using an Auth Key where an API key belongs is called out on the Server pages.',
-  '管理页整块消失或提示没配 Key：说明 API Key 无效或过期，去服务端':
+  '管理页整体消失或提示未配置 Key：说明 API Key 无效或已过期，请在服务端':
     'If the whole Server section disappears or asks for a key, the API key is invalid or expired. Create another on the server with',
   '换一把。':
     '.',
@@ -2277,7 +2277,7 @@ export const EN: Record<string, Translation> = {
     'start it from a command line in the install folder:',
   '开头的是节点日志，会打印每个对端的在线状态和 DERP。':
     'lines that start with this are node logs, printing each peer\'s state and DERP.',
-  '应用内窗口白屏且地址是 https：多半是证书不被信任。窗口里会显示一页说明和具体原因，点「在浏览器中打开」即可；想让窗口自己也能打开，就把站点根证书导入系统钥匙串并设为信任，再点「重新检测」。':
+  '应用内窗口显示空白且地址为 https：多半是证书不被信任。窗口里会显示一页说明和具体原因，点「在浏览器中打开」即可；想让窗口自己也能打开，就把站点根证书导入系统钥匙串并设为信任，再点「重新检测」。':
     'A blank in-app window on an https address usually means the certificate is not trusted. The window explains the exact reason; click "Open in browser". To use the site inside the window, import the site\'s root certificate into the system keychain, trust it, then click "Check again".',
   '已知边界':
     ' Known limits',
@@ -2458,7 +2458,7 @@ export const EN: Record<string, Translation> = {
     'Export failed: {e}',
   '删除这段录制？':
     'Delete this recording?',
-  '{name} · {at}\\n删掉就找不回来了。':
+  '{name} · {at}\n删掉就找不回来了。':
     '{name} · {at}\\nIt cannot be recovered after deletion.',
   '删除失败：{e}':
     'Delete failed: {e}',
@@ -2593,7 +2593,7 @@ export const EN: Record<string, Translation> = {
     'It can do most of what the UI can: add, edit and delete app bookmarks, configure port forwards, register or remove SSH hosts, save the ACL policy, and open apps. Anything that changes state shows a confirmation card first; nothing happens unless you click through.',
   '删除、格式化、重启这类命令会标红，按钮也换成红的。助手设置里有一个总开关，关掉就只能查不能动手。':
     'Commands that delete, format or reboot are marked in red, and so is the button. The assistant settings have a master switch; turn it off and it can only look things up.',
-  '答案底下那排小标签是依据，点一下跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。':
+  '答案底下那排小标签是依据，点击跳到对应的设备、诊断或审计。上面「查了 N 项」能展开，看它调了哪个工具、读了几台设备。面板底部记着这次传出去多少字、拦下了几处凭据。':
     'The tags under an answer are its sources; click one to jump to that device, diagnostic or audit entry. The lookups line above expands to show which tools ran and how many devices were read. The footer records how much text left the machine and how many credentials were redacted.',
   '每次提问都会写进审计日志，动作叫「AI 提问」，和人工操作并排能查。':
     'Every question is written to the audit log as "Ask the assistant", side by side with manual actions.',
@@ -2622,7 +2622,7 @@ export const EN: Record<string, Translation> = {
   '对话只存在本机，不上传，也不用来训练。':
     'Conversations stay on this machine. They are not uploaded and not used for training.',
   '最近的对话': 'Recent conversations',
-  '还没有对话。问一句就开始。': 'No conversations yet. Ask something to start.',
+  '暂无对话记录。': 'No conversations yet. Ask something to start.',
   '未命名': 'Untitled',
   '问这台设备、这条规则、这次失败。': 'Ask about this device, this rule, this failure.',
   '它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。':
@@ -2666,10 +2666,10 @@ export const EN: Record<string, Translation> = {
   '已外发 {n} 次': 'Sent {n} time(s)',
   '拦下 {n} 条': 'Blocked {n}',
   '只有点发送才会发出去': 'Only sent when you press send',
-  '还没有外发记录': 'Nothing sent yet',
+  '暂无外发记录': 'Nothing sent yet',
   '仅问题': 'Question only',
   '只记发了哪几类内容，不存原文。': 'Only the kinds of data sent are logged, never the content.',
-  '问点什么，比如「db-01 为什么连不上」': 'Ask something, e.g. "why can’t I reach db-01"',
+  '输入问题，例如「db-01 为什么连不上」': 'Ask something, e.g. "why can’t I reach db-01"',
   '先填一把 API Key': 'Paste an API key first',
   '发送': 'Send',
   '正在测试…': 'Testing…',
@@ -2686,4 +2686,20 @@ export const EN: Record<string, Translation> = {
   '读取策略': 'Read policy',
   '便宜、支持工具调用，不支持看图': 'Cheap, supports tool calls, no image input',
   '推理更强，慢一些，同样不支持看图': 'Stronger reasoning, slower, also no image input',
+	' · 直连': ' · direct',
+	' · 经中继 {relay}': ' · via relay {relay}',
+	'192.168.1.0/24, 10.0.0.0/8': '192.168.1.0/24, 10.0.0.0/8',
+	'「新建」里能选 SSH 还是串口。串口选本机的设备、波特率，打开后即为一块终端，交换机、开发板都能接。参数按设备分别记住，插拔之后点「刷新」重新扫描。串口没有文件传输，那条通道上是裸字节。': 'Create lets you choose SSH or serial. For serial, pick the local device and baud rate; it opens as a terminal and can reach switches and dev boards. Settings are saved per device; plug it back in and press Refresh to scan again. Serial has no file transfer: that channel carries raw bytes.',
+	'共 {n} 台设备': '{n} devices in total',
+	'应用内窗口没有地址栏，也没有浏览器自带的右键菜单。云栈补了右上角的页面菜单和一套右键菜单（复制、粘贴、在新窗口打开、检查器），但扩展、下载管理器、书签同步这些只有真浏览器才有。': 'The in-app window has no address bar and no browser context menu. Weft adds a page menu in the top right and its own context menu with copy, paste, open in new window and inspector, but extensions, download managers and bookmark sync exist only in a real browser.',
+	'扫描 tailnet 内在线设备的常见端口，每台一次。扫描结果可直接添加：网页类加入应用书签，其余添加为端口转发。': 'Scans common ports on online tailnet devices, one pass each. Results can be added directly: web pages become app bookmarks, the rest become port forwards.',
+	'服务端的设备列表里没有这几条路由对应的设备，只能按本机情况判断。常见原因是不在同一个账号下，或管理 Key 权限不够。': 'The server device list has no device for these routes, so this can only be judged locally. Common causes: a different account, or the admin key lacks permission.',
+	'服务端连不上，先恢复连接': 'The server is unreachable; restore the connection first',
+	'服务端连不上，先恢复连接再保存': 'The server is unreachable; restore the connection before saving',
+	'服务端连不上，先恢复连接再改': 'The server is unreachable; restore the connection before making changes',
+	'清单中每台机器右侧有两个按钮：左侧复制连接信息（完整的 ssh 命令、用户名@地址、地址：端口），右侧编辑。清单展开时按': 'Each host has two buttons on the right: copy the connection details (the full ssh command, user@host, host:port) on the left, edit on the right. With the list expanded, press',
+	'直接复制光标停的那台。密码不在复制内容里。': 'Copies the host under the cursor. Passwords are not included.',
+	'窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。': 'Exports and downloads that do nothing in the window: for archives, Office files and the like, Weft saves them to the Downloads folder and tells you. Downloads that need a login reuse the page session first, then fall back to fetching in the background.',
+	'还没连上。下面的自检会说明卡在哪一步，可能是没有登录、网卡没有建立，也可能是服务端连不上。': 'Not connected yet. The self-check below explains where it stopped: not signed in, no network interface, or the server is unreachable.',
+	'点击隐藏': 'Click to hide',
 }

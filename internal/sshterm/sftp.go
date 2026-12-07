@@ -229,7 +229,7 @@ func (s *Session) Upload(localPath, remoteDir string, progress func(done, total 
 		return "", err
 	}
 	if st.IsDir() {
-		return "", lang.Errf("目录要整个传的话，先在远端建好目录再逐个传文件")
+		return "", lang.Errf("目录需要整体传输时，请先在远端创建目录，再逐个传输文件")
 	}
 	src, err := os.Open(localPath)
 	if err != nil {

@@ -37,7 +37,7 @@ type uiPrefsPatch struct {
 func (s *WeftService) SetUIPrefs(raw string) (string, error) {
 	var p uiPrefsPatch
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return "", lang.Errf("偏好参数无法解析: %w", err)
+		return "", lang.Errf("偏好参数无法解析：%w", err)
 	}
 	s.mu.Lock()
 	if p.AutoConnect != nil {
@@ -205,7 +205,7 @@ func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
 	// 新 Key 的有效期给 90 天，比阈值宽得多
 	fresh, err := cp.CreateAPIKey(90)
 	if err != nil {
-		return false, lang.Errf("创建新密钥失败: %w", err)
+		return false, lang.Errf("创建新密钥失败：%w", err)
 	}
 	if err := secret.Set(secret.Main, fresh); err != nil {
 		// 新钥匙没存下来就别留着它：服务端那边会变成一把 90 天有效、
@@ -222,7 +222,7 @@ func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
 				break
 			}
 		}
-		return false, lang.Errf("保存新密钥失败: %w", err)
+		return false, lang.Errf("保存新密钥失败：%w", err)
 	}
 	// 旧 Key 已经没用了，吊销掉；失败不影响本次续期结果
 	if err := cp.ExpireAPIKey(self.Prefix, self.ID); err != nil {
@@ -262,12 +262,12 @@ func (s *WeftService) RenewAPIKey(days int) error {
 	}
 	fresh, err := cp.CreateAPIKey(days)
 	if err != nil {
-		err = lang.Errf("创建新密钥失败: %w", err)
+		err = lang.Errf("创建新密钥失败：%w", err)
 		s.audit("手动续期管理密钥", fmt.Sprintf("%d 天", days), err)
 		return err
 	}
 	if err := secret.Set(secret.Main, fresh); err != nil {
-		err = lang.Errf("保存新密钥失败: %w", err)
+		err = lang.Errf("保存新密钥失败：%w", err)
 		s.audit("手动续期管理密钥", fmt.Sprintf("%d 天", days), err)
 		return err
 	}

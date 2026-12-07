@@ -181,7 +181,7 @@ func describeOpenErr(err error, dev string) error {
 	switch {
 	case strings.Contains(s, "busy"), strings.Contains(s, "resource busy"),
 		strings.Contains(s, "access is denied"), strings.Contains(s, "being used"):
-		return lang.Errf("%s 被别的程序占着，先关掉串口助手或另一个终端窗口", dev)
+		return lang.Errf("%s 已被其他程序占用，请关闭串口助手或其他终端窗口", dev)
 	case strings.Contains(s, "no such file"), strings.Contains(s, "cannot find"),
 		strings.Contains(s, "not found"):
 		return lang.Errf("找不到 %s，设备可能被拔了", dev)

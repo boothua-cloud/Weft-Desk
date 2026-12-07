@@ -189,7 +189,7 @@ func (s *WeftService) SaveForward(raw string) error {
 	if r.ViaHostID != "" {
 		h, err := s.store.SshHost(r.ViaHostID)
 		if err != nil {
-			return lang.E("选的那台跳板机已经不在了，刷新一下服务器清单再选")
+			return lang.E("所选跳板机已不存在，请刷新服务器清单后重新选择")
 		}
 		viaName = h.Name
 	}
@@ -228,7 +228,7 @@ func (s *WeftService) ToggleForward(id string, enabled bool) error {
 			return s.syncForwards()
 		}
 	}
-	return lang.Errf("未找到规则: %s", id)
+	return lang.Errf("未找到规则：%s", id)
 }
 
 // SetForwardOptions 一次保存三个全局开关，避免多次写库。
@@ -293,7 +293,7 @@ func (s *WeftService) ForwardSnippet(id string) (string, error) {
 			return netio.Snippets(r, port)
 		}
 	}
-	return "", lang.Errf("未找到规则: %s", id)
+	return "", lang.Errf("未找到规则：%s", id)
 }
 
 // TestPeer 用 TCP 直接探目标端口。默认走系统路由（TUN），

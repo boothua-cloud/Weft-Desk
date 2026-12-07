@@ -1438,7 +1438,7 @@ function fmtSize(n: number): string {
             </div>
             <div v-for="h in g[1]" :key="h.id" class="hp-row"
                  :class="{ on: pickerCursor === h.id, live: onlineIds.has(h.id), busy: busyHost === h.id }"
-                 :title="tr('点一下编辑')"
+                 :title="tr('点击编辑')"
                  @click="editHost(h)" @mouseenter="pickerCursor = h.id">
               <span class="hp-dot" :class="{ on: onlineIds.has(h.id) }"></span>
               <div class="hp-text">

@@ -67,7 +67,7 @@ func ensureControlServer(svc *WeftService) int {
 			})
 		}
 		mux.HandleFunc("/close", action("close"))
-		// 钉在最前：内网后台常常要一边看日志一边点，切走就找不到了
+		// 始终置顶：内网后台常常要一边看日志一边操作，切走就找不到了
 		mux.HandleFunc("/pin", action("pin"))
 		mux.HandleFunc("/unpin", action("unpin"))
 		mux.HandleFunc("/devtools", action("devtools"))
@@ -315,7 +315,7 @@ func (s *WeftService) attachOverlay(w *application.WebviewWindow) {
 // 避免被目标页面的样式覆盖；脚本自身幂等，重复注入不会叠加按钮。
 //
 // 里面做四件事：
-//  1. 右上角 ⋯ 菜单（刷新、缩放、钉住、检查器、关窗）
+//  1. 右上角 ⋯ 菜单（刷新、缩放、置顶、开发者工具、关闭窗口）
 //  2. 接管 window.open 和 target=_blank，新窗口留在云栈里
 //  3. 拦住下载链接，先带页面登录态抓成 blob 再存到「下载」
 //  4. 自绘右键菜单（复制、粘贴、全选、在新窗口打开、复制链接）
@@ -329,7 +329,7 @@ function act(ep,extra){try{fetch(url(ep,extra),{mode:'no-cors'})}catch(e){}}
 function call(ep,extra,opt){return fetch(url(ep,extra),opt||{}).then(function(r){
   if(r.status===204)return '';
   return r.text().then(function(t){return r.ok?t:('失败：'+(t||r.status))});
-}).catch(function(e){return '调用失败：'+e})}
+}).catch(function(e){return '请求失败：'+e})}
 var css='.__weft_wrap{position:fixed!important;top:10px!important;right:10px!important;z-index:2147483647!important;font:12px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif!important;text-align:left!important}'
 +'.__weft_btn{width:28px!important;height:28px!important;border-radius:8px!important;border:1px solid rgba(0,0,0,.14)!important;background:rgba(255,255,255,.94)!important;color:#3c4250!important;cursor:pointer!important;box-shadow:0 2px 8px rgba(0,0,0,.14)!important;display:flex!important;align-items:center!important;justify-content:center!important;font-size:15px!important;line-height:1!important;padding:0!important;margin:0!important}'
 +'.__weft_btn:hover{background:#fff!important;color:#111!important}'
@@ -365,12 +365,12 @@ function fallbackCopy(t){
   var ta=document.createElement('textarea');ta.value=t;
   ta.style.cssText='position:fixed;left:-9999px;top:0';
   (document.body||document.documentElement).appendChild(ta);ta.select();
-  try{document.execCommand('copy');toast('已复制')}catch(e){toast('复制失败，请手动选中')}
+  try{document.execCommand('copy');toast('已复制')}catch(e){toast('复制失败，请手动选择文本')}
   ta.remove();
 }
 var pinned=(function(){try{return sessionStorage.getItem('__weftPin')==='1'}catch(e){return false}})();
 var wrap=document.createElement('div');wrap.className='__weft_wrap';
-var btn=document.createElement('button');btn.className='__weft_btn';btn.title='页面菜单';btn.textContent='⋯';
+var btn=document.createElement('button');btn.className='__weft_btn';btn.title='更多操作';btn.textContent='⋯';
 var menu=document.createElement('div');menu.className='__weft_menu';
 function addMenu(label,fn){
   var b=document.createElement('button');b.textContent=label;
@@ -413,12 +413,12 @@ document.addEventListener('keydown',function(e){
   else if(k==='-'){e.preventDefault();applyZoom('&d=-1')}
 },true);
 sep();
-var pinBtn=addMenu(pinned?'取消钉住':'钉在最前',function(b){
+var pinBtn=addMenu(pinned?'取消置顶':'始终置顶',function(b){
   pinned=!pinned;act(pinned?'pin':'unpin');
   try{sessionStorage.setItem('__weftPin',pinned?'1':'0')}catch(e){}
-  b.textContent=pinned?'取消钉住':'钉在最前';
+  b.textContent=pinned?'取消置顶':'始终置顶';
 });
-addMenu('检查器',function(){act('devtools')});
+addMenu('开发者工具',function(){act('devtools')});
 sep();
 addMenu('关闭窗口',function(){act('close')});
 btn.addEventListener('click',function(e){e.stopPropagation();ctx.classList.remove('__weft_open');menu.classList.toggle('__weft_open')});
@@ -542,7 +542,7 @@ function save(a){
     toast(t||'已保存');
   }).catch(function(err){
     // 跨域或要跳转时 fetch 拿不到，退回 Go 侧直连
-    call('download','&u='+q(u)+'&n='+q(name)).then(function(t){toast(t||'已交给后台下载')});
+    call('download','&u='+q(u)+'&n='+q(name)).then(function(t){toast(t||'已转由后台下载')});
   });
 }
 })();`
@@ -576,7 +576,7 @@ animation:slide 1.2s cubic-bezier(.55,.1,.35,.9) infinite}
 </style></head><body><div id="l">
 <img class="mark" src="` + icon + `" alt="">
 <div class="name">` + safe + `</div>
-<div class="hint">正在加载内网地址…</div>
+<div class="hint">正在加载页面…</div>
 <div class="bar"><i></i></div>
 </div></body></html>`
 }

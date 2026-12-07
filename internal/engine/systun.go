@@ -422,7 +422,7 @@ func (e *systemTUNEngine) ListenTailnet(port int) (net.Listener, error) {
 				bindUntil = time.Now().Add(8 * time.Second)
 			}
 			if time.Now().After(bindUntil) {
-				return nil, lang.Errf("在 %s:%d 监听失败: %w", ip, port, err)
+				return nil, lang.Errf("在 %s:%d 监听失败：%w", ip, port, err)
 			}
 			time.Sleep(300 * time.Millisecond)
 			continue
@@ -457,7 +457,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 
 	dir, err := StateDir(c)
 	if err != nil {
-		return lang.Errf("创建节点状态目录失败: %w", err)
+		return lang.Errf("创建节点状态目录失败：%w", err)
 	}
 	router := newOSRouter()
 	dev, err := router.Prepare()
@@ -519,9 +519,9 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		router.Cleanup()
 		RestoreResolver()
 		e.mu.Lock()
-		e.lastErr = lang.F("启动内嵌节点失败: %s", err)
+		e.lastErr = lang.F("启动内嵌节点失败：%s", err)
 		e.mu.Unlock()
-		return lang.Errf("启动内嵌节点失败: %w", err)
+		return lang.Errf("启动内嵌节点失败：%w", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -601,17 +601,17 @@ func (e *systemTUNEngine) RequestLogin(ctx context.Context) (string, error) {
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return "", lang.Errf("读取本地节点失败: %w", err)
+		return "", lang.Errf("读取本地节点失败：%w", err)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	w, err := lc.WatchIPNBus(cctx, ipn.NotifyInitialState)
 	if err != nil {
-		return "", lang.Errf("订阅登录通知失败: %w", err)
+		return "", lang.Errf("订阅登录通知失败：%w", err)
 	}
 	defer w.Close()
 	if err := lc.StartLoginInteractive(cctx); err != nil {
-		return "", lang.Errf("请求授权链接失败: %w", err)
+		return "", lang.Errf("请求授权链接失败：%w", err)
 	}
 	for {
 		n, err := w.Next()
@@ -666,7 +666,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 			if pt := e.ProxyTUN(); pt != "" {
 				// 隧道已经绕开代理直连了，还连不上就不是代理的锅，
 				// 别让人白关一遍代理。
-				msg += " " + lang.F("本机有 TUN 模式的代理（%s）在跑，隧道已经绕开它直连，连不上请检查服务端地址和密钥", pt)
+				msg += " " + lang.F("本机正在运行 TUN 模式的代理（%s），隧道已绕开它直连。如果仍然连不上，请检查服务端地址和密钥", pt)
 			}
 			e.abandon(srv, router, msg)
 			return
@@ -1138,7 +1138,7 @@ func (e *systemTUNEngine) DiagDump(ctx context.Context, targets []DiagTarget) []
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return []string{lang.F("LocalClient 失败: %s", err)}
+		return []string{lang.F("LocalClient 失败：%s", err)}
 	}
 	var out []string
 
@@ -1149,7 +1149,7 @@ func (e *systemTUNEngine) DiagDump(ctx context.Context, targets []DiagTarget) []
 		var serr error
 		st, serr = lc.Status(ctx)
 		if serr != nil {
-			return []string{lang.F("Status 失败: %s", serr)}
+			return []string{lang.F("Status 失败：%s", serr)}
 		}
 		if len(st.Peer) > 0 {
 			break
@@ -1353,11 +1353,11 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return rep, lang.Errf("读取本地节点状态失败: %w", err)
+		return rep, lang.Errf("读取本地节点状态失败：%w", err)
 	}
 	st, err := lc.Status(ctx)
 	if err != nil {
-		return rep, lang.Errf("读取节点状态失败: %w", err)
+		return rep, lang.Errf("读取节点状态失败：%w", err)
 	}
 
 	var peer *ipnstate.PeerStatus
@@ -1469,7 +1469,7 @@ func (e *systemTUNEngine) PingPeer(ctx context.Context, ip netip.Addr) (float64,
 	}
 	lc, err := srv.LocalClient()
 	if err != nil {
-		return -1, lang.Errf("读取本地节点状态失败: %w", err)
+		return -1, lang.Errf("读取本地节点状态失败：%w", err)
 	}
 	pr, err := lc.Ping(ctx, ip, tailcfg.PingDisco)
 	if err != nil {
@@ -1526,7 +1526,7 @@ func (e *systemTUNEngine) dialProbe(ctx context.Context, t DiagTarget, label str
 	start := time.Now()
 	conn, err := dial(cctx, addr)
 	if err != nil {
-		return lang.F("TCP %s 经 %s 失败（%v）: %v",
+		return lang.F("TCP %s 经 %s 失败（%v）：%v",
 			addr, label, time.Since(start).Round(time.Millisecond), err)
 	}
 	_ = conn.Close()

@@ -230,7 +230,7 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
-			return resp.Header, lang.Errf("解析响应失败: %w (%.120s)", err, string(raw))
+			return resp.Header, lang.Errf("解析响应失败：%w (%.120s)", err, string(raw))
 		}
 	}
 	return resp.Header, nil

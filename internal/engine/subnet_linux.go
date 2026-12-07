@@ -125,7 +125,7 @@ func (r *linuxSubnetRouter) clearRules() {
 func ipt(args ...string) error {
 	out, err := exec.Command("iptables", args...).CombinedOutput()
 	if err != nil {
-		return lang.Errf("%s %s 失败: %s", "iptables", strings.Join(args, " "),
+		return lang.Errf("%s %s 失败：%s", "iptables", strings.Join(args, " "),
 			strings.TrimSpace(string(out)))
 	}
 	return nil

@@ -70,7 +70,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	if os.Geteuid() == 0 {
 		dev, err := createTUNDevice()
 		if err != nil {
-			return nil, lang.Errf("创建 TUN 失败: %w", err)
+			return nil, lang.Errf("创建 TUN 失败：%w", err)
 		}
 		r.dev = dev
 		r.ifName, _ = dev.Name()
@@ -92,7 +92,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	_ = os.Remove(sockPath)
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {
-		return nil, lang.Errf("创建本地通道失败: %w", err)
+		return nil, lang.Errf("创建本地通道失败：%w", err)
 	}
 	_ = os.Chmod(sockPath, 0o600)
 	r.ln, r.ephemeral = ln, true
@@ -124,14 +124,14 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	file, err := recvFD(uc)
 	if err != nil {
 		_ = uc.Close()
-		return nil, lang.Errf("接收网卡句柄失败: %w", err)
+		return nil, lang.Errf("接收网卡句柄失败：%w", err)
 	}
 	var resp helperResponse
 	_ = uc.SetDeadline(time.Now().Add(10 * time.Second))
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, lang.Errf("内核没能创建虚拟网卡: %s", resp.Error)
+		return nil, lang.Errf("内核没能创建虚拟网卡：%s", resp.Error)
 	}
 	_ = uc.SetDeadline(time.Time{})
 
@@ -140,7 +140,7 @@ func (r *unixRouter) Prepare() (wgtun.Device, error) {
 	dev, err := deviceFromFD(file)
 	if err != nil {
 		_ = uc.Close()
-		return nil, lang.Errf("接管网卡失败: %w", err)
+		return nil, lang.Errf("接管网卡失败：%w", err)
 	}
 	r.conn, r.dev = uc, dev
 	r.ifName, _ = dev.Name()
@@ -166,18 +166,18 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 	file, err := recvFD(uc)
 	if err != nil {
 		_ = uc.Close()
-		return nil, nil, "", lang.Errf("接收网卡句柄失败: %w", err)
+		return nil, nil, "", lang.Errf("接收网卡句柄失败：%w", err)
 	}
 	var resp helperResponse
 	if err := json.NewDecoder(uc).Decode(&resp); err != nil || !resp.OK {
 		_ = file.Close()
 		_ = uc.Close()
-		return nil, nil, "", lang.Errf("内核没能创建虚拟网卡: %s", resp.Error)
+		return nil, nil, "", lang.Errf("内核没能创建虚拟网卡：%s", resp.Error)
 	}
 	dev, err := deviceFromFD(file)
 	if err != nil {
 		_ = uc.Close()
-		return nil, nil, "", lang.Errf("接管网卡失败: %w", err)
+		return nil, nil, "", lang.Errf("接管网卡失败：%w", err)
 	}
 	_ = uc.SetDeadline(time.Time{})
 	return dev, uc, resp.IfName, nil
@@ -191,7 +191,7 @@ func (r *unixRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []net
 		}
 		for _, p := range routes {
 			if err := addRoute(r.ifName, p); err != nil {
-				return lang.Errf("添加路由 %s 失败: %w", p, err)
+				return lang.Errf("添加路由 %s 失败：%w", p, err)
 			}
 			r.applied = append(r.applied, p)
 		}
@@ -243,10 +243,10 @@ func (r *unixRouter) roundTrip(req helperRequest) (helperResponse, error) {
 	var resp helperResponse
 	_ = r.conn.SetDeadline(time.Now().Add(20 * time.Second))
 	if err := json.NewEncoder(r.conn).Encode(req); err != nil {
-		return resp, lang.Errf("与内核通信失败: %w", err)
+		return resp, lang.Errf("与内核通信失败：%w", err)
 	}
 	if err := json.NewDecoder(r.conn).Decode(&resp); err != nil {
-		return resp, lang.Errf("读取内核响应失败: %w", err)
+		return resp, lang.Errf("读取内核响应失败：%w", err)
 	}
 	return resp, nil
 }
@@ -291,20 +291,20 @@ func MaybeRunHelper() bool {
 func runHelper(sockPath string, uid int) error {
 	dev, err := createTUNDevice()
 	if err != nil {
-		return lang.Errf("创建 TUN 失败: %w", err)
+		return lang.Errf("创建 TUN 失败：%w", err)
 	}
 	ifName, _ := dev.Name()
 
 	conn, err := net.Dial("unix", sockPath)
 	if err != nil {
 		_ = dev.Close()
-		return lang.Errf("连接主进程失败: %w", err)
+		return lang.Errf("连接主进程失败：%w", err)
 	}
 	uc := conn.(*net.UnixConn)
 	defer uc.Close()
 	if err := sendFD(uc, dev.File()); err != nil {
 		_ = dev.Close()
-		return lang.Errf("传递网卡句柄失败: %w", err)
+		return lang.Errf("传递网卡句柄失败：%w", err)
 	}
 	if err := json.NewEncoder(uc).Encode(helperResponse{OK: true, IfName: ifName}); err != nil {
 		_ = dev.Close()
@@ -394,7 +394,7 @@ func recvFD(conn *net.UnixConn) (*os.File, error) {
 func launchElevated(sockPath string) error {
 	self, err := os.Executable()
 	if err != nil {
-		return lang.Errf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败：%w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 
@@ -403,18 +403,18 @@ func launchElevated(sockPath string) error {
 		// 先复制到一个私有临时目录再执行，否则脚本会以 Operation not permitted 退出。
 		tmpDir, err := os.MkdirTemp("", "weft-elevate-")
 		if err != nil {
-			return lang.Errf("创建临时目录失败: %w", err)
+			return lang.Errf("创建临时目录失败：%w", err)
 		}
 		defer os.RemoveAll(tmpDir)
 		runSelf, err := copySelfToTemp(tmpDir)
 		if err != nil {
-			return lang.Errf("准备内核程序失败: %w", err)
+			return lang.Errf("准备内核程序失败：%w", err)
 		}
 		// root 执行之前先对一遍 hash：从「文件写好」到「root 复制它」之间
 		// 有窗口期，光靠目录权限拦不住同用户的进程。
 		sum, err := fileSHA256(runSelf)
 		if err != nil {
-			return lang.Errf("算不出内核程序的校验值: %w", err)
+			return lang.Errf("算不出内核程序的校验值：%w", err)
 		}
 		script := fmt.Sprintf("#!/bin/sh\nset -e\n[ \"$(%s)\" = %q ] || { echo '内核程序校验失败' >&2; exit 1; }\nexec %s %s --sock %s --uid %s\n",
 			shasumCmd(shQuote(runSelf)), sum,
@@ -440,7 +440,7 @@ func launchElevated(sockPath string) error {
 			cmd.Stdout, cmd.Stderr = logFile, logFile
 		}
 		if err := cmd.Start(); err != nil {
-			return lang.Errf("启动授权对话框失败: %w", err)
+			return lang.Errf("启动授权对话框失败：%w", err)
 		}
 		done := make(chan error, 1)
 		go func() { done <- cmd.Wait() }()
@@ -461,7 +461,7 @@ func launchElevated(sockPath string) error {
 	if _, err := exec.LookPath("pkexec"); err == nil {
 		cmd := exec.Command("pkexec", self, helperFlag, "--sock", sockPath, "--uid", uid)
 		if err := cmd.Start(); err != nil {
-			return lang.Errf("启动 pkexec 失败: %w", err)
+			return lang.Errf("启动 pkexec 失败：%w", err)
 		}
 		go func() { _ = cmd.Wait() }()
 		return nil

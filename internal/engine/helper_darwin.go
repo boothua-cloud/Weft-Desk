@@ -54,7 +54,7 @@ func HelperStatus() model.HelperStatus {
 func InstallHelper() error {
 	self, err := os.Executable()
 	if err != nil {
-		return lang.Errf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败：%w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 
@@ -69,7 +69,7 @@ func InstallHelper() error {
 
 	src, err := os.Open(self)
 	if err != nil {
-		return lang.Errf("读取自身可执行文件失败: %w", err)
+		return lang.Errf("读取自身可执行文件失败：%w", err)
 	}
 	defer src.Close()
 	tmpBin, err := os.CreateTemp(tmpDir, "bin-*")
@@ -78,7 +78,7 @@ func InstallHelper() error {
 	}
 	if _, err = io.Copy(tmpBin, src); err != nil {
 		_ = tmpBin.Close()
-		return lang.Errf("复制内核程序失败: %w", err)
+		return lang.Errf("复制内核程序失败：%w", err)
 	}
 	_ = tmpBin.Chmod(0o755)
 	_ = tmpBin.Close()
@@ -115,11 +115,11 @@ func InstallHelper() error {
 
 	binSum, err := fileSHA256(tmpBin.Name())
 	if err != nil {
-		return lang.Errf("算不出内核程序的校验值: %w", err)
+		return lang.Errf("算不出内核程序的校验值：%w", err)
 	}
 	plistSum, err := fileSHA256(tmpPlist.Name())
 	if err != nil {
-		return lang.Errf("计算 plist 校验值失败: %w", err)
+		return lang.Errf("计算 plist 校验值失败：%w", err)
 	}
 
 	script := fmt.Sprintf(`#!/bin/sh

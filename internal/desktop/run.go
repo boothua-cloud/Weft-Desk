@@ -37,7 +37,7 @@ func Run(opt Options) error {
 
 	st, err := store.Open()
 	if err != nil {
-		return lang.Errf("打开本地数据库失败: %w", err)
+		return lang.Errf("打开本地数据库失败：%w", err)
 	}
 	defer st.Close()
 

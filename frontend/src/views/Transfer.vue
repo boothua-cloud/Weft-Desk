@@ -672,7 +672,7 @@ function clearLog() {
         <template v-if="info?.enabled">
           <span class="selfsep"></span>
           <span class="faint">{{ tr('同步码') }}</span>
-          <button class="tk" :title="showToken ? tr('点一下藏起来') : tr('点一下显示')"
+          <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
                   @click="showToken = !showToken">{{ tokenShown }}</button>
           <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
           <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>

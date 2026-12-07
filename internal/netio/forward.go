@@ -187,7 +187,7 @@ func (h *Hub) startLocked(e *entry, socks bool) error {
 		// SOCKS5 没有认证，开到所有网卡就等于把 tailnet 借给同网段的任何人，
 		// 他们用你的节点身份访问内网，ACL 上看起来还是你自己。
 		if socks {
-			e.state, e.err = "error", lang.T("本地代理不能对所有网卡开放：它没有认证，同网段谁都能当免费代理用。先把监听范围改回「仅本机」")
+			e.state, e.err = "error", lang.T("本地代理不能对所有网卡开放：它没有认证，同网段内任何人都能使用。请先把监听范围改回「仅本机」")
 			return fmt.Errorf("%s", e.err)
 		}
 		host = ""

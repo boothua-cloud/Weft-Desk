@@ -325,7 +325,7 @@ async function validate() {
   try {
     await api.checkPolicy(payload)
     if (hints.length) {
-      check.value = { kind: 'warn', text: t('服务端过了，但源码写法不规范：{hints}。点「格式化」修一下。', { hints: hints[0] }) }
+      check.value = { kind: 'warn', text: t('服务端已接受，但源码格式不规范：{hints}。请点「格式化」修正。', { hints: hints[0] }) }
     } else if (localErr) {
       check.value = { kind: 'warn', text: t('服务端过了，本地还有 {localErr} 处错误，多为组/标签引用对不上。', { localErr }) }
     } else if (local.length) {

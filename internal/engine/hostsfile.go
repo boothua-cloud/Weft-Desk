@@ -130,7 +130,7 @@ const helperUnknownOp = "未知操作"
 func writeHostsBlock(entries []HostEntry) (int, []string, error) {
 	cur, err := os.ReadFile(hostsFile)
 	if err != nil {
-		return 0, nil, lang.Errf("读 %s 失败: %w", hostsFile, err)
+		return 0, nil, lang.Errf("读 %s 失败：%w", hostsFile, err)
 	}
 	next, applied, skipped := mergeHosts(string(cur), entries)
 	if next == string(cur) {
@@ -275,7 +275,7 @@ func dedupStrings(in []string) []string {
 func replaceFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".hosts.weft-")
 	if err != nil {
-		return lang.Errf("写 %s 失败: %w", path, err)
+		return lang.Errf("写 %s 失败：%w", path, err)
 	}
 	tmp := f.Name()
 	defer os.Remove(tmp)
@@ -292,7 +292,7 @@ func replaceFile(path string, data []byte) error {
 	}
 	_ = os.Chmod(tmp, 0o644)
 	if err = os.Rename(tmp, path); err != nil {
-		return lang.Errf("替换 %s 失败: %w", path, err)
+		return lang.Errf("替换 %s 失败：%w", path, err)
 	}
 	return nil
 }

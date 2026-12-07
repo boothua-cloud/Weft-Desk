@@ -61,7 +61,7 @@ onBeforeUnmount(() => {
         <span class="pick-text">{{ o.label }}</span>
         <span v-if="o.value === modelValue" class="pick-check">✓</span>
       </button>
-      <div v-if="!options.length" class="pick-empty">{{ t('没有可选项') }}</div>
+      <div v-if="!options.length" class="pick-empty">{{ t('暂无可选项') }}</div>
     </div>
   </div>
 </template>

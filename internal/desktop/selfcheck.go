@@ -118,7 +118,7 @@ func tidyNetErr(err error) string {
 	case strings.Contains(msg, "no such host"):
 		return lang.T("域名解析不了")
 	case strings.Contains(msg, "certificate"):
-		return lang.T("证书校验失败（自建服务端填一下 CA）")
+		return lang.T("证书校验失败（自建服务端需填写 CA）")
 	}
 	return msg
 }

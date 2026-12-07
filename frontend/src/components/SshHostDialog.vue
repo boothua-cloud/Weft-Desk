@@ -331,7 +331,7 @@ async function test() {
         <label class="hm-f">
           <span>{{ t('密码') }}</span>
           <input v-model="password" class="input" type="password" autocomplete="new-password"
-                 :placeholder="hasSavedPw ? t('已保存，留空表示不改') : t('现在不填也行，第一次连的时候会问')" />
+                 :placeholder="hasSavedPw ? t('已保存，留空表示不改') : t('可暂不填写，首次连接时会询问')" />
         </label>
       </div>
 

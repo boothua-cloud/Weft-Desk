@@ -60,7 +60,7 @@ func HelperStatus() model.HelperStatus {
 func InstallHelper() error {
 	self, err := os.Executable()
 	if err != nil {
-		return lang.Errf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败：%w", err)
 	}
 	uid := strconv.Itoa(os.Getuid())
 	unit := fmt.Sprintf(`[Unit]

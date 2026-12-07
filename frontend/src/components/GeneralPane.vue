@@ -104,7 +104,7 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('断线自动重连') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('网络换了或者服务端抖一下，掉了自己接回去') }}</div>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('网络变化或服务端重启后会自动重连') }}</div>
         </div>
         <button class="switch" :class="{ on: cfg.autoReconnect }" :disabled="busy === 'autoReconnect'"
                 @click="toggle('autoReconnect')"></button>
@@ -122,7 +122,7 @@ onMounted(load)
     </div>
 
     <div class="notice info">
-      {{ t('这些偏好只存本机，拨一下就保存，跟服务端和隧道配置没有关系。') }}
+      {{ t('这些偏好仅保存在本机，修改后立即生效，不与服务端和隧道配置同步。') }}
     </div>
   </div>
 </template>

@@ -209,7 +209,7 @@ func relaunchElevated(action string) error {
 		if errors.Is(err, windows.ERROR_CANCELLED) {
 			return lang.Errf("已取消管理员授权")
 		}
-		return lang.Errf("请求管理员授权失败: %w", err)
+		return lang.Errf("请求管理员授权失败：%w", err)
 	}
 	return nil
 }

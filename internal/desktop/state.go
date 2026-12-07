@@ -256,7 +256,7 @@ func (s *WeftService) Connect() (string, error) {
 			hasApp := s.app != nil
 			s.mu.Unlock()
 			if !hasApp {
-				return "", lang.Errf("%w：请以管理员身份打开终端后再执行，例如右键「以管理员身份运行」PowerShell", err)
+				return "", lang.Errf("%w：请以管理员身份打开终端后重试", err)
 			}
 			// 先把单实例锁交出去，提权后的新进程才能接管；
 			// 否则新进程会判定「已有实例」而直接退出，用户看到窗口一闪就没。
@@ -274,7 +274,7 @@ func (s *WeftService) Connect() (string, error) {
 					app.Quit()
 				}
 			}()
-			return "", lang.Errf("创建虚拟网卡要管理员授权。已在系统弹窗里请求，点「是」后云栈会以管理员身份重启并自动连接")
+			return "", lang.Errf("创建虚拟网卡需要管理员授权。已在系统弹窗中请求授权，确认后云栈会以管理员身份重启并自动连接")
 		}
 		s.audit("连接隧道", s.engine.Name(), err)
 		return "", err

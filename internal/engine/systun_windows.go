@@ -64,7 +64,7 @@ func (r *winRouter) Prepare() (wgtun.Device, error) {
 	// 不用先清——Configure 里的 SetIPAddresses / SetRoutes 是整组替换的。
 	dev, err := wgtun.CreateTUN(winIfName, tunMTU)
 	if err != nil {
-		return nil, lang.Errf("创建虚拟网卡 %s 失败: %w", winIfName, err)
+		return nil, lang.Errf("创建虚拟网卡 %s 失败：%w", winIfName, err)
 	}
 	luid, ok := deviceLUID(dev)
 	if !ok {
@@ -107,7 +107,7 @@ func (r *winRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []neti
 
 	addr := netip.PrefixFrom(selfIP, 32)
 	if err := r.luid.SetIPAddresses([]netip.Prefix{addr}); err != nil {
-		return lang.Errf("设置网卡地址 %s 失败: %w", addr, err)
+		return lang.Errf("设置网卡地址 %s 失败：%w", addr, err)
 	}
 
 	// 接口 metric 压到 5：与本机已有路由同前缀时优先走隧道，而不是被物理网卡抢先。
@@ -139,7 +139,7 @@ func (r *winRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []neti
 		})
 	}
 	if err := r.luid.SetRoutes(data); err != nil {
-		return lang.Errf("安装路由失败: %w", err)
+		return lang.Errf("安装路由失败：%w", err)
 	}
 	r.applied = append([]netip.Prefix(nil), routes...)
 	return nil
@@ -207,7 +207,7 @@ func systemRoutes(exceptIface string) []localRoute {
 func ensureWintunDLL() error {
 	exe, err := os.Executable()
 	if err != nil {
-		return lang.Errf("定位自身可执行文件失败: %w", err)
+		return lang.Errf("定位自身可执行文件失败：%w", err)
 	}
 	dir := filepath.Dir(exe)
 	if fileExists(filepath.Join(dir, "wintun.dll")) {

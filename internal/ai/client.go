@@ -238,7 +238,7 @@ func translateNetErr(err error) error {
 	msg := err.Error()
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline exceeded"):
-		return errors.New("请求超时。网络慢或者模型在长回答，等一会儿再试")
+		return errors.New("请求超时。网络较慢或模型正在生成较长的回答，请稍后重试")
 	case strings.Contains(msg, "no such host"):
 		return fmt.Errorf("域名解析失败，可能没联网或代理有问题：%v", err)
 	case strings.Contains(msg, "connection refused"), strings.Contains(msg, "connect:"):

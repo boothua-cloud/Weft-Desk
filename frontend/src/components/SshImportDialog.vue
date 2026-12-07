@@ -118,8 +118,8 @@ async function run() {
               <span v-if="it.group" class="tag">{{ it.group }}</span>
               <span class="tag" :class="it.identityFile ? 'green' : ''">{{ it.identityFile ? t('私钥') : t('密码') }}</span>
               <span v-if="it.exists" class="tag amber">{{ t('已有') }}</span>
-              <span v-if="it.viaName" class="tag green" :title="t('config 里写了 ProxyJump，导入后经这台机器连')">{{ t('经') }} {{ it.viaName }}</span>
-              <span v-else-if="it.proxyJump" class="tag" :title="t('config 里写了 ProxyJump，但那台机器不在清单里，导入后要自己选一台跳板机')">{{ t('需手动') }}</span>
+              <span v-if="it.viaName" class="tag green" :title="t('配置中包含 ProxyJump，导入后将通过这台机器连接')">{{ t('经') }} {{ it.viaName }}</span>
+              <span v-else-if="it.proxyJump" class="tag" :title="t('配置中包含 ProxyJump，但该机器不在清单中，导入后需要手动选择跳板机')">{{ t('需手动') }}</span>
             </div>
           </div>
         </div>

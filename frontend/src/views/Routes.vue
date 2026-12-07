@@ -81,7 +81,7 @@ onMounted(load)
 watch(reloadTick, load)
 
 async function setRoutes(d: Device, list: string[], msg: string) {
-  if (stale.value) { emit('notify', t('服务端连不上，先恢复连接再改')); return }
+  if (stale.value) { emit('notify', t('服务端连接不可用，请先恢复连接再改')); return }
   busy.value = d.id
   try {
     await api.approveRoutes(d.id, d.name, list.join(','))
@@ -161,7 +161,7 @@ function approvePicked() {
 // 撤销选中：同样按设备分组，把选中的网段从「已批准」里减掉再整份提交。
 // 逐条发会把同一台设备上没勾的也一起撤销掉。
 function revokePicked() {
-  if (stale.value) { emit('notify', t('服务端连不上，先恢复连接再改')); return }
+  if (stale.value) { emit('notify', t('服务端连接不可用，请先恢复连接再改')); return }
   const n = pickedApproved.value.length
   if (!n) return
   const byDev = new Map<string, { d: Device; drop: string[]; list: string[] }>()
@@ -247,7 +247,7 @@ function approveAll() {
         <button class="btn" :disabled="!pickedApproved.length || !!busy || stale" @click="revokePicked">
           {{ pickedApproved.length ? t('撤销选中（{n}）', { n: pickedApproved.length }) : t('撤销选中') }}
         </button>
-        <button class="btn primary" :disabled="!pending || stale" :title="stale ? t('服务端连不上，先恢复连接') : ''"
+        <button class="btn primary" :disabled="!pending || stale" :title="stale ? t('服务端连接不可用，请先恢复连接') : ''"
                 @click="approveAll">{{ t('全部批准') }}</button>
       </div>
     </div>

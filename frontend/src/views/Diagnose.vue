@@ -313,7 +313,7 @@ function aclLabel(r: DiagReport): string {
   if (r.dialCode === 'refused') return t('已放行（对端回了拒绝）')
   if (!r.aclChecked) return t('没读到规则')
   if (r.aclState === 'allow') return t('放行了')
-  if (r.aclState === 'deny') return t('规则里没有这条')
+  if (r.aclState === 'deny') return t('规则中没有这一条')
   return t('判不了：') + (r.aclNote || t('规则里有客户端算不出来的写法'))
 }
 
@@ -589,7 +589,7 @@ watch(reloadTick, () => {
                  曲线回答「一直稳不稳」 -->
             <button class="btn sm" :class="{ primary: watchIP === p.ip }"
                     :disabled="!state?.connected || !p.online"
-                    :title="p.online ? t('每 2 秒探一次，看延迟和丢包随时间怎么变') : t('设备离线，探不出东西')"
+                    :title="p.online ? t('每 2 秒探测一次，观察延迟与丢包的变化') : t('设备离线，无法探测')"
                     @click="toggleWatch(p)">
               {{ watchIP === p.ip ? t('停止采样') : t('延迟曲线') }}
             </button>
@@ -660,7 +660,7 @@ watch(reloadTick, () => {
               <b v-else-if="!reports[p.ip].aclChecked" class="faint">{{ t('没读到') }}</b>
               <b v-else-if="reports[p.ip].aclState === 'allow'">{{ t('放行了这个端口') }}</b>
               <b v-else-if="reports[p.ip].aclState === 'deny'" class="bad"
-                 :title="reports[p.ip].aclNote">{{ t('规则里没有这条') }}</b>
+                 :title="reports[p.ip].aclNote">{{ t('规则中没有这一条') }}</b>
               <b v-else class="warn" :title="reports[p.ip].aclNote">{{ t('判不了') }}</b>
             </div>
             <div v-if="reports[p.ip].version" class="fact wide">

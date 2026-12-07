@@ -106,7 +106,7 @@ func (s *WeftService) RotateSyncToken() (string, error) {
 		return "", lang.Errf("生成同步码失败")
 	}
 	if err := secret.Set(secret.Sync, t); err != nil {
-		return "", lang.Errf("同步码写入钥匙串失败: %w", err)
+		return "", lang.Errf("同步码写入钥匙串失败：%w", err)
 	}
 	if ss := s.syncSrv; ss != nil {
 		ss.Stop()
@@ -245,7 +245,7 @@ func (s *WeftService) ExportConfig(scopes, keys []string, password string) (stri
 	}
 	ss := s.syncServer()
 	if ss == nil {
-		return "", lang.Errf("还没准备好，稍等一下")
+		return "", lang.Errf("尚未就绪，请稍后重试")
 	}
 	plain, err := ss.Export(scopes, keys)
 	if err != nil {
@@ -438,7 +438,7 @@ func (s *WeftService) PreviewConfig(path, password string) (string, error) {
 func (s *WeftService) ImportConfig(path, password string) (string, error) {
 	ss := s.syncServer()
 	if ss == nil {
-		return "", lang.Errf("还没准备好，稍等一下")
+		return "", lang.Errf("尚未就绪，请稍后重试")
 	}
 	if strings.TrimSpace(path) == "" {
 		picked, err := s.pickConfigPath()

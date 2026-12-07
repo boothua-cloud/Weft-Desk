@@ -27,7 +27,7 @@ const testText = ref('')
 const testOk = ref(false)
 const connecting = ref(false)
 
-const titles = [t('服务端地址'), t('两把钥匙'), t('检查一下')]
+const titles = [t('服务端地址'), t('两把钥匙'), t('连通检查')]
 const leads = [
   t('填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。'),
   t('都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。'),

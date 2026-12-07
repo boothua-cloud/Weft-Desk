@@ -344,11 +344,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 		var b requestBody
 		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
-			writeErr(w, http.StatusBadRequest, lang.F("内容读不出来: %s", err))
+			writeErr(w, http.StatusBadRequest, lang.F("内容读不出来：%s", err))
 			return
 		}
 		if b.Kind != "pull" && b.Kind != "push" {
-			writeErr(w, http.StatusBadRequest, lang.F("不认识的操作: %s", b.Kind))
+			writeErr(w, http.StatusBadRequest, lang.F("不认识的操作：%s", b.Kind))
 			return
 		}
 		scopes := normalizeScopes(b.Scopes)
@@ -383,7 +383,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		if n >= maxPendingPerIP {
 			s.mu.Unlock()
-			writeErr(w, http.StatusTooManyRequests, lang.T("这边还有没处理的请求，等一会儿再试"))
+			writeErr(w, http.StatusTooManyRequests, lang.T("还有未完成的请求，请稍后重试"))
 			return
 		}
 		s.reqs[id] = &pending{req: req, state: "pending", expires: time.Now().Add(requestTTL), done: make(chan struct{})}
@@ -620,7 +620,7 @@ func (s *Server) handleScope(scope string) http.HandlerFunc {
 			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 			var p payload
 			if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-				writeErr(w, http.StatusBadRequest, lang.F("内容读不出来: %s", err))
+				writeErr(w, http.StatusBadRequest, lang.F("内容读不出来：%s", err))
 				return
 			}
 			res, err := s.mergeInto(scope, p)
@@ -869,7 +869,7 @@ func describeChanges(res model.SyncResult) string {
 // 阻塞到对方点了或超时。界面那边显示「等对方确认」，不用自己轮询。
 func (s *Server) Request(target, kind string, scopes, keys []string) (model.SyncResult, error) {
 	if kind != "pull" && kind != "push" {
-		return model.SyncResult{}, lang.Errf("不认识的操作: %s", kind)
+		return model.SyncResult{}, lang.Errf("不认识的操作：%s", kind)
 	}
 	scopes, err := validScopes(scopes)
 	if err != nil {

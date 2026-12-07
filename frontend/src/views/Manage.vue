@@ -788,7 +788,7 @@ function splitList(v: string) {
         </button>
         <template v-if="tab === 'devices'">
           <button class="btn ghost" :disabled="stale" @click="backfill"
-                  :title="t('给没有 IP 的节点补分配地址。正常注册都有 IP，一般不用点')">{{ t('同步节点 IP') }}</button>
+                  :title="t('为没有 IP 的节点分配地址。正常注册的节点都有 IP，通常不需要执行')">{{ t('同步节点 IP') }}</button>
           <button class="btn ghost" :disabled="stale" :title="stale ? offlineHint : ''" @click="openDebug">{{ t('手动添加节点') }}</button>
           <button class="btn" :disabled="stale" :title="stale ? offlineHint : ''" @click="openAuth">{{ t('待审批请求') }}</button>
           <button class="btn primary" :disabled="stale" :title="stale ? offlineHint : ''" @click="openRegister">{{ t('＋ 注册设备') }}</button>
@@ -1030,7 +1030,7 @@ function splitList(v: string) {
           <tr v-for="k in shownApiKeys" :key="k.id" :class="{ 'picked-row': picked.has(k.id) }">
             <td><button type="button" class="pick-box" :class="{ on: picked.has(k.id) }"
                   :disabled="k.isCurrent"
-                  :title="k.isCurrent ? t('当前正在用的这把不能批量处理') : (picked.has(k.id) ? t('取消选中') : t('选中'))"
+                  :title="k.isCurrent ? t('当前正在使用的 Key 不能批量处理') : (picked.has(k.id) ? t('取消选中') : t('选中'))"
                   @click="togglePick(k.id)">
               <svg v-if="picked.has(k.id)" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.8"
                    stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.3 4.9 8.8 9.6 3.4"/></svg>
@@ -1222,7 +1222,7 @@ function splitList(v: string) {
 
         <!-- 调试建节点 -->
         <template v-else-if="drawer === 'debug'">
-          <div class="notice warn" style="margin-bottom:14px">{{ t('调试接口，直接在后端建一个节点记录，不跑真实客户端。') }}</div>
+          <div class="notice warn" style="margin-bottom:14px">{{ t('调试接口：直接在后端创建节点记录，不运行真实客户端。') }}</div>
           <div class="field">
             <label class="field-label">{{ t('归属成员') }}</label>
             <Pick v-model="debugForm.user" :options="userOptions" :placeholder="t('请先创建成员')" />

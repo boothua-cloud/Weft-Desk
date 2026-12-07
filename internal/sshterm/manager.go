@@ -352,7 +352,7 @@ func buildAuths(t Target, a Auth) ([]ssh.AuthMethod, model.SshOpenResult, bool) 
 		signer, err := LoadSigner(t.KeyPath, t.KeyData, a.Passphrase)
 		if err != nil {
 			if errors.Is(err, ErrNeedPassphrase) {
-				return nil, model.SshOpenResult{Code: "need-passphrase", Message: lang.T("这把私钥有口令，填一下")}, false
+				return nil, model.SshOpenResult{Code: "need-passphrase", Message: lang.T("该私钥已加密，请填写口令")}, false
 			}
 			return nil, model.SshOpenResult{Code: "other", Message: err.Error()}, false
 		}

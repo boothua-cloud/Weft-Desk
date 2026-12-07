@@ -349,12 +349,12 @@ function openLabel(a: AppBookmark) {
       <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用 · 书签保存在本地 SQLite', { n: apps.length }) }}</div>
       <div class="row" style="gap:8px">
         <button v-if="missingIcons" class="btn" :disabled="filling" @click="fillIcons('missing')"
-                :title="t('给还没有图标的书签抓一遍，抓不到就留着色块')">
+                :title="t('为缺少图标的书签抓取图标，失败时保留色块')">
           <span v-if="filling && fillScope === 'missing'" class="spinner"></span>
           {{ filling && fillScope === 'missing' ? t('抓取中…') : t('补齐图标 ({n})', { n: missingIcons }) }}
         </button>
         <button class="btn" :disabled="filling" @click="fillIcons('all')"
-                :title="t('包括已经有图标的，全部按站点重新抓一遍')">
+                :title="t('包含已有图标，按站点全部重新抓取')">
           <span v-if="filling && fillScope === 'all'" class="spinner"></span>
           {{ filling && fillScope === 'all' ? t('抓取中…') : t('重抓全部') }}
         </button>
@@ -411,7 +411,7 @@ function openLabel(a: AppBookmark) {
            @drop="onDrop($event, a)" @dragend="onDragEnd">
         <div class="row">
           <button class="ico-wrap" :disabled="!!iconBusy[a.id]"
-                  :title="a.iconError ? t('上次没抓到：{iconError}\n点一下重新抓取', { iconError: a.iconError }) : t('点一下重新抓取图标')"
+                  :title="a.iconError ? t('上次抓取失败：{iconError}\n点击重新抓取', { iconError: a.iconError }) : t('点击重新抓取图标')"
                   @click.stop="refetchIcon(a)">
             <span class="ico" :class="{ 'has-img': !!a.iconData }" :style="a.iconData ? {} : { background: a.icon || '#0F6E56' }">
               <img v-if="a.iconData" :src="a.iconData" alt="" />
@@ -460,7 +460,7 @@ function openLabel(a: AppBookmark) {
           </div>
         </div>
         <p class="scan-tip">
-          {{ t('扫的是 tailnet 里在线设备的常见端口，每台一次。点一下就能用： 网页类加进应用书签，其余加成端口转发。') }}
+          {{ t('扫描 tailnet 内在线设备的常见端口，每台一次。扫描结果可直接添加：网页类加入应用书签，其余添加为端口转发。') }}
         </p>
         <div v-if="scanning" class="scan-progress">
           {{ t('正在扫 {done} / {total} 台', { done: scanDone, total: scanTotal || '…' }) }}
@@ -524,17 +524,17 @@ function openLabel(a: AppBookmark) {
             <div style="min-width:0">
               <div class="faint" style="font-size:10.5px;line-height:1.7">
                 {{ form.iconData ? t('已从站点抓到图标')
-                  : (form.iconError ? t('上次没抓到：{iconError}', { iconError: form.iconError })
+                  : (form.iconError ? t('上次抓取失败：{iconError}', { iconError: form.iconError })
                   : t('保存后自动抓取；抓不到就用下面的颜色和名字首字')) }}
               </div>
               <div class="row" style="gap:6px;margin-top:6px">
                 <button class="btn sm ghost" :disabled="!form.id || !!iconBusy[form.id]"
-                        :title="form.id ? t('按站点重新抓一遍') : t('先保存，再抓图标')"
+                        :title="form.id ? t('按站点重新抓取') : t('请先保存，再抓取图标')"
                         @click="refetchIcon(form)">
                   {{ iconBusy[form.id] ? t('抓取中…') : t('重新抓取') }}
                 </button>
                 <button v-if="form.iconData" class="btn sm ghost" :disabled="!form.id"
-                        :title="t('去掉图标，退回颜色块 + 名字首字')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
+                        :title="t('移除图标，改用色块和名称首字')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
               </div>
             </div>
           </div>
