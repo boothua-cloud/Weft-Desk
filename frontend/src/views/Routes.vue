@@ -4,6 +4,7 @@ import { api, type Device, type State } from '../api'
 import { reloadTick } from '../bus'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
+import { useEsc } from '../esc'
 import { joinList, t } from '../i18n'
 
 const props = defineProps<{ state: State | null }>()
@@ -37,21 +38,31 @@ type Row = {
   prefix: string
   dev: Device
   approved: boolean
+  // 服务端当前真正在用（主用）的那一份。headscale 对同一网段只让一台设备转发，
+  // 其余批准了也只是备用，不会分担流量。
+  primary: boolean
+  // 同一网段一共有几台设备在通告，用来判断要不要标主用 / 备用
+  same: number
 }
 
 const rows = computed<Row[]>(() => {
   const out: Row[] = []
   for (const d of devices.value) {
     const approved = new Set(splitList(d.approvedRoutes))
+    const primary = new Set(splitList(d.subnetRoutes))
     const seen = new Set<string>()
     // 通告在前、只在批准列表里的排后面：后者是本机已经不再通告、
     // 但服务端还留着记录，撤销时也得能点到
     for (const r of [...splitList(d.advertisedRoutes), ...splitList(d.approvedRoutes)]) {
       if (seen.has(r)) continue
       seen.add(r)
-      out.push({ key: d.id + '|' + r, prefix: r, dev: d, approved: approved.has(r) })
+      out.push({ key: d.id + '|' + r, prefix: r, dev: d, approved: approved.has(r), primary: primary.has(r), same: 1 })
     }
   }
+  // 同一网段的通告方数量：一台以上才需要标出主用 / 备用，单台的标签是噪音
+  const count = new Map<string, number>()
+  for (const r of out) count.set(r.prefix, (count.get(r.prefix) || 0) + 1)
+  for (const r of out) r.same = count.get(r.prefix) || 1
   // 待批准的排前面，同状态按设备名，不用来回找
   return out.sort((a, b) => {
     if (a.approved !== b.approved) return a.approved ? 1 : -1
@@ -224,6 +235,24 @@ function approveAll() {
     },
   })
 }
+
+// ---------- 说明：为什么这一行删不掉 ----------
+// 服务端没有「删除路由」这个动作：路由由设备通告，服务端只记批准。
+// 设备还在通告，这行就一直在这张表里，撤销也只是退回待批准。
+// 与其给一个点了没反应的删除按钮，不如把要在设备上执行的那条命令摆出来。
+const helpFor = ref<Row | null>(null)
+const { root: helpRoot } = useEsc(() => { helpFor.value = null })
+
+const removeCmd = computed(() => 'weft routes rm ' + (helpFor.value?.prefix ?? ''))
+
+async function copyRemoveCmd() {
+  try {
+    await api.clipboardWrite(removeCmd.value)
+    emit('notify', t('命令已复制'))
+  } catch (err: any) {
+    emit('notify', t('复制失败：') + (err?.message ?? err))
+  }
+}
 </script>
 
 <template>
@@ -303,6 +332,11 @@ function approveAll() {
             <td class="mono">
               {{ r.prefix }}
               <span v-if="isExit(r.prefix)" class="tag blue" style="margin-left:6px">{{ t('出口节点') }}</span>
+              <!-- 同一网段有多个通告方时才有意义：服务端只让一台主用 -->
+              <span v-if="r.same > 1 && r.approved" class="tag" :class="r.primary ? 'green' : ''"
+                    style="margin-left:6px" :title="r.primary ? t('这个网段当前由这台设备转发') : t('同一网段由另一台设备转发，这台只是备用')">
+                {{ r.primary ? t('主用') : t('备用') }}
+              </span>
             </td>
             <td>
               <div class="cell-main">{{ r.dev.name }}</div>
@@ -313,9 +347,12 @@ function approveAll() {
               <span class="tag" :class="r.approved ? 'green' : 'amber'">{{ r.approved ? t('已批准') : t('待批准') }}</span>
             </td>
             <td>
-              <div class="row" style="justify-content:flex-end">
+              <div class="row" style="justify-content:flex-end;gap:6px">
                 <button v-if="r.approved" class="btn ghost sm" :disabled="busy === r.dev.id || stale" @click="revoke(r)">{{ t('撤销') }}</button>
-                <button v-else class="btn primary sm" :disabled="busy === r.dev.id || stale" @click="approve(r)">{{ t('批准') }}</button>
+                <template v-else>
+                  <button class="btn ghost sm" :title="t('为什么这一行删不掉')" @click="helpFor = r">{{ t('说明') }}</button>
+                  <button class="btn primary sm" :disabled="busy === r.dev.id || stale" @click="approve(r)">{{ t('批准') }}</button>
+                </template>
               </div>
             </td>
           </tr>
@@ -331,8 +368,48 @@ function approveAll() {
     <div class="faint" style="font-size:10.5px;margin-top:10px;line-height:1.8">
       {{ t('出口节点是 {cidr} 那条，批准之后别的设备才能拿它当出口。这里只改服务端记录，路由器有没有真的转发、本机有没有接受，去「连接诊断」看。', { cidr: '0.0.0.0/0' }) }}
     </div>
+    <div class="faint" style="font-size:10.5px;margin-top:4px;line-height:1.8">
+      {{ t('同一网段有多台设备通告时，服务端只让其中一台主用，其余标为备用，不会分担流量。') }}
+    </div>
+
+    <!-- 待批准行右侧「说明」打开的提示。不能删除是服务端的模型决定的，
+         所以这里只解释原因并给出在设备上要执行的那条命令。 -->
+    <div v-if="helpFor" ref="helpRoot" data-esc class="modal-mask" style="z-index:75" @click.self="helpFor = null">
+      <div class="modal" style="width:min(460px,100%);padding:24px">
+        <button class="modal-x" @click="helpFor = null">✕</button>
+        <b style="font-size:14px">{{ t('这一行不能在这里删除') }}</b>
+        <div class="faint" style="font-size:11.5px;margin-top:5px">
+          <span class="mono">{{ helpFor.prefix }}</span> · {{ helpFor.dev.name }}
+        </div>
+        <p class="help-p">
+          {{ t('服务端只记录批准了哪些网段，网段本身由设备通告。设备还在通告，这一行就会一直留在这张表里；撤销只会把状态退回待批准。') }}
+        </p>
+        <p class="help-p">{{ t('要让这一行消失，需要在这台设备上停止通告这一段：') }}</p>
+        <div class="cmd-box">
+          <code class="mono">{{ removeCmd }}</code>
+          <button class="link-btn" @click="copyRemoveCmd">{{ t('复制') }}</button>
+        </div>
+        <p class="help-note">
+          {{ t('要停掉全部通告用 weft routes set --clear。设备上装的是 tailscale 时用 tailscale set --advertise-routes=。改完等节点下次上报，这张表自动更新。') }}
+        </p>
+        <div class="row" style="justify-content:flex-end;margin-top:18px">
+          <button class="btn" @click="helpFor = null">{{ t('关闭') }}</button>
+        </div>
+      </div>
+    </div>
 
     <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
   </div>
 </template>
+
+<style scoped>
+.help-p { font-size: 12.5px; line-height: 1.8; margin: 14px 0 0; color: var(--text); }
+.help-note { font-size: 11.5px; line-height: 1.8; margin: 10px 0 0; color: var(--muted); }
+.cmd-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 8px; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--surface-2);
+}
+.cmd-box code { font-size: 12px; color: var(--text); user-select: all; word-break: break-all; }
+</style>
 

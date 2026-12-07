@@ -2025,8 +2025,8 @@ export const EN: Record<string, Translation> = {
     'The three dots in the top right of an app window are the page menu: reload, back, copy address, ',
   '始终置顶':
     'pin on top',
-  '、关闭窗口。 钉住后窗口浮在别的应用上面，一边看日志一边点东西不会再找不到；钉住的状态跟这个窗口走，翻页也不会掉。':
-    ' and close. A pinned window floats above other apps, so logs stay visible while you click around, and the pin survives navigation inside the app.',
+  '、关闭窗口。置顶后窗口会浮在其他应用之上，一边看日志一边操作不会再找不到；置顶状态跟随这个窗口，翻页也不会丢失。':
+    ' and close. A window kept on top floats above other apps, so logs stay visible while you work, and the setting stays with this window across pages.',
   '换设备不用重加。左边':
     'Swapping hardware does not mean re-adding rules. On the left, ',
   '里三类各一行：':
@@ -2702,4 +2702,16 @@ export const EN: Record<string, Translation> = {
 	'窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。': 'Exports and downloads that do nothing in the window: for archives, Office files and the like, Weft saves them to the Downloads folder and tells you. Downloads that need a login reuse the page session first, then fall back to fetching in the background.',
 	'还没连上。下面的自检会说明卡在哪一步，可能是没有登录、网卡没有建立，也可能是服务端连不上。': 'Not connected yet. The self-check below explains where it stopped: not signed in, no network interface, or the server is unreachable.',
 	'点击隐藏': 'Click to hide',
+	'主用': 'Primary',
+	'备用': 'Standby',
+	'说明': 'Details',
+	'这个网段当前由这台设备转发': 'This prefix is currently routed by this device',
+	'同一网段由另一台设备转发，这台只是备用': 'Another device routes this prefix; this one is standby',
+	'为什么这一行删不掉': 'Why this row cannot be deleted',
+	'这一行不能在这里删除': 'This row cannot be deleted here',
+	'服务端只记录批准了哪些网段，网段本身由设备通告。设备还在通告，这一行就会一直留在这张表里；撤销只会把状态退回待批准。': 'The server only records which prefixes are approved; the prefixes themselves are advertised by the device. While the device keeps advertising, the row stays in this table, and revoking only sets it back to pending.',
+	'要让这一行消失，需要在这台设备上停止通告这一段：': 'To make this row disappear, stop advertising this prefix on that device:',
+	'命令已复制': 'Command copied',
+	'要停掉全部通告用 weft routes set --clear。设备上装的是 tailscale 时用 tailscale set --advertise-routes=。改完等节点下次上报，这张表自动更新。': 'To stop all advertisements, run weft routes set --clear. On a machine running tailscale, use tailscale set --advertise-routes=. The table updates after the node next reports in.',
+	'同一网段有多台设备通告时，服务端只让其中一台主用，其余标为备用，不会分担流量。': 'When several devices advertise the same prefix, only one of them routes it; the rest are marked standby and do not share the load.',
 }
