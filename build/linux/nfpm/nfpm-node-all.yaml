@@ -30,11 +30,11 @@ contents:
     dst: "/usr/bin/weft"
     file_info:
       mode: 0755
-  - src: "./.pkg/weft-amd64"
+  - src: "./.pkg/weft-headless-amd64"
     dst: "/usr/lib/weft/weft-amd64"
     file_info:
       mode: 0755
-  - src: "./.pkg/weft-arm64"
+  - src: "./.pkg/weft-headless-arm64"
     dst: "/usr/lib/weft/weft-arm64"
     file_info:
       mode: 0755
