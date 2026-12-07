@@ -60,7 +60,13 @@ func main() {
 			return
 		}
 	} else if !engine.AcquireSingleInstance() {
-		log.Printf("[boot] 已有实例在运行，本次启动直接退出")
+		// 已经有一个在跑。优先请它把窗口叫出来：托盘图标被系统藏起来、
+		// 窗口又收起了的时候，弹一句「已经在运行」等于把用户锁在门外。
+		if engine.NotifyExistingInstanceWithin(1500 * time.Millisecond) {
+			log.Printf("[boot] 已有实例在运行，已请它显示主窗口，本次启动退出")
+			return
+		}
+		log.Printf("[boot] 已有实例在运行且唤不醒，弹窗提示")
 		engine.NotifyAlreadyRunning()
 		return
 	}

@@ -218,6 +218,12 @@ func Run(opt Options) error {
 	svc.mu.Unlock()
 	ui.bind()
 
+	// 第二个实例被单实例锁挡下之前，会先通过这个管道请当前实例显示窗口。
+	// 窗口收起、托盘图标又被系统藏起来时，这是唯一还能把界面叫回来的路。
+	engine.ServeShowRequests(func() {
+		application.InvokeAsync(func() { ui.showWindow() })
+	})
+
 	// 连接时权限不足会以管理员身份重启自己并带上 --elevate-connect，
 	// 重启后把连接接上，用户不用再点一次「连接」。
 	if engine.WantsAutoConnect() {

@@ -63,6 +63,7 @@ func (u *appUI) bind() {
 	}
 	u.applyTray(u.svc.prefs().MinimizeToTray)
 	go u.watchStatus()
+	go u.watchShell()
 	// 前端万一没能调用 RevealWindow（脚本出错等），也不能让窗口永远不出现。
 	time.AfterFunc(2500*time.Millisecond, func() {
 		u.mu.Lock()

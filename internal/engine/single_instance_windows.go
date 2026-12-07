@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -64,5 +65,96 @@ func ReleaseSingleInstance() {
 	if singleMutex != 0 {
 		_ = windows.CloseHandle(singleMutex)
 		singleMutex = 0
+	}
+}
+
+// ---------------------------------------------------------------- 唤醒已有实例
+
+// showWindowPipe 是第二个实例唤醒第一个实例用的命名管道。
+//
+// 单实例锁只回答「有没有在跑」，不解决「窗口收起来了、托盘图标又被系统藏了」。
+// 那种情况下双击图标只会弹一句「已经在运行」，用户等于没有任何入口。
+// 让第二个实例把第一个实例的窗口叫出来，这条路永远留着。
+const showWindowPipe = `\\.\pipe\WeftDesk.ShowWindow`
+
+// ServeShowRequests 在当前实例里守着管道，每收到一次连接就把窗口叫出来。
+//
+// 管道给 Everyone 完全访问：普通实例要能唤醒管理员实例，反过来也一样。
+// 这里只做「显示窗口」一件事，能被同机任意用户触发，没有其他副作用。
+func ServeShowRequests(onShow func()) {
+	if onShow == nil {
+		return
+	}
+	go func() {
+		sa := pipeSecurity()
+		for {
+			h, err := windows.CreateNamedPipe(
+				windows.StringToUTF16Ptr(showWindowPipe),
+				windows.PIPE_ACCESS_INBOUND,
+				windows.PIPE_TYPE_MESSAGE|windows.PIPE_READMODE_MESSAGE|windows.PIPE_WAIT,
+				1, 64, 64, 0, sa,
+			)
+			if err != nil {
+				log.Printf("[boot] 唤醒管道创建失败: %v", err)
+				time.Sleep(2 * time.Second)
+				continue
+			}
+
+			err = windows.ConnectNamedPipe(h, nil)
+			// 客户端在 ConnectNamedPipe 之前就接上时返回 ERROR_PIPE_CONNECTED，
+			// 这算连上了，不是失败。
+			if err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
+				_ = windows.CloseHandle(h)
+				time.Sleep(200 * time.Millisecond)
+				continue
+			}
+
+			var buf [16]byte
+			var n uint32
+			_ = windows.ReadFile(h, buf[:], &n, nil)
+			_ = windows.DisconnectNamedPipe(h)
+			_ = windows.CloseHandle(h)
+			log.Printf("[boot] 收到另一个实例的唤醒请求")
+			onShow()
+		}
+	}()
+}
+
+// NotifyExistingInstance 让已经跑着的那个实例把窗口显示出来。
+// 返回 false 表示连不上（对方是旧版本，或者管道还没就绪），调用方退回弹窗提示。
+func NotifyExistingInstance() bool {
+	h, err := windows.CreateFile(
+		windows.StringToUTF16Ptr(showWindowPipe),
+		windows.GENERIC_WRITE,
+		0, nil, windows.OPEN_EXISTING, 0, 0,
+	)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var n uint32
+	return windows.WriteFile(h, []byte("show"), &n, nil) == nil
+}
+
+// NotifyExistingInstanceWithin 给唤醒加一个上限：对方主线程卡住时不能让新进程干等着。
+func NotifyExistingInstanceWithin(d time.Duration) bool {
+	done := make(chan bool, 1)
+	go func() { done <- NotifyExistingInstance() }()
+	select {
+	case ok := <-done:
+		return ok
+	case <-time.After(d):
+		return false
+	}
+}
+
+func pipeSecurity() *windows.SecurityAttributes {
+	sd, err := windows.SecurityDescriptorFromString("D:(A;;GA;;;WD)")
+	if err != nil {
+		return nil
+	}
+	return &windows.SecurityAttributes{
+		Length:             uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
+		SecurityDescriptor: sd,
 	}
 }
