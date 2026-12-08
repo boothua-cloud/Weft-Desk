@@ -61,6 +61,9 @@ const zmProg = ref<ZmProgView | null>(null)
 let zmSampleAt = 0
 let zmSampleDone = 0
 let zmHideTimer: ReturnType<typeof setTimeout> | undefined
+// 兜底看护：真卡住的传输收不到收尾信号（会话已死、远端不回话），
+// 进度卡会一直挂在右下角。按「多久没有更新」清一次
+let zmStaleTimer: ReturnType<typeof setTimeout> | undefined
 
 function onZmProgress(tabId: string, p: ZmodemProgress) {
   const now = Date.now()
@@ -90,13 +93,20 @@ function onZmProgress(tabId: string, p: ZmodemProgress) {
       if (zmProg.value?.tabId === tabId) zmProg.value = null
     }, p.state === 'fail' ? 6000 : 1400)
   }
+  // 传输中每一块都会刷新，两分钟一点没动就是真死了，别再挂着
+  clearTimeout(zmStaleTimer)
+  if (p.state === 'run') {
+    zmStaleTimer = setTimeout(() => {
+      if (zmProg.value?.tabId === tabId && zmProg.value.state === 'run') zmProg.value = null
+    }, 120_000)
+  }
 }
 
 const zmActive = computed(() => !!zmProg.value && !!activeTab.value && zmProg.value.tabId === activeTab.value.id)
 const zmPct = computed(() => {
   const p = zmProg.value
   if (!p) return 0
-  if (p.state === 'fail') return 100
+  // 失败也按真实进度画：一个字节没发出去就是 0，画满一整条红条反而看不懂
   if (!p.total) return 0
   return Math.min(100, Math.round((p.done / p.total) * 100))
 })

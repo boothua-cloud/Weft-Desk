@@ -556,7 +556,12 @@ export class ZmodemLink {
       })
       if (!xfer) {
         // rz 回 ZSKIP。lrzsz 默认不覆盖同名文件，这是最常见的原因，
-        // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了
+        // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了。
+        // 进度卡也得收尾：一个字节都没发出去，不能让它停在 0 B 不动
+        this.reportProgress(
+          { dir: 'upload', name: pick.name, done: 0, total: pick.bytes.length, state: 'fail' },
+          true,
+        )
         this.hooks.notify(
           t('{name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖', { name: pick.name }),
           'bad',
