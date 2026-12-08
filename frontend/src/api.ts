@@ -911,6 +911,11 @@ export const api = {
   sshReadLocalFile: (p: string) => (WeftService as any).SshReadLocalFile(p) as Promise<string>,
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
+  // 接收前问存哪儿。取消返回空串，按「不接收」处理
+  sshPickSavePath: (name: string, title: string) =>
+    (WeftService as any).SshPickSavePath(name, title) as Promise<string>,
+  sshSaveIncomingTo: (path: string, data: string) =>
+    (WeftService as any).SshSaveIncomingTo(path, data) as Promise<string>,
 
   // 巡检类提醒由后端自己读服务端算，托盘上显示待处理数量
   trayAlerts: () => parse<TrayAlert[]>((WeftService as any).TrayAlerts()),

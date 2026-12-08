@@ -1453,6 +1453,7 @@ export const EN: Record<string, Translation> = {
   '全选': 'Select all',
   '读剪贴板失败：': 'Could not read the clipboard: ',
   '接收文件': 'Receive file',
+  '接收 {name}{size}': 'Receive {name}{size}',
   '一个文件': 'One file',
   '接收': 'Receive',
   '上传文件': 'Upload file',

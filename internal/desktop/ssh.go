@@ -672,6 +672,63 @@ func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
 	return target, nil
 }
 
+// SshPickSavePath 接收远端文件时问一句存哪儿。
+// 用系统的保存框，位置和文件名都能改；取消返回空串，调用方按「不接收」处理。
+func (s *WeftService) SshPickSavePath(name, title string) (string, error) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", nil
+	}
+	name = filepath.Base(strings.TrimSpace(name))
+	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
+		name = "received.bin"
+	}
+	if strings.TrimSpace(title) == "" {
+		title = lang.T("保存文件")
+	}
+	p, err := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:               title,
+		Filename:            name,
+		Directory:           downloadDir(),
+		CanCreateDirectories: true,
+		ShowHiddenFiles:     true,
+		// 远端文件可能没有后缀，别让「只显示匹配类型」把它藏起来
+		AllowOtherFileTypes: true,
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return p, nil
+}
+
+// SshSaveIncomingTo 写到用户指定的路径。保存框已经问过要不要覆盖，
+// 这里直接写；路径只认绝对路径，避免被远端名字带到别处。
+func (s *WeftService) SshSaveIncomingTo(path, data string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", lang.Errf("没有指定保存位置")
+	}
+	if !filepath.IsAbs(path) {
+		return "", lang.Errf("保存位置必须是完整路径")
+	}
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return "", lang.Errf("收到的内容解不开")
+	}
+	if dir := filepath.Dir(path); dir != "" {
+		if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+			return "", lang.Errf("目录不存在：%s", dir)
+		}
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		return "", lang.Errf("写不进 %s：%v", path, err)
+	}
+	s.audit("终端", "接收文件 "+filepath.Base(path), nil)
+	return path, nil
+}
+
 // OpenExternalURL 用系统浏览器打开链接。终端里点链接走这里。
 //
 // 只放行 http/https：终端内容来自远端，放行 file:// 或自定义 scheme

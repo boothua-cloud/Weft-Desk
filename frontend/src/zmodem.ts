@@ -78,6 +78,47 @@ function patchReceiveAcks() {
 }
 patchReceiveAcks()
 
+// 第三个硬伤在会话检测这一层，也是最要命的一个：Sentry 用一块缓存扣住
+// 「可能是半个头」的字节，等后续字节补齐。它本意是「只留最后 21 字节」，
+// 代码却写成 cache.splice(MAX_ZM_HEX_START_LENGTH)，等于「只留最前面 21 字节」。
+// 头一旦跨 chunk 到达——SSH 分片、串口逐字节、网络抖动拆包——`**` 会被裁掉，
+// 之后所有字节都进不了检测。表现就是 rz / sz 停在
+// `rz waiting to receive.**B0100…` 不动，只能关终端重来。
+// 整块到达时碰巧能过，所以本地测试很容易漏掉。
+function patchSentryParse() {
+  const P = (Zmodem as any).Sentry?.prototype
+  const ZMLIB = (Zmodem as any).ZMLIB
+  const S = (Zmodem as any).Session
+  if (!P || !ZMLIB?.find_subarray || !S?.parse || P.__weftParseFixed) return
+  P.__weftParseFixed = true
+  // '**' ZDLE 'B0'：ZRQINIT 与 ZRINIT 的公共开头
+  const COMMON = [42, 42, 24, 66, 48]
+  const MAX = 21
+  P._parse = function (this: any, arrayLike: any) {
+    const cache: number[] = this._cache
+    cache.push.apply(cache, arrayLike)
+    for (;;) {
+      const at = ZMLIB.find_subarray(cache, COMMON)
+      if (at === -1) break
+      cache.splice(0, at)
+      let zsession: any
+      try {
+        zsession = S.parse(cache)
+      } catch {
+        // 头还没收齐，等下一段
+      }
+      if (!zsession) break
+      // 头后面单独跟的 XON 不算内容
+      if (cache.length === 1 && cache[0] === ZMLIB.XON) cache.shift()
+      return cache.length ? null : zsession
+    }
+    // 只留末尾这段：头可能从这里开始，前面多留是浪费，少留就再也拼不回来
+    if (cache.length > MAX) cache.splice(0, cache.length - MAX)
+    return null
+  }
+}
+patchSentryParse()
+
 
 // 一次传输开始前的说明。dir 是「从本机看」的方向：
 //   download = 远端要发给我们（sz），upload = 远端等着我们发（rz）
@@ -86,6 +127,10 @@ export type ZmodemAsk = {
   name?: string
   size?: number
 }
+
+// 接受传输的结果。false 表示拒绝；对象里带 path 表示「存到这个路径」，
+// 不带 path 就落到默认下载目录。
+export type ZmodemAccept = boolean | { path?: string }
 
 // 传输进度。done / total 都是文件本身的字节数，不含协议开销；
 // total 为 0 表示对端没报大小（只能显示已传多少）。
@@ -102,12 +147,12 @@ export type ZmodemHooks = {
   toTerminal: (bytes: Uint8Array) => void
   // 写进 SSH 通道。返回 Promise 时按它排顺序，慢一点没关系，顺序不能乱
   toPeer: (bytes: Uint8Array) => void | Promise<void>
-  // 收下来的文件：交给后端落盘，返回最终路径
-  save: (name: string, bytes: Uint8Array) => Promise<string>
+  // 收下来的文件：交给后端落盘，返回最终路径。path 是用户在保存框里选的位置
+  save: (name: string, bytes: Uint8Array, path?: string) => Promise<string>
   // 远端在等文件，问用户要发哪个（返回空表示不发）
   askFile: () => Promise<{ name: string; bytes: Uint8Array } | null>
   // 传输前先问一句，和 Tabby 一样：同意才真的传
-  askAccept: (ask: ZmodemAsk) => Promise<boolean>
+  askAccept: (ask: ZmodemAsk) => Promise<ZmodemAccept>
   // 进度。串口慢，没这个就只能盯着一个不动的屏幕猜是不是卡了
   progress: (p: ZmodemProgress) => void
   notify: (msg: string, tone?: 'ok' | 'bad') => void
@@ -204,7 +249,7 @@ export class ZmodemLink {
         const rest = this.hold
         this.hold = new Uint8Array(0)
         if (rest.length) this.hooks.toTerminal(rest)
-      }, 400)
+      }, 200)
     } else {
       clearTimeout(this.holdTimer)
     }
@@ -274,6 +319,10 @@ export class ZmodemLink {
       return
     }
     this.busy = false
+    // 头是分段到的，feedTerm 会扣住半截等后续。会话既然认出来了，
+    // 扣住的那几个字节就是协议头的一部分，直接丢掉，别让它漏到屏幕上
+    clearTimeout(this.holdTimer)
+    this.hold = new Uint8Array(0)
     const session: Session = detection.confirm()
     // 从本机看：type === 'receive' 表示远端在发（sz），'send' 表示远端在收（rz）
     if (session.type === 'receive') {
@@ -302,8 +351,8 @@ export class ZmodemLink {
         const detail = xfer.get_details()
         const name = detail.name || 'received.bin'
         const total = Number(detail.size) || 0
-        const ok = await this.hooks.askAccept({ dir: 'download', name, size: detail.size })
-        if (!ok) {
+        const accepted = await this.hooks.askAccept({ dir: 'download', name, size: detail.size })
+        if (!accepted) {
           declined = true
           // skip 会回一个 ZSKIP，远端接着问下一个文件；不关会话，
           // 免得远端还有别的文件时直接断掉
@@ -311,6 +360,8 @@ export class ZmodemLink {
           this.hooks.notify(t('已跳过 {name}', { name }))
           return
         }
+        // 用户可能在保存框里换了位置，没换就落到默认下载目录
+        const wantPath = typeof accepted === 'object' ? accepted.path : undefined
         this.reportProgress({ dir: 'download', name, done: 0, total, state: 'run' }, true)
         // 每收一块就报一次。_file_offset 由库自己累加，是当前文件的真实偏移
         session.__weftProgress = (done: number) => {
@@ -325,7 +376,7 @@ export class ZmodemLink {
           // 比落盘先到，白报一句「没有收到文件」
           received++
           const bytes = concatPayloads(payloads || [])
-          const at = await this.hooks.save(name, bytes)
+          const at = await this.hooks.save(name, bytes, wantPath)
           this.reportProgress(
             { dir: 'download', name, done: bytes.length, total: total || bytes.length, state: 'done' },
             true,
@@ -481,11 +532,13 @@ function indexOfHeader(buf: Uint8Array, from: number): number {
   return -1
 }
 
-// 结尾那几字节如果正好是头开头的半截（`**`、`**\x18`），返回它的位置。
-// 单独一个 `*` 不扣：ls -F 给可执行文件加的就是星号，扣住等于让输出卡一下
+// 结尾那几字节如果正好是头开头的半截（`*`、`**`、`**\x18`），返回它的位置。
+// 单个 `*` 也要扣：ZMODEM 头常常一个字节一段地到（串口、SSH 拆包），
+// 不扣就永远拼不出 `**`，整个头会漏到屏幕上，看着就是一行 `**B0100…`。
+// 扣住的代价只是让 `ls -F` 行尾的星号晚 200ms 出现。
 function partialHeaderAt(buf: Uint8Array, from: number): number {
   const max = Math.min(HEAD_START.length - 1, buf.length - from)
-  for (let n = max; n >= 2; n--) {
+  for (let n = max; n >= 1; n--) {
     const at = buf.length - n
     if (at < from) continue
     let ok = true
@@ -505,12 +558,15 @@ function headerEnd(buf: Uint8Array, at: number): number {
     if (i >= buf.length) return -1
     if (!isHex(buf[i])) return -2
   }
-  // 头的收尾是 CR/LF，可能还跟一个 XON。CR 到了 LF 没到就再等等
-  if (i < buf.length && buf[i] === 0x0d) {
+  // 头的收尾是 CR/LF，可能还跟一个 XON。收尾没到就说明头还没收齐——
+  // 十六进制部分刚好凑满 14 位时也一样，不能当成头已经结束。
+  // lrzsz 的 LF 有时是 0x8a（高位被置起来的换行），两种都算结束。
+  if (i >= buf.length) return -1
+  if (buf[i] === 0x0d) {
     if (i + 1 >= buf.length) return -1
     i++
   }
-  if (i < buf.length && buf[i] === 0x0a) i++
+  if (buf[i] === 0x0a || buf[i] === 0x8a) i++
   if (i < buf.length && buf[i] === 0x11) i++
   return i
 }

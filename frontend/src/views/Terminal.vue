@@ -672,7 +672,10 @@ function makeTerm(tab: Tab) {
       if (tab.state !== 'open') return
       await api.sshWrite(tab.sessionId, bytesToB64(b))
     },
-    save: (name, bytes) => api.sshSaveIncoming(name, bytesToB64(bytes)),
+    save: (name, bytes, path) =>
+      path
+        ? api.sshSaveIncomingTo(path, bytesToB64(bytes))
+        : api.sshSaveIncoming(name, bytesToB64(bytes)),
     askFile: async () => {
       const paths = await api.sshPickFiles().catch(() => [] as string[])
       if (!paths.length) return null
@@ -688,15 +691,17 @@ function makeTerm(tab: Tab) {
         throw e
       }
     },
-    // 和 Tabby 一样，sz/rz 起来先问一句，同意才真的传
+    // 和 Tabby 一样，sz / rz 起来先问一句，同意才真的传
     askAccept: async (ask) => {
       if (ask.dir === 'download') {
+        // 远端要发文件：直接弹系统保存框，位置和文件名都能改，
+        // 取消就等于不接收。少一层确认，也少一次「保存到哪」的追问
+        const name = ask.name || 'received.bin'
         const size = ask.size ? `（${fmtSize(ask.size)}）` : ''
-        return askConfirm({
-          title: tr('接收文件'),
-          desc: tr('远端准备发送 {name}{size}，接收后保存到下载目录。', { name: ask.name || tr('一个文件'), size }),
-          ok: tr('接收'),
-        })
+        const path = await api
+          .sshPickSavePath(name, tr('接收 {name}{size}', { name, size }))
+          .catch(() => '')
+        return path ? { path } : false
       }
       return askConfirm({
         title: tr('上传文件'),

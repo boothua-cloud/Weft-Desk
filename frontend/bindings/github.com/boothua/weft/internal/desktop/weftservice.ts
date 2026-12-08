@@ -1035,6 +1035,14 @@ export function SshPickKeyFile(): $CancellablePromise<string> {
 }
 
 /**
+ * SshPickSavePath 接收远端文件时问一句存哪儿。
+ * 用系统的保存框，位置和文件名都能改；取消返回空串，调用方按「不接收」处理。
+ */
+export function SshPickSavePath(name: string, title: string): $CancellablePromise<string> {
+    return $Call.ByID(550994254, name, title);
+}
+
+/**
  * SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
  * 拿进前端：浏览器里没有文件系统，只能从这里过一道。
  */
@@ -1119,6 +1127,14 @@ export function SshSaveHost(raw: string): $CancellablePromise<string> {
  */
 export function SshSaveIncoming(name: string, data: string): $CancellablePromise<string> {
     return $Call.ByID(47166068, name, data);
+}
+
+/**
+ * SshSaveIncomingTo 写到用户指定的路径。保存框已经问过要不要覆盖，
+ * 这里直接写；路径只认绝对路径，避免被远端名字带到别处。
+ */
+export function SshSaveIncomingTo(path: string, data: string): $CancellablePromise<string> {
+    return $Call.ByID(4115845021, path, data);
 }
 
 /**
