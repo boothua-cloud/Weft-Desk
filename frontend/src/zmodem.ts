@@ -183,6 +183,8 @@ export class ZmodemLink {
   // 进度节流：串口每 1KB 就是一个子包，不节流的话界面会被重渲染拖慢
   private progAt = 0
   private lastProg: ZmodemProgress | null = null
+  // 这一场是什么时候开始的，用来判断「卡死了没有」
+  private busyAt = 0
 
   constructor(hooks: ZmodemHooks) {
     this.hooks = hooks
@@ -290,6 +292,15 @@ export class ZmodemLink {
 
   // consume 是唯一的入口：SSH 收到的每一段字节都先进这里。
   consume(bytes: Uint8Array) {
+    // 上一场要是真的死了，库里那个会话会把新字节全吃掉：检测器轮不到，
+    // 屏幕上只会多一行 `**B01…`，然后两边一起等。这里按时间兜一次底，
+    // 丢掉死会话，让字节回到检测器。
+    if (this.busy && this.busyAt && Date.now() - this.busyAt > STUCK_MS) {
+      this.busy = false
+      this.sending = null
+      this.resetSentry()
+      this.hooks.notify(t('上一次传输没有正常结束，请再执行一次'))
+    }
     try {
       this.sentry.consume(bytes)
     } catch {
@@ -302,6 +313,8 @@ export class ZmodemLink {
   // 否则最后一格可能被节流吞掉，进度条停在 97% 不动。
   private reportProgress(p: ZmodemProgress, force = false) {
     const now = Date.now()
+    // 有进度就说明这一场是活的，别让看护把它当死会话
+    this.busyAt = now
     if (!force && now - this.progAt < 90) return
     this.progAt = now
     this.lastProg = p
@@ -342,6 +355,7 @@ export class ZmodemLink {
   // ---------- 收（远端 sz）----------
   private receive(session: Session) {
     this.busy = true
+    this.busyAt = Date.now()
     this.sending = null
     let received = 0
     let declined = false
@@ -394,6 +408,7 @@ export class ZmodemLink {
 
     session.on('session_end', () => {
       this.busy = false
+      this.busyAt = 0
       this.sending = null
       // 会话收尾之后把检测器换新：下一个 sz / rz 才会被重新扫到
       this.resetSentry()
@@ -405,6 +420,7 @@ export class ZmodemLink {
   // ---------- 发（远端 rz）----------
   private async send(session: Session) {
     this.busy = true
+    this.busyAt = Date.now()
     this.sending = session
 
     const ok = await this.hooks.askAccept({ dir: 'upload' })
@@ -440,7 +456,7 @@ export class ZmodemLink {
           t('{name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖', { name: pick.name }),
           'bad',
         )
-        await session.close()
+        await this.finishSession(session)
         return
       }
       // 分块发。一次全塞进去会让 zmodem.js 自己攒一个巨大的 subpacket，
@@ -460,7 +476,7 @@ export class ZmodemLink {
       await xfer.end(new Uint8Array(0))
       // ZEOF 也要真的发出去，否则 rz 那边还在等
       await this.drain()
-      await session.close()
+      await this.finishSession(session)
       this.reportProgress({ dir: 'upload', name: pick.name, done: total, total, state: 'done' }, true)
       this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.bytes.length) }), 'ok')
     } catch (e: any) {
@@ -471,8 +487,24 @@ export class ZmodemLink {
       this.hooks.notify(t('上传中断：') + (e?.message ?? e), 'bad')
     } finally {
       this.busy = false
+      this.busyAt = 0
       this.sending = null
       this.resetSentry()
+    }
+  }
+
+  // 收尾。库里的 close() 要等到对方的 ZFIN 才返回，而 lrzsz 收完文件
+  // 常常直接退出、不回 ZFIN：这一等就是永久，busy 清不掉，下一场 rz 的
+  // 字节全被这个死会话吃掉，表现就是「第一次能传，第二次卡住」。
+  // 文件已经传完了，ZFIN 只是礼节，等不到就走。
+  private async finishSession(session: Session) {
+    try {
+      await Promise.race([
+        Promise.resolve(session.close()),
+        new Promise((r) => setTimeout(r, 1500)),
+      ])
+    } catch {
+      // 远端最后发的头不是 ZRINIT / ZSKIP 时库里会直接抛，不影响已传内容
     }
   }
 
@@ -480,6 +512,7 @@ export class ZmodemLink {
   //「waiting to receive」卡着 shell。
   private abortSend(session: Session, msg: string) {
     this.busy = false
+    this.busyAt = 0
     this.sending = null
     try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
     // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
@@ -496,6 +529,7 @@ export class ZmodemLink {
     }
     this.lastProg = null
     this.busy = false
+    this.busyAt = 0
     this.sending = null
     this.resetSentry()
     clearTimeout(this.holdTimer)
@@ -507,6 +541,10 @@ export class ZmodemLink {
 
 // ZMODEM 十六进制头的固定开头：'*' '*' ZDLE 'B'
 const HEAD_START = [0x2a, 0x2a, 0x18, 0x42]
+
+// 一场传输多久没有任何进展就当它已经死了。正常传输里每收一块都会刷新，
+// 等用户选文件这种停顿时长也不该超过一分钟
+const STUCK_MS = 60_000
 
 function concat(parts: Uint8Array[]): Uint8Array {
   let total = 0
