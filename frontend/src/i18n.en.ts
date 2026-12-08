@@ -2714,4 +2714,5 @@ export const EN: Record<string, Translation> = {
 	'命令已复制': 'Command copied',
 	'要停掉全部通告用 weft routes set --clear。设备上装的是 tailscale 时用 tailscale set --advertise-routes=。改完等节点下次上报，这张表自动更新。': 'To stop all advertisements, run weft routes set --clear. On a machine running tailscale, use tailscale set --advertise-routes=. The table updates after the node next reports in.',
 	'同一网段有多台设备通告时，服务端只让其中一台主用，其余标为备用，不会分担流量。': 'When several devices advertise the same prefix, only one of them routes it; the rest are marked standby and do not share the load.',
+	'传输中': 'Transferring',
 }

@@ -50,6 +50,9 @@ function patchReceiveAcks() {
   const orig = proto._parse_and_consume_subpacket
   proto._parse_and_consume_subpacket = function (this: any, ...args: any[]) {
     const sp = orig.apply(this, args)
+    if (sp && this.__weftProgress) {
+      try { this.__weftProgress(this._file_offset) } catch { /* 进度只是展示，不能影响收文件 */ }
+    }
     if (sp && sp.frame_end() && sp.ack_expected() && this._accepted_offer) {
       try {
         this._send_header('ZACK', (Zmodem as any).ENCODELIB.pack_u32_le(this._file_offset))
@@ -84,6 +87,16 @@ export type ZmodemAsk = {
   size?: number
 }
 
+// 传输进度。done / total 都是文件本身的字节数，不含协议开销；
+// total 为 0 表示对端没报大小（只能显示已传多少）。
+export type ZmodemProgress = {
+  dir: 'download' | 'upload'
+  name: string
+  done: number
+  total: number
+  state: 'run' | 'done' | 'fail'
+}
+
 export type ZmodemHooks = {
   // 写进终端
   toTerminal: (bytes: Uint8Array) => void
@@ -95,6 +108,8 @@ export type ZmodemHooks = {
   askFile: () => Promise<{ name: string; bytes: Uint8Array } | null>
   // 传输前先问一句，和 Tabby 一样：同意才真的传
   askAccept: (ask: ZmodemAsk) => Promise<boolean>
+  // 进度。串口慢，没这个就只能盯着一个不动的屏幕猜是不是卡了
+  progress: (p: ZmodemProgress) => void
   notify: (msg: string, tone?: 'ok' | 'bad') => void
 }
 
@@ -120,6 +135,9 @@ export class ZmodemLink {
   private outQ: Uint8Array[] = []
   private pumping: Promise<void> | null = null
   private outErr: Error | null = null
+  // 进度节流：串口每 1KB 就是一个子包，不节流的话界面会被重渲染拖慢
+  private progAt = 0
+  private lastProg: ZmodemProgress | null = null
 
   constructor(hooks: ZmodemHooks) {
     this.hooks = hooks
@@ -235,6 +253,16 @@ export class ZmodemLink {
     }
   }
 
+  // 进度只在展示层用，节流到 ~10 次/秒；开始、结束这种节点强制发，
+  // 否则最后一格可能被节流吞掉，进度条停在 97% 不动。
+  private reportProgress(p: ZmodemProgress, force = false) {
+    const now = Date.now()
+    if (!force && now - this.progAt < 90) return
+    this.progAt = now
+    this.lastProg = p
+    try { this.hooks.progress(p) } catch { /* 展示出错不能影响传输 */ }
+  }
+
   private async onDetect(detection: any) {
     // 上一场还没收尾：库里还挂着一个活跃会话，这时候接新的会把字节拆坏。
     // 但 busy 也可能是上一场没等到 session_end 留下的死标记，用库里真实的
@@ -273,6 +301,7 @@ export class ZmodemLink {
       void (async () => {
         const detail = xfer.get_details()
         const name = detail.name || 'received.bin'
+        const total = Number(detail.size) || 0
         const ok = await this.hooks.askAccept({ dir: 'download', name, size: detail.size })
         if (!ok) {
           declined = true
@@ -281,6 +310,11 @@ export class ZmodemLink {
           try { xfer.skip() } catch { /* 会话可能已经结束 */ }
           this.hooks.notify(t('已跳过 {name}', { name }))
           return
+        }
+        this.reportProgress({ dir: 'download', name, done: 0, total, state: 'run' }, true)
+        // 每收一块就报一次。_file_offset 由库自己累加，是当前文件的真实偏移
+        session.__weftProgress = (done: number) => {
+          this.reportProgress({ dir: 'download', name, done, total, state: 'run' })
         }
         try {
           // accept() 要等这个文件收完才返回，返回值是分片数组。
@@ -292,9 +326,17 @@ export class ZmodemLink {
           received++
           const bytes = concatPayloads(payloads || [])
           const at = await this.hooks.save(name, bytes)
+          this.reportProgress(
+            { dir: 'download', name, done: bytes.length, total: total || bytes.length, state: 'done' },
+            true,
+          )
           this.hooks.notify(t('{name} 已保存到 {at}（{size}）', { name, at, size: fmtSize(bytes.length) }), 'ok')
         } catch (e: any) {
+          // 失败时保留已经收了多少，别把进度条一下清成 0
+          this.reportProgress({ dir: 'download', name, done: this.lastProg?.done ?? 0, total, state: 'fail' }, true)
           this.hooks.notify(t('接收失败：') + (e?.message ?? e), 'bad')
+        } finally {
+          session.__weftProgress = null
         }
       })()
     })
@@ -353,16 +395,28 @@ export class ZmodemLink {
       // 分块发。一次全塞进去会让 zmodem.js 自己攒一个巨大的 subpacket，
       // 32KB 是它内部缓冲的合适量级。
       const CHUNK = 32 * 1024
-      for (let i = 0; i < pick.bytes.length; i += CHUNK) {
+      const total = pick.bytes.length
+      this.reportProgress({ dir: 'upload', name: pick.name, done: 0, total, state: 'run' }, true)
+      for (let i = 0; i < total; i += CHUNK) {
         xfer.send(pick.bytes.subarray(i, i + CHUNK))
+        // drain 等的是真的写进 SSH 通道，所以这里的进度不是「交给库了」，
+        // 而是「已经发出去了」——串口慢的时候这个区别很明显
         await this.drain()
+        this.reportProgress({
+          dir: 'upload', name: pick.name, done: Math.min(i + CHUNK, total), total, state: 'run',
+        })
       }
       await xfer.end(new Uint8Array(0))
       // ZEOF 也要真的发出去，否则 rz 那边还在等
       await this.drain()
       await session.close()
+      this.reportProgress({ dir: 'upload', name: pick.name, done: total, total, state: 'done' }, true)
       this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.bytes.length) }), 'ok')
     } catch (e: any) {
+      this.reportProgress(
+        { dir: 'upload', name: pick.name, done: this.lastProg?.done ?? 0, total: pick.bytes.length, state: 'fail' },
+        true,
+      )
       this.hooks.notify(t('上传中断：') + (e?.message ?? e), 'bad')
     } finally {
       this.busy = false
@@ -385,6 +439,11 @@ export class ZmodemLink {
 
   // abort 在会话断开时调用，把库里的状态清掉，避免下次连接还挂着旧会话
   abort() {
+    // 传到一半断了：进度条不能一直停在那一格，改成失败让用户知道要重来
+    if (this.lastProg?.state === 'run') {
+      try { this.hooks.progress({ ...this.lastProg, state: 'fail' }) } catch { /* 界面可能已经拆了 */ }
+    }
+    this.lastProg = null
     this.busy = false
     this.sending = null
     this.resetSentry()
