@@ -119,6 +119,69 @@ function patchSentryParse() {
 }
 patchSentryParse()
 
+// 第四处硬伤在发送方向：库把数据当「单向灌」（ZCRCG，不要回执），
+// 注释里自己写着 Sender opens the firehose。对端只要一停顿，我们照样往里
+// 灌：17MB 文件灌进一个已经退出的 rz，剩下的字节全落在 shell 上，终端
+// 回显出来就是满屏乱码，而且永远停不下来。
+//
+// 改法按协议本来的样子来：
+//  - 每块用 ZCRCW（要求确认），收到 ZACK 才发下一块，对端不在了就停
+//  - 对端报 CRC 错会发 ZRPOS 要求从某个偏移重发，库原来只打一句
+//    「implementation error?」就无视，接收端重试几次后直接退出——
+//    这才是「传到一半对方没了」的起点。现在把偏移交回去，跳回去重发
+function patchSendFlow() {
+  const proto = (Zmodem as any).Session?.Send?.prototype
+  if (!proto || proto.__weftSendFlow) return
+  proto.__weftSendFlow = true
+
+  const origConsume = proto._consume_header
+  proto._consume_header = function (this: any, hdr: any) {
+    const waiter = this.__weftAck
+    if (waiter && (hdr?.NAME === 'ZACK' || hdr?.NAME === 'ZRPOS')) {
+      this.__weftAck = null
+      waiter({ zrpos: hdr.NAME === 'ZRPOS' ? Number(hdr.get_offset()) || 0 : undefined })
+      return hdr
+    }
+    return origConsume.call(this, hdr)
+  }
+
+  proto._send_interim_file_piece = function (this: any, bytes: any) {
+    this._send_file_part(bytes, 'end_ack')
+    const sess = this
+    let settled = false
+    this.__weftAckP = new Promise((res: any, rej: any) => {
+      const t = setTimeout(() => {
+        if (settled) return
+        settled = true
+        sess.__weftAck = null
+        sess.__weftAckFail = null
+        rej(new Error('ACK_TIMEOUT'))
+      }, ACK_MS)
+      sess.__weftAck = (r: any) => {
+        if (settled) return
+        settled = true
+        clearTimeout(t)
+        sess.__weftAckFail = null
+        res(r)
+      }
+      // 让外面能提前叫停：对端已经不在时不必干等这一块的回执
+      sess.__weftAckFail = (e: any) => {
+        if (settled) return
+        settled = true
+        clearTimeout(t)
+        sess.__weftAck = null
+        rej(e)
+      }
+    })
+    return this.__weftAckP
+  }
+}
+patchSendFlow()
+
+// 一块发出去之后等回执的上限。串口 4800 下 8KB 要十几秒，留足余量；
+// 对端真的不在了，这个兜底也能在一屏之内收住，不会灌满整个终端
+const ACK_MS = 20_000
+
 
 // 一次传输开始前的说明。dir 是「从本机看」的方向：
 //   download = 远端要发给我们（sz），upload = 远端等着我们发（rz）
@@ -185,6 +248,13 @@ export class ZmodemLink {
   private lastProg: ZmodemProgress | null = null
   // 这一场是什么时候开始的，用来判断「卡死了没有」
   private busyAt = 0
+  // 发送途中库内部炸了（对端发来它不认的头、会话已经断了）。必须立刻停手：
+  // 继续灌下去就是把整个文件倒进 shell，屏幕上全是回显
+  private sendBroken: Error | null = null
+  // 刚发出去的字节，用来认「回显」。只留最近这一段，够比对就行
+  private recentOut = new Uint8Array(0)
+  // 发送途中收到的一小段尾巴，和 recentOut 比对用
+  private inTail = new Uint8Array(0)
 
   constructor(hooks: ZmodemHooks) {
     this.hooks = hooks
@@ -271,6 +341,7 @@ export class ZmodemLink {
       while (this.outQ.length) {
         const b = this.outQ.shift()!
         await this.hooks.toPeer(b)
+        this.noteSent(b)
       }
     } catch (e: any) {
       this.outErr = e instanceof Error ? e : new Error(String(e ?? ''))
@@ -290,8 +361,34 @@ export class ZmodemLink {
     }
   }
 
+  // 记下刚发出去的字节，用来认回显。只留最近 16KB
+  private noteSent(b: Uint8Array) {
+    const keep = 16 * 1024
+    const merged = new Uint8Array(this.recentOut.length + b.length)
+    merged.set(this.recentOut, 0)
+    merged.set(b, this.recentOut.length)
+    this.recentOut = merged.length > keep ? merged.slice(merged.length - keep) : merged
+  }
+
   // consume 是唯一的入口：SSH 收到的每一段字节都先进这里。
   consume(bytes: Uint8Array) {
+    // 发送途中对端只会回很短的头。如果收进来的内容和刚发出去的字节对得上，
+    // 那就是 rz 已经退出、pty 把我们的数据原样回显回来了——这时候必须立刻
+    // 停手，否则整个文件都会倒进终端，屏幕上就是一片乱码。
+    // 字节可能一段一段到，所以攒一个 64 字节的尾巴来比对
+    if (this.busy && this.sending) {
+      const merged = new Uint8Array(this.inTail.length + bytes.length)
+      merged.set(this.inTail, 0)
+      merged.set(bytes, this.inTail.length)
+      this.inTail = merged.length > 64 ? merged.slice(merged.length - 64) : merged
+      if (this.inTail.length >= 32 && containsBytes(this.recentOut, this.inTail.subarray(this.inTail.length - 32))) {
+        const err = new Error(t('远端没有在接收，传输已中断。请重新执行 rz 再传一次'))
+        this.sendBroken = err
+        try { this.sending.__weftAckFail?.(err) } catch { /* 已经叫停过 */ }
+      }
+    }
+    // 已经判定断了：后面收到的都是自己的回显，别再往屏幕上刷
+    if (this.sending && this.sendBroken) return
     // 上一场要是真的死了，库里那个会话会把新字节全吃掉：检测器轮不到，
     // 屏幕上只会多一行 `**B01…`，然后两边一起等。这里按时间兜一次底，
     // 丢掉死会话，让字节回到检测器。
@@ -303,9 +400,14 @@ export class ZmodemLink {
     }
     try {
       this.sentry.consume(bytes)
-    } catch {
+    } catch (e: any) {
       // 库内部出错时宁可退化成普通终端，也不能让输出断掉
       this.hooks.toTerminal(bytes)
+      // 发送途中炸了：八成是对端已经退出，剩下的字节会原样回显。
+      // 记下来让发送循环下一块就停，别把整个文件倒进终端
+      if (this.busy && this.sending) {
+        this.sendBroken = e instanceof Error ? e : new Error(String(e ?? ''))
+      }
     }
   }
 
@@ -422,6 +524,9 @@ export class ZmodemLink {
     this.busy = true
     this.busyAt = Date.now()
     this.sending = session
+    this.sendBroken = null
+    this.recentOut = new Uint8Array(0)
+    this.inTail = new Uint8Array(0)
 
     const ok = await this.hooks.askAccept({ dir: 'upload' })
     if (!ok) {
@@ -459,19 +564,40 @@ export class ZmodemLink {
         await this.finishSession(session)
         return
       }
-      // 分块发。一次全塞进去会让 zmodem.js 自己攒一个巨大的 subpacket，
-      // 32KB 是它内部缓冲的合适量级。
-      const CHUNK = 32 * 1024
+      // 分块发，一块一个回执。8KB 是库里单个子包的上限，正好一块一确认：
+      // 对端不在时最多只多灌一块，不会把整个文件倒进 shell。
+      const CHUNK = 8 * 1024
       const total = pick.bytes.length
-      this.reportProgress({ dir: 'upload', name: pick.name, done: 0, total, state: 'run' }, true)
-      for (let i = 0; i < total; i += CHUNK) {
-        xfer.send(pick.bytes.subarray(i, i + CHUNK))
-        // drain 等的是真的写进 SSH 通道，所以这里的进度不是「交给库了」，
-        // 而是「已经发出去了」——串口慢的时候这个区别很明显
+      // 对端可能要求从某个偏移开始（断点续传），从它说的位置发。
+      // 库里 ZDATA 头的偏移取的是会话自己的 _file_offset，构造函数里被清成 0，
+      // 续传时要手动对回去，否则对端会收到「标着偏移 0、内容却是第 X 字节起」的坏文件
+      const from = Math.max(0, Math.min(total, Number(xfer.get_offset?.() ?? 0) || 0))
+      if (from > 0) session._file_offset = from
+      let at = from
+      let rewinds = 0
+      this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
+      while (at < total) {
+        if (this.sendBroken) throw this.sendBroken
+        const end = Math.min(at + CHUNK, total)
+        xfer.send(pick.bytes.subarray(at, end))
+        // 先等字节真的写进通道，再等对端的 ZACK：两者都过了才算这一块到了
         await this.drain()
-        this.reportProgress({
-          dir: 'upload', name: pick.name, done: Math.min(i + CHUNK, total), total, state: 'run',
-        })
+        const ack = await (session.__weftAckP as Promise<{ zrpos?: number }>)
+        if (ack?.zrpos !== undefined && ack.zrpos < end) {
+          // 对端说它只收到了 zrpos 之前的内容，要求从那里重发。
+          // 等于 end 的那种是「催一下」的 ping，不用理
+          if (++rewinds > 8) throw new Error(t('对端多次要求重传，传输已中断'))
+          at = Math.max(0, Math.min(total, ack.zrpos))
+          session._file_offset = at
+          session._sent_ZDATA = false
+          this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
+          continue
+        }
+        at = end
+        // ZCRCW 是「帧结束」：这一帧到此为止，后面必须重新起一个 ZDATA 头。
+        // 不重起的话 rz 等不到头，就会一直发 ZRPOS 催
+        session._sent_ZDATA = false
+        this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' })
       }
       await xfer.end(new Uint8Array(0))
       // ZEOF 也要真的发出去，否则 rz 那边还在等
@@ -484,8 +610,17 @@ export class ZmodemLink {
         { dir: 'upload', name: pick.name, done: this.lastProg?.done ?? 0, total: pick.bytes.length, state: 'fail' },
         true,
       )
-      this.hooks.notify(t('上传中断：') + (e?.message ?? e), 'bad')
+      // 传不下去了就发一串 CAN，让 rz 自己退出，别把远端 shell 留在接收状态
+      try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 通道可能已经断了 */ }
+      const why = String(e?.message ?? e)
+      this.hooks.notify(
+        why === 'ACK_TIMEOUT'
+          ? t('远端没有响应，传输已中断。请重新执行 rz 再传一次')
+          : t('上传中断：') + why,
+        'bad',
+      )
     } finally {
+      this.sendBroken = null
       this.busy = false
       this.busyAt = 0
       this.sending = null
@@ -511,6 +646,7 @@ export class ZmodemLink {
   // 放弃一场还没开始的发送。只 close 不发 CAN 的话，rz 会一直
   //「waiting to receive」卡着 shell。
   private abortSend(session: Session, msg: string) {
+    this.sendBroken = null
     this.busy = false
     this.busyAt = 0
     this.sending = null
@@ -557,6 +693,19 @@ function concat(parts: Uint8Array[]): Uint8Array {
 
 function isHex(b: number): boolean {
   return (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66)
+}
+
+// hay 里有没有 needle。只在发送途中用来认回显，needle 只有 32 字节，
+// 直接扫就行，不用上 KMP
+function containsBytes(hay: Uint8Array, needle: Uint8Array): boolean {
+  if (!needle.length || needle.length > hay.length) return false
+  outer: for (let i = 0; i + needle.length <= hay.length; i++) {
+    for (let k = 0; k < needle.length; k++) {
+      if (hay[i + k] !== needle[k]) continue outer
+    }
+    return true
+  }
+  return false
 }
 
 function indexOfHeader(buf: Uint8Array, from: number): number {

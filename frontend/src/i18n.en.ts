@@ -1707,6 +1707,11 @@ export const EN: Record<string, Translation> = {
   '{name} 未上传：远端已有同名文件，需要 rz -y 才能覆盖': '{name} not uploaded: the remote side already has a file with that name. rz -y overwrites it.',
   '已上传 {name}（{size}）': 'Uploaded {name} ({size})',
   '上传中断：': 'Upload interrupted: ',
+  '远端没有在接收，传输已中断。请重新执行 rz 再传一次':
+    'The remote side is not receiving. The transfer stopped. Run rz again to retry.',
+  '远端没有响应，传输已中断。请重新执行 rz 再传一次':
+    'The remote side did not respond. The transfer stopped. Run rz again to retry.',
+  '对端多次要求重传，传输已中断': 'The remote side kept asking for retransmission. The transfer stopped.',
 
   // ---------- 计数、更新、权限矩阵、文件面板 ----------
   '{p} 超出 1 – 65535': '{p} is outside 1 – 65535',
