@@ -44,6 +44,13 @@ func main() {
 	if handled, code := engine.RunPrivilegedAction(); handled {
 		os.Exit(code)
 	}
+	// 装过内核但这次以普通权限启动（双击快捷方式）：交给登录任务拉起的
+	// 管理员实例处理并退出，用户看不到 UAC。没装内核或任务没起来才继续往下。
+	if engine.HandoffToInstalledHelper() {
+		return
+	}
+	// 管理员实例启动时顺手把过期的 ProgramData 内核副本刷新到当前版本。
+	engine.RefreshInstalledHelper()
 
 	log.Printf("[boot] 平台=%s/%s 管理员=%v 数据目录=%s",
 		runtime.GOOS, runtime.GOARCH, engine.IsElevated(), appinfo.DataDirDisplay())

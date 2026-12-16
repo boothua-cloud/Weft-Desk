@@ -14,18 +14,15 @@
     </asmv3:application>
     <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
         <security>
-            <!-- requireAdministrator：建 WinTun 虚拟网卡要求进程本身提权，
-                 而 WinTun 的会话没法从提权子进程转交给普通进程。
-                 早先用 asInvoker + 按需重启（点「连接」弹 UAC、旧窗口关闭、
-                 新窗口以管理员重开），实测打开后的自动连接必然失败——那条路径
-                 只打日志不请求授权，用户每次都得手点一次，然后看着窗口关掉重开。
-                 现在改成启动即提权：双击时弹一次 UAC，打开就有权限，自动连接
-                 一次成功，窗口不再重启。
-                 开了「登录自启」之后由计划任务以最高权限拉起，日常不弹窗。
-                 代价是整个 WebView 跑在管理员上下文，资源管理器往窗口里拖文件
-                 这类操作会失效（本应用不依赖拖放）。 -->
+            <!-- asInvoker：界面本身不提权，双击快捷方式不会弹 UAC。
+                 建 WinTun 虚拟网卡要求进程是管理员，分三种情况：
+                 装过内核后，登录任务以最高权限在后台拉起一份常驻实例，
+                 双击快捷方式只是普通权限新实例，唤醒它之后自己退出，全程无弹窗；
+                 没装内核时，点「连接」或启动自动连接才弹一次 UAC 并以管理员重启。
+                 requireAdministrator 会让每次双击都先弹 UAC（即使已有实例在跑），
+                 所以不能把提权写在清单里。 -->
             <requestedPrivileges>
-                <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+                <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
             </requestedPrivileges>
         </security>
     </trustInfo>

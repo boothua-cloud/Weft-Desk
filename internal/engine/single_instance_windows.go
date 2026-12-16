@@ -44,6 +44,21 @@ func AcquireSingleInstance() bool {
 	return true
 }
 
+// singleInstanceExists 只探测当前有没有实例，不占锁。
+// 普通权限启动时用它判断登录任务拉起的那个管理员实例是否已经就位。
+func singleInstanceExists() bool {
+	name, err := windows.UTF16PtrFromString(singleInstanceName)
+	if err != nil {
+		return false
+	}
+	h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, name)
+	if err != nil {
+		return false
+	}
+	_ = windows.CloseHandle(h)
+	return true
+}
+
 // AcquireSingleInstanceWait 用于「提权重启」出来的新进程：
 // 旧进程马上就会退出并交锁，这里短暂重试接管，而不是直接判定「已有实例」。
 func AcquireSingleInstanceWait(d time.Duration) bool {

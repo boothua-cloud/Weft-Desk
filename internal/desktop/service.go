@@ -9,6 +9,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"strings"
@@ -279,6 +280,16 @@ func (s *WeftService) autoConnect() {
 		// Up() 只要四秒就完成了，等于用户从头到尾没见过「正在连接」。
 		time.Sleep(1500 * time.Millisecond)
 		if err := eng.Up(cfg); err != nil {
+			// 普通权限启动且没装内核（或内核任务没拉起来）时，自动连接也要走
+			// 一次 UAC 提权重启，不能只打日志让界面停在未连接。
+			if errors.Is(err, engine.ErrNeedElevation) {
+				if e := s.relaunchElevatedConnect(); e == nil {
+					log.Printf("[tunnel] 自动连接需要管理员权限，已请求授权并重启为管理员实例")
+					return
+				} else {
+					log.Printf("[tunnel] 自动连接请求管理员授权失败: %v", e)
+				}
+			}
 			log.Printf("自动连接失败: %v", err)
 			return
 		}

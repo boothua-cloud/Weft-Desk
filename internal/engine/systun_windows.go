@@ -121,14 +121,15 @@ func (r *winRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []neti
 		log.Printf("[tunnel] 读取网卡 metric 失败（不影响连通）: %v", err)
 	}
 
+	// Windows 会把「下一跳是网卡自己的地址或 0.0.0.0」的网段路由当成 on-link，
+	// on-link 网段会保留段内最后一个地址当广播地址，禁止对它建 TCP 连接。
+	// 子网路由改用一个隧道内固定地址作下一跳（与 Tailscale 用 100.100.100.100
+	// 的做法一致），只有单主机 /32 才走 0.0.0.0 on-link。
 	base, _ := netip.ParsePrefix(tailnetPrefix)
+	gateway := netip.MustParseAddr("100.100.100.100")
 	data := make([]*wgwin.RouteData, 0, len(routes))
 	for _, p := range routes {
-		// 前缀路由的网关写网卡自己的地址，与 Tailscale 在 Windows 上的做法一致
-		// （wgengine/router/osrouter/ifconfig_windows.go）：这样 Windows 会把报文
-		// 直接交给这块虚拟网卡，不依赖 on-link / ARP（WinTun 不响应 ARP）。
-		// 只有目标是本机地址或 tailnet 单节点这类 /32 才用 0.0.0.0 on-link。
-		nextHop := selfIP
+		nextHop := gateway
 		if p.IsSingleIP() && (p.Addr() == selfIP || base.Contains(p.Addr())) {
 			nextHop = netip.IPv4Unspecified()
 		}
@@ -216,5 +217,32 @@ func ensureWintunDLL() error {
 	if root := os.Getenv("SystemRoot"); root != "" && fileExists(filepath.Join(root, "System32", "wintun.dll")) {
 		return nil
 	}
+	// 内核副本（ProgramData\Weft\weft-helper.exe）早先安装时没带 wintun.dll，
+	// 自动更新后旧副本还可能缺它：从安装目录补一份到当前 exe 同目录再加载。
+	for _, p := range wintunFallbackPaths() {
+		if !fileExists(p) || samePath(p, filepath.Join(dir, "wintun.dll")) {
+			continue
+		}
+		if err := copyFileTo(p, filepath.Join(dir, "wintun.dll")); err == nil {
+			log.Printf("[tunnel] 已从 %s 补回 wintun.dll", p)
+			return nil
+		}
+	}
 	return lang.Errf("缺少 wintun.dll：请把 wintun.dll（amd64）放到 %s 同目录。发布包应随程序一起分发该文件", dir)
+}
+
+func wintunFallbackPaths() []string {
+	var out []string
+	if pd := os.Getenv("ProgramData"); pd != "" {
+		out = append(out, filepath.Join(pd, "Weft", "wintun.dll"))
+	}
+	if la := os.Getenv("LOCALAPPDATA"); la != "" {
+		out = append(out, filepath.Join(la, "Programs", "Weft", "wintun.dll"))
+	}
+	for _, env := range []string{"ProgramFiles", "ProgramFiles(x86)"} {
+		if pf := os.Getenv(env); pf != "" {
+			out = append(out, filepath.Join(pf, "Joey", "Weft", "wintun.dll"))
+		}
+	}
+	return out
 }

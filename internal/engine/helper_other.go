@@ -11,6 +11,12 @@ import (
 // 提权在 unixRouter 内部完成（常驻助手或一次性授权）。
 // 这里只放几个让 main 保持平台无关的空实现。
 
+// HandoffToInstalledHelper 只有 Windows 的登录自启内核副本需要。
+func HandoffToInstalledHelper() bool { return false }
+
+// RefreshInstalledHelper 只有 Windows 升级后要同步 ProgramData 的内核副本。
+func RefreshInstalledHelper() {}
+
 func RelaunchElevatedConnect() error { return ErrNeedElevation }
 
 // IsReplaceLaunch 只有 Windows 的「提权重启」会用到。

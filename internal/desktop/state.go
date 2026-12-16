@@ -258,22 +258,9 @@ func (s *WeftService) Connect() (string, error) {
 			if !hasApp {
 				return "", lang.Errf("%w：请以管理员身份打开终端后重试", err)
 			}
-			// 先把单实例锁交出去，提权后的新进程才能接管；
-			// 否则新进程会判定「已有实例」而直接退出，用户看到窗口一闪就没。
-			engine.ReleaseSingleInstance()
-			if e := engine.RelaunchElevatedConnect(); e != nil {
+			if e := s.relaunchElevatedConnect(); e != nil {
 				return "", lang.Errf("%s（%v）。也可以先在设置页点「安装」配好登录自启，以后不用再授权", err, e)
 			}
-			log.Printf("[tunnel] 已请求管理员授权，授权后将以管理员身份重启并自动连接")
-			go func() {
-				time.Sleep(1200 * time.Millisecond)
-				s.mu.Lock()
-				app := s.app
-				s.mu.Unlock()
-				if app != nil {
-					app.Quit()
-				}
-			}()
 			return "", lang.Errf("创建虚拟网卡需要管理员授权。已在系统弹窗中请求授权，确认后云栈会以管理员身份重启并自动连接")
 		}
 		s.audit("连接隧道", s.engine.Name(), err)
@@ -291,6 +278,34 @@ func (s *WeftService) Connect() (string, error) {
 	s.startSyncServer()
 	s.startXferServer()
 	return s.GetState()
+}
+
+// relaunchElevatedConnect 请求 UAC 并以管理员身份重启自己（带 --elevate-connect），
+// 授权后约 1.2 秒退出当前实例，让新实例接管单实例锁并自动连接。
+func (s *WeftService) relaunchElevatedConnect() error {
+	s.mu.Lock()
+	hasApp := s.app != nil
+	s.mu.Unlock()
+	if !hasApp {
+		return lang.E("没有界面进程可重启")
+	}
+	// 先把单实例锁交出去，提权后的新进程才能接管；
+	// 否则新进程会判定「已有实例」而直接退出，用户看到窗口一闪就没。
+	engine.ReleaseSingleInstance()
+	if err := engine.RelaunchElevatedConnect(); err != nil {
+		return err
+	}
+	log.Printf("[tunnel] 已请求管理员授权，授权后将以管理员身份重启并自动连接")
+	go func() {
+		time.Sleep(1200 * time.Millisecond)
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Quit()
+		}
+	}()
+	return nil
 }
 
 func (s *WeftService) Disconnect() (string, error) {

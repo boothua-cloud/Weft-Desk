@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/boothua/weft/internal/appinfo"
@@ -106,9 +107,23 @@ func InstallHelper() error {
 		return lang.Errf("创建内核目录失败：%w", err)
 	}
 	if !samePath(exe, dst) {
+		// 旧内核副本可能正在跑（登录任务拉起的），文件被占用要先结束它，
+		// 否则覆盖复制会失败。当前进程自己是 weft.exe，不会被误杀。
+		if fileExists(dst) {
+			if out, err := hiddenCommand("taskkill", "/F", "/IM", filepath.Base(dst)).CombinedOutput(); err == nil {
+				log.Printf("[helper] 已结束旧内核实例: %s", strings.TrimSpace(decodeConsole(out)))
+				time.Sleep(300 * time.Millisecond)
+			}
+		}
 		if err := copyFileTo(exe, dst); err != nil {
 			return lang.Errf("复制内核到 ProgramData 失败：%w", err)
 		}
+	}
+	// wintun.dll 必须和任务指向的 weft-helper.exe 放在同一目录：
+	// 登录任务拉起的是 ProgramData 里的副本，它不会去原安装目录找 DLL，
+	// 缺了就会在连接时报「缺少 wintun.dll」，隧道永远建不起来。
+	if err := syncHelperDLL(filepath.Dir(exe), filepath.Dir(dst)); err != nil {
+		return err
 	}
 	// ProgramData 下默认允许 Users 建文件，这里收紧成只读执行
 	_ = hiddenCommand("icacls", filepath.Dir(dst), "/inheritance:r",
@@ -280,6 +295,155 @@ func helperInstallExe() string {
 		return ""
 	}
 	return filepath.Join(d, "weft-helper.exe")
+}
+
+// syncHelperDLL 把 wintun.dll 复制到内核副本旁边。
+// 登录任务只拉起 weft-helper.exe，WinTun 只会从 exe 同目录或 System32 找 DLL，
+// 少了它内核实例能开窗但连不上隧道。
+func syncHelperDLL(srcDir, dstDir string) error {
+	src := filepath.Join(srcDir, "wintun.dll")
+	dst := filepath.Join(dstDir, "wintun.dll")
+	if samePath(src, dst) {
+		return nil
+	}
+	if !fileExists(src) {
+		if sys := filepath.Join(os.Getenv("SystemRoot"), "System32", "wintun.dll"); sys != "" && fileExists(sys) {
+			return nil
+		}
+		return lang.Errf("安装目录缺少 wintun.dll：内核副本要和它放在同一目录")
+	}
+	if err := copyFileTo(src, dst); err != nil {
+		if fileExists(dst) {
+			log.Printf("[helper] 覆盖 wintun.dll 失败，沿用内核目录已有的一份：%v", err)
+			return nil
+		}
+		return lang.Errf("复制 wintun.dll 到内核目录失败：%w", err)
+	}
+	return nil
+}
+
+func helperDLLReady(dir string) bool {
+	if fileExists(filepath.Join(dir, "wintun.dll")) {
+		return true
+	}
+	root := os.Getenv("SystemRoot")
+	return root != "" && fileExists(filepath.Join(root, "System32", "wintun.dll"))
+}
+
+func sameFileContent(a, b string) bool {
+	ia, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	ib, err := os.Stat(b)
+	if err != nil || ia.Size() != ib.Size() {
+		return false
+	}
+	fa, err := os.Open(a)
+	if err != nil {
+		return false
+	}
+	defer fa.Close()
+	fb, err := os.Open(b)
+	if err != nil {
+		return false
+	}
+	defer fb.Close()
+	ba := make([]byte, 256*1024)
+	bb := make([]byte, 256*1024)
+	for {
+		na, ea := io.ReadFull(fa, ba)
+		nb, eb := io.ReadFull(fb, bb)
+		if na != nb || string(ba[:na]) != string(bb[:nb]) {
+			return false
+		}
+		if ea == io.EOF || ea == io.ErrUnexpectedEOF || eb == io.EOF || eb == io.ErrUnexpectedEOF {
+			return true
+		}
+		if ea != nil || eb != nil {
+			return false
+		}
+	}
+}
+
+// handlerCopyReady 判断 ProgramData 里的内核副本是否和当前版本一致且带齐 wintun.dll。
+// 升级后登录任务还指着旧副本时不能直接把窗口交给它；提权后的新进程会刷新副本。
+func helperCopyReady() bool {
+	exe, dst := selfExe(), helperInstallExe()
+	if exe == "" || dst == "" || !fileExists(dst) {
+		return false
+	}
+	if !helperDLLReady(filepath.Dir(dst)) {
+		return false
+	}
+	return samePath(exe, dst) || sameFileContent(exe, dst)
+}
+
+// RefreshInstalledHelper 以管理员身份启动时调用：内核已安装但副本是旧版本
+// （升级安装 / 自动更新换了 Programs 里的 exe，ProgramData 副本没跟着换）就重装一份。
+// 只更新已经装过的，不会擅自新建计划任务。
+func RefreshInstalledHelper() {
+	if !IsElevated() || !winTaskExists() {
+		return
+	}
+	exe, dst := selfExe(), helperInstallExe()
+	if exe == "" || dst == "" || samePath(exe, dst) {
+		return
+	}
+	if helperCopyReady() {
+		return
+	}
+	log.Printf("[helper] 内核副本过期或缺少 wintun.dll，自动刷新")
+	if err := InstallHelper(); err != nil {
+		log.Printf("[helper] 刷新内核副本失败: %v", err)
+	}
+}
+
+// HandoffToInstalledHelper 处理「装过内核，但以普通权限双击快捷方式」：
+// 直接把登录任务拉起来，等管理员实例占住单实例位置后退出，不弹 UAC。
+// 已经有实例在跑时先唤醒它再退出。没装内核、副本过期或任务没起来才按普通权限继续。
+func HandoffToInstalledHelper() bool {
+	if IsElevated() {
+		return false
+	}
+	target := helperInstallExe()
+	if target == "" || !fileExists(target) || !winTaskExists() {
+		return false
+	}
+	if !helperCopyReady() {
+		// 旧内核实例可能还在跑（例如升级安装后第一次双击）：它是过期副本，
+		// 不能继续唤醒它使用。请求一次 UAC 让新程序接管，启动前会结束旧副本并刷新它。
+		if singleInstanceExists() {
+			if err := RelaunchElevatedConnect(); err == nil {
+				log.Printf("[boot] 内核副本过期且旧实例在运行，已请求管理员授权用新版本接管")
+				return true
+			} else {
+				log.Printf("[boot] 请求授权替换旧内核副本失败: %v", err)
+			}
+		}
+		log.Printf("[boot] 内核副本是旧版本或缺 wintun.dll，跳过交接，等本轮提权后自动刷新")
+		return false
+	}
+	if singleInstanceExists() {
+		if NotifyExistingInstanceWithin(1500 * time.Millisecond) {
+			log.Printf("[boot] 已有管理员实例在运行，已唤醒并退出本次普通权限启动")
+		}
+		return true
+	}
+	if err := hiddenCommand("schtasks", "/Run", "/TN", winTaskName).Run(); err != nil {
+		log.Printf("[boot] 请求登录任务拉起内核失败，按普通权限继续: %v", err)
+		return false
+	}
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if singleInstanceExists() {
+			log.Printf("[boot] 已通过登录任务拉起管理员实例，退出本次普通权限启动")
+			return true
+		}
+		time.Sleep(120 * time.Millisecond)
+	}
+	log.Printf("[boot] 登录任务 4 秒内没有拉起管理员实例，按普通权限继续")
+	return false
 }
 
 // copyFileTo 覆盖写入，用来把自身复制到 ProgramData。

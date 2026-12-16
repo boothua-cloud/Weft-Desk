@@ -753,6 +753,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 			e.loginURL = ""
 			e.routes = prefixStrings(routes.keep)
 			e.skipped = routes.skipped
+			go e.watchRoutes(ctx, srv, dev, router, ip)
 		}
 		e.mu.Unlock()
 		MarkConnected(e.cfg) // 上线成功才写标记，失败的自动连接不会反复触发
@@ -848,6 +849,85 @@ func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) rou
 	return splitConflicts(all, local)
 }
 
+// snapshotRoutes 读一次当前 netmap 并算出应装的路由，不轮询。
+// 连接后后台看护用它发现「对端晚上线 / 子网刚批准」后补装路由。
+func snapshotRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) (routePlan, error) {
+	lc, err := srv.LocalClient()
+	if err != nil {
+		return routePlan{}, err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	st, serr := lc.Status(cctx)
+	cancel()
+	if serr != nil {
+		return routePlan{}, serr
+	}
+	base, _ := netip.ParsePrefix(tailnetPrefix)
+	all := append([]netip.Prefix{base}, subnetRoutes(st, base)...)
+	ifName := ""
+	if dev != nil {
+		if n, err := dev.Name(); err == nil {
+			ifName = n
+		}
+	}
+	local := localDirectPrefixes(ifName)
+	local = append(local, systemRoutes(ifName)...)
+	return splitConflicts(all, local), nil
+}
+
+// watchRoutes 每 15 秒对一次路由：对端子网路由可能在连接建立后才下发或被批准，
+// 只在上线那一刻装一次的话这些网段永远进不了系统路由表（界面上对端明明在线，
+// 却连不上它后面的网段）。有变化时整组重装，SetRoutes 本身是幂等的。
+func (e *systemTUNEngine) watchRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, router osRouter, selfIP netip.Addr) {
+	t := time.NewTicker(15 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		plan, err := snapshotRoutes(ctx, srv, dev)
+		if err != nil {
+			continue
+		}
+		e.mu.Lock()
+		if e.srv != srv || !e.running {
+			e.mu.Unlock()
+			return
+		}
+		same := sameStringList(e.routes, prefixStrings(plan.keep))
+		e.mu.Unlock()
+		if same || ctx.Err() != nil {
+			continue
+		}
+		if err := router.Configure(dev, selfIP, plan.keep); err != nil {
+			log.Printf("[tunnel] 刷新路由失败: %v", err)
+			continue
+		}
+		nextRoutes := prefixStrings(plan.keep)
+		e.mu.Lock()
+		if e.srv == srv {
+			e.routes = nextRoutes
+			e.skipped = plan.skipped
+		}
+		e.mu.Unlock()
+		hlog("路由已刷新 %v", nextRoutes)
+	}
+}
+
+func sameStringList(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // subnetRoutes 取对端 AllowedIPs 里的 IPv4 子网段（tailnet 段已单独覆盖）。
 // 用 AllowedIPs 而不是 PrimaryRoutes：后者含「已通告但未批准」的段。
 func subnetRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
@@ -863,6 +943,13 @@ func subnetRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
 			out = append(out, r.Masked())
 		}
 	}
+	// st.Peer 是 map，遍历顺序随机；排序后路由表的顺序和字符串比较才稳定
+	sort.Slice(out, func(i, j int) bool {
+		if c := out[i].Addr().Compare(out[j].Addr()); c != 0 {
+			return c < 0
+		}
+		return out[i].Bits() < out[j].Bits()
+	})
 	return out
 }
 
