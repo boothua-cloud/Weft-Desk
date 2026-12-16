@@ -9,6 +9,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { api, type SshHost, type SshOpenResult, type SerialConfig } from '../api'
 import { ZmodemLink, type ZmodemProgress } from '../zmodem'
+import { patchTerminalInput } from '../terminput'
 import SshHostDialog from '../components/SshHostDialog.vue'
 import SerialDialog from '../components/SerialDialog.vue'
 import CreateDialog from '../components/CreateDialog.vue'
@@ -649,6 +650,9 @@ function makeTerm(tab: Tab) {
     // 右键先当普通点击，粘贴走 Cmd+V：单独给右键开菜单会挡住拖选
     rightClickSelectsWord: true,
   })
+  // xterm 6 在 WKWebView 下快打会吞字（快打时 input 赶在 keyup 前到、
+  // 或输入法把 keyCode 报成 229），在按键事件层修掉
+  patchTerminalInput(term)
   const fit = new FitAddon()
   term.loadAddon(fit)
   // WebGL 渲染在长行、大量滚动时明显更顺；WebGL2 不可用时留在 canvas 渲染
