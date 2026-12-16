@@ -665,7 +665,9 @@ function makeTerm(tab: Tab) {
     // 不用再伸手去点标签上的 ↻。放到下一拍再做，别在输入回调里拆掉自己
     if (tab.state === 'closed') { setTimeout(() => reconnectTab(tab.id), 0); return }
     if (tab.state !== 'open') return
-    void api.sshWrite(tab.sessionId, strToB64(d)).catch(() => { /* 断线瞬间丢几个键无所谓 */ })
+    // 字符串按 UTF-8 编成字节，和后面的写入一起排进会话的串行队列：
+    // 一次按键就是一条独立请求，后端并发处理，不等顺序会乱
+    void api.sshWrite(tab.sessionId, d).catch(() => { /* 断线瞬间丢几个键无所谓 */ })
   })
   term.onResize(({ cols, rows }) => {
     if (tab.state === 'open') void api.sshResize(tab.sessionId, cols, rows).catch(() => {})
@@ -680,7 +682,7 @@ function makeTerm(tab: Tab) {
     // 最后装出来一个大小对、内容坏的文件（dpkg 报 internal gzip read error）
     toPeer: async (b) => {
       if (tab.state !== 'open') return
-      await api.sshWrite(tab.sessionId, bytesToB64(b))
+      await api.sshWrite(tab.sessionId, b)
     },
     save: (name, bytes, path) =>
       path
@@ -1240,20 +1242,8 @@ onUnmounted(() => {
 
 // ---------- 编码 ----------
 
-const enc = new TextEncoder()
-
-// 键盘输入是 JS 字符串（粘贴中文时是多字节），通道要的是原始字节，
-// 所以先按 UTF-8 编成字节再 base64。直接 btoa(str) 遇到非 latin1 会抛错。
-function strToB64(s: string): string {
-  const bytes = enc.encode(s)
-  let bin = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(bin)
-}
-
+// 键盘输入是 JS 字符串，通道要的是原始字节，api.sshWrite 里按 UTF-8 编，
+// 这里只留把字节转 base64 给文件接口用的。
 function bytesToB64(b: Uint8Array): string {
   let bin = ''
   const chunk = 0x8000

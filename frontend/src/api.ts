@@ -1,4 +1,25 @@
 import { WeftService } from '../bindings/github.com/boothua/weft/internal/desktop'
+import { createSerialQueue } from './writequeue'
+
+// 终端写入的 base64 编码与会话级串行队列。终端里什么字节都可能有，
+// 不能按字符串直接 btoa
+function writeToB64(b: Uint8Array): string {
+  let bin = ''
+  const chunk = 0x8000
+  for (let i = 0; i < b.length; i += chunk) {
+    bin += String.fromCharCode(...b.subarray(i, i + chunk))
+  }
+  return btoa(bin)
+}
+const writeQueues = new Map<string, (b: Uint8Array) => Promise<void>>()
+function enqueueWrite(sessionID: string, b: Uint8Array): Promise<void> {
+  let q = writeQueues.get(sessionID)
+  if (!q) {
+    q = createSerialQueue((all) => (WeftService as any).SshWrite(sessionID, writeToB64(all)))
+    writeQueues.set(sessionID, q)
+  }
+  return q(b)
+}
 
 async function parse<T>(p: any): Promise<T> {
   const raw: string = await p
@@ -869,10 +890,15 @@ export const api = {
     parse<SshOpenResult>((WeftService as any).SshOpen(hostID, password, cols, rows)),
   sshTest: (hostID: string, password: string) =>
     parse<SshOpenResult>((WeftService as any).SshTest(hostID, password)),
-  // data 是 base64：终端里什么字节都可能有
-  sshWrite: (sessionID: string, data: string) => (WeftService as any).SshWrite(sessionID, data),
+  // data 是字符串（按 UTF-8 编）或原始字节：终端里什么字节都可能有。
+  // 同一个会话的写入在这里串行化，快速打字不会乱序、丢字
+  sshWrite: (sessionID: string, data: string | Uint8Array) =>
+    enqueueWrite(sessionID, typeof data === 'string' ? new TextEncoder().encode(data) : data),
   sshResize: (sessionID: string, cols: number, rows: number) => (WeftService as any).SshResize(sessionID, cols, rows),
-  sshClose: (sessionID: string) => (WeftService as any).SshClose(sessionID),
+  sshClose: (sessionID: string) => {
+    writeQueues.delete(sessionID)
+    return (WeftService as any).SshClose(sessionID)
+  },
   sshListDir: (sessionID: string, dir: string) =>
     parse<SshDir>((WeftService as any).SshListDir(sessionID, dir)),
   sshMkdir: (sessionID: string, dir: string) => (WeftService as any).SshMkdir(sessionID, dir),
