@@ -23,23 +23,32 @@ import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
 import { langRev, t } from './i18n'
 
 const page = ref('overview')
-// 内置助手：右侧抽屉。默认收起，记住上次是开还是关——
-// 常看日志的人会一直开着它，每次进来都要点一次很烦
-const AI_KEY = 'weft.ai.open'
-function readAI() {
-  try { return localStorage.getItem(AI_KEY) === '1' } catch { return false }
+// 内置助手：右侧抽屉。每次启动都收起，不记住上次开着还是关着
+const AI_SEEN = 'weft.ai.seen'
+function aiSeen() {
+  try {
+    return localStorage.getItem(AI_SEEN) === '1' || localStorage.getItem('weft.ai.open') !== null
+  } catch { return true }
 }
-const aiOpen = ref(readAI())
+const aiOpen = ref(false)
 // 从没打开过助手的人，靠这颗按钮旁边的气泡发现它。开过一次就不再出现。
-function everOpenedAI() {
-  try { return localStorage.getItem(AI_KEY) !== null } catch { return true }
-}
-const aiHint = ref(!everOpenedAI())
+const aiHint = ref(!aiSeen())
 if (aiHint.value) setTimeout(() => { aiHint.value = false }, 8000)
+function markAISeen() {
+  aiHint.value = false
+  try { localStorage.setItem(AI_SEEN, '1') } catch { /* 隐私模式写不了 */ }
+}
 function toggleAI() {
   aiOpen.value = !aiOpen.value
-  aiHint.value = false
-  try { localStorage.setItem(AI_KEY, aiOpen.value ? '1' : '0') } catch { /* 隐私模式写不了 */ }
+  markAISeen()
+}
+function openAI() {
+  aiOpen.value = true
+  markAISeen()
+}
+function closeAI() {
+  aiOpen.value = false
+  markAISeen()
 }
 // 依据 chip 的落点：ACL、诊断、操作记录都在设置里，其余是普通页面
 function aiNavigate(r: { page: string; target?: string }) {
@@ -713,8 +722,8 @@ onUnmounted(() => {
       <span v-if="aiHint" class="ai-fab-tip">{{ t('问我点什么') }}</span>
     </button>
 
-    <AiPanel :open="aiOpen" :page="page" @close="aiOpen = false" @navigate="aiNavigate"
-             @demand="aiOpen = true" />
+    <AiPanel :open="aiOpen" :page="page" @close="closeAI" @navigate="aiNavigate"
+             @demand="openAI" />
 
     <div v-if="switchOpen" class="menu-mask" @click="closeMenus"></div>
 
