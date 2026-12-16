@@ -118,6 +118,8 @@
 - 控制台子进程（`schtasks`）带 `CreateNoWindow`，否则界面每 5 秒轮询内核状态会不停闪黑框。
 - 同一时刻只允许一个实例（`Local\WeftDesk.SingleInstance` 命名互斥）：登录任务与手动双击会撞在一起，两个进程抢同一张网卡和同一个 SQLite。
 - 任务里记的 exe 路径会写在数据目录的 `helper-target.txt`；程序换过目录时设置页会提示「登录自启指向旧位置，请重新安装」。
+- ProgramData 里的内核副本必须和 `wintun.dll` 放在同一目录（安装/刷新内核时会同步复制）。登录任务拉起的是 `weft-helper.exe`，它只从自身目录和 System32 找 DLL，少复制一份就会建不了网卡。
+- 普通权限启动时先调 `HandoffToInstalledHelper`：把已装的登录任务拉起来或唤醒已有实例后退出，双击不会再弹 UAC；副本与当前 exe 不一致或缺少 wintun.dll 时不交给旧副本，请求一次授权由新版本接管并刷新。管理员实例启动时会调 `RefreshInstalledHelper` 自动同步过期副本。
 
 ## 配置
 
