@@ -18,7 +18,17 @@ trap 'rm -rf "$TMP"' EXIT
 
 echo "==> 下载 wintun ${VER}（${ARCH}）"
 curl -fsSL --max-time 120 "$URL" -o "$TMP/wintun.zip"
-unzip -qo "$TMP/wintun.zip" -d "$TMP/x"
+if command -v unzip >/dev/null 2>&1; then
+  unzip -qo "$TMP/wintun.zip" -d "$TMP/x"
+elif command -v powershell.exe >/dev/null 2>&1 && command -v cygpath >/dev/null 2>&1; then
+  # Git for Windows 不保证带 unzip，用系统自带的 Expand-Archive
+  powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$TMP/wintun.zip")' -DestinationPath '$(cygpath -w "$TMP/x")' -Force"
+elif command -v python3 >/dev/null 2>&1; then
+  python3 -m zipfile -e "$TMP/wintun.zip" "$TMP/x"
+else
+  echo "解压 wintun.zip 需要 unzip、PowerShell 或 python3 之一" >&2
+  exit 1
+fi
 
 mkdir -p bin
 cp "$TMP/x/wintun/bin/${ARCH}/wintun.dll" bin/wintun.dll
