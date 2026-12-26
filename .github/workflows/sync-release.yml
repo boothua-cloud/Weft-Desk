@@ -1,0 +1,65 @@
+name: sync-release
+
+# 手动把某个已发布 tag 的附件和更新清单同步到对象存储，不用重新构建发版。
+# 适用于补传旧版本，或发版后改了仓库 Variables 想立刻验证同步是否可用。
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "已发布的 tag（如 v1.2.3）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync-rustfs:
+    name: sync-rustfs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查同步配置
+        id: cfg
+        env:
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
+          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
+        run: |
+          missing=""
+          check() { [ -n "$2" ] || missing="$missing $1"; }
+          check "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
+          check "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+          check "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
+          check "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
+          mark() { if [ -n "$2" ]; then echo "- $1：已配置"; else echo "- $1：未配置"; fi; }
+          {
+            echo "### 对象存储同步配置"
+            mark "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
+            mark "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+            mark "Variables/WEFT_PUBLIC_BASE（可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
+            mark "Variables/WEFT_SITE_URL（可选）" "$WEFT_SITE_URL"
+            mark "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
+            mark "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$missing" ]; then
+            echo "缺少配置：$missing"
+            echo "::error title=同步配置不完整::缺少配置：$missing（在 Settings → Secrets and variables → Actions 补齐后再运行）"
+            exit 1
+          fi
+
+      - name: 同步附件和更新清单
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
+          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
+        run: bash scripts/sync-release.sh

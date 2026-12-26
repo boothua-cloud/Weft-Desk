@@ -35,6 +35,16 @@ def content_type_for(name):
     return CONTENT_TYPES.get(Path(name).suffix.lower(), "application/octet-stream")
 
 
+def describe_error(exc):
+    # 连接被中途掐断时错误响应体可能读不出来，别让日志函数把整个上传打断
+    if not isinstance(exc, urllib.error.HTTPError):
+        return str(exc)
+    try:
+        return exc.read()[:300].decode("utf-8", "replace")
+    except Exception:
+        return f"HTTP {exc.code}（响应体读取失败）"
+
+
 class RustFS:
     def __init__(self, endpoint, bucket, ak, sk, region="us-east-1"):
         self.endpoint = endpoint.rstrip("/")
@@ -156,11 +166,10 @@ def main():
         try:
             fs.upload(key, path, content_type_for(path.name))
         except Exception as exc:  # 单个文件失败不中断，清单仍要更新
-            detail = exc.read()[:300].decode("utf-8", "replace") if isinstance(exc, urllib.error.HTTPError) else str(exc)
-            print(f"FAIL {key}: {type(exc).__name__} {detail}")
+            print(f"FAIL {key}: {type(exc).__name__} {describe_error(exc)}")
             failed.append(key)
             continue
-        print(f"200 {key} ({path.stat().st_size} bytes)")
+        print(f"200 {key} ({path.stat().st_size} bytes)", flush=True)
         count += 1
     print(f"已上传 {count} 个文件到 {args.bucket} ({args.endpoint})")
     if failed:

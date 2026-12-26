@@ -533,12 +533,13 @@ jobs:
   # 发布完成后把附件同步到自建对象存储（S3 兼容），并生成客户端读的
   # 静态清单：latest.json 指最新正式版，preview.json 指最新版（含预览版）。
   # 端点和桶名不写进代码，全部由仓库 Variables / Secrets 提供：
-  #   vars.RUSTFS_ENDPOINT         S3 端点，如 https://s3.example.com
-  #   vars.RUSTFS_BUCKET           桶名（公共读）
-  #   vars.WEFT_PUBLIC_BASE        对外下载根地址，如 https://example.com/weft
-  #   vars.WEFT_SITE_URL           站点地址，默认同 WEFT_PUBLIC_BASE
+  #   vars.RUSTFS_ENDPOINT         S3 端点，必填，如 https://s3.example.com
+  #   vars.RUSTFS_BUCKET           桶名，必填（公共读）
+  #   vars.WEFT_PUBLIC_BASE        对外下载根地址，缺省用 端点/桶名
+  #   vars.WEFT_SITE_URL           站点地址，缺省同 WEFT_PUBLIC_BASE
   #   secrets.RUSTFS_ACCESS_KEY_ID / secrets.RUSTFS_SECRET_ACCESS_KEY
-  # 配置不全时跳过，附件仍留在 GitHub Release，不影响发版。
+  # 必填项缺失时跳过并给出配置清单，附件仍留在 GitHub Release，不影响发版。
+  # 补传旧版本或验证配置用 .github/workflows/sync-release.yml 手动触发。
   sync-rustfs:
     name: sync-rustfs
     needs: [release]
@@ -553,76 +554,43 @@ jobs:
           RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
           RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
           WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: |
-          if [ -z "$RUSTFS_ENDPOINT" ] || [ -z "$RUSTFS_BUCKET" ] || [ -z "$WEFT_PUBLIC_BASE" ] || [ -z "$RUSTFS_ACCESS_KEY_ID" ] || [ -z "$RUSTFS_SECRET_ACCESS_KEY" ]; then
-            echo "对象存储配置不完整，跳过同步（附件仍在 GitHub Release 上）"
+          missing=""
+          check() { [ -n "$2" ] || missing="$missing $1"; }
+          check "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
+          check "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+          check "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
+          check "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
+          mark() { if [ -n "$2" ]; then echo "- $1：已配置"; else echo "- $1：未配置"; fi; }
+          {
+            echo "### 对象存储同步配置"
+            mark "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
+            mark "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+            mark "Variables/WEFT_PUBLIC_BASE（可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
+            mark "Variables/WEFT_SITE_URL（可选）" "$WEFT_SITE_URL"
+            mark "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
+            mark "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -n "$missing" ]; then
+            echo "缺少配置：$missing，跳过同步（附件仍在 GitHub Release 上）"
+            echo "::warning title=跳过对象存储同步::缺少配置：$missing"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 取 Release 附件
-        if: steps.cfg.outputs.ready == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          mkdir -p assets
-          gh release download "${GITHUB_REF_NAME}" --dir assets
-          ls -la assets
-
-      - name: 生成更新清单
+      - name: 同步附件和更新清单
         if: steps.cfg.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
-          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
-        run: |
-          VER="${TAG#v}"
-          : > notes.md
-          if [ -f CHANGELOG.md ]; then
-            awk -v v="$VER" '
-              index($0, "## [" v "]") == 1 { on = 1; next }
-              on && index($0, "## [") == 1 { exit }
-              on { print }
-            ' CHANGELOG.md > notes.md
-          fi
-          PUBLISHED="$(gh release view "$TAG" --json publishedAt -q .publishedAt)"
-          SITE_URL="${WEFT_SITE_URL:-$WEFT_PUBLIC_BASE}"
-          RELEASE_URL="${SITE_URL%/}/changelog.html#$TAG"
-          BASE="${WEFT_PUBLIC_BASE%/}"
-          PRERELEASE=false
-          case "$TAG" in *-*) PRERELEASE=true ;; esac
-          python3 scripts/gen-update-manifest.py \
-            --assets-dir assets --tag "$TAG" --version "$VER" \
-            --base-url "$BASE" --published-at "$PUBLISHED" \
-            --notes-file notes.md --release-url "$RELEASE_URL" \
-            --prerelease "$PRERELEASE" --out manifest.json
-          # 预览版只更新 preview；正式版同时更新 latest 和 preview，
-          # 免得开着预览通道的机器还停在旧 rc 上。
-          if [ "$PRERELEASE" = "true" ]; then
-            cp manifest.json preview.json
-          else
-            cp manifest.json latest.json
-            cp manifest.json preview.json
-          fi
-          cat manifest.json
-
-      - name: 上传附件和清单到对象存储
-        if: steps.cfg.outputs.ready == 'true'
-        env:
           RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
           RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
-        run: |
-          VER="${GITHUB_REF_NAME#v}"
-          gzip -9 -c CHANGELOG.md > CHANGELOG.md.gz
-          # 附件按版本放独立目录，先传完文件再传清单，客户端不会读到半套文件。
-          python3 scripts/upload-rustfs.py \
-            --endpoint "$RUSTFS_ENDPOINT" --bucket "$RUSTFS_BUCKET" \
-            --assets-dir assets --assets-prefix "releases/$VER" \
-            --put CHANGELOG.md.gz --put latest.json --put preview.json
-          echo "已同步 $VER 和更新记录到对象存储"
+        run: bash scripts/sync-release.sh
