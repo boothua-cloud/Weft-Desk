@@ -817,7 +817,7 @@ type routePlan struct {
 // 与本机直连网段重叠的一律丢弃 —— 否则会把本地局域网流量导进隧道，直接断网。
 func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) routePlan {
 	base, _ := netip.ParsePrefix(tailnetPrefix)
-	all := []netip.Prefix{base}
+	var subs, hosts []netip.Prefix
 
 	if lc, err := srv.LocalClient(); err == nil {
 		// 开启 accept-routes 后服务端会重下发 netmap，轮询等它生效。
@@ -825,8 +825,9 @@ func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) rou
 		for i := 0; i < 20; i++ {
 			st, serr := lc.Status(cctx)
 			if serr == nil {
-				all = append(all[:1], subnetRoutes(st, base)...)
-				if len(all) > 1 {
+				subs = subnetRoutes(st, base)
+				hosts = tailnetHostRoutes(st, base)
+				if len(subs) > 0 {
 					break
 				}
 			}
@@ -837,6 +838,9 @@ func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) rou
 		}
 		cancel()
 	}
+
+	all := append([]netip.Prefix{base}, subs...)
+	all = append(all, hosts...)
 
 	ifName := ""
 	if dev != nil {
@@ -864,6 +868,7 @@ func snapshotRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) (r
 	}
 	base, _ := netip.ParsePrefix(tailnetPrefix)
 	all := append([]netip.Prefix{base}, subnetRoutes(st, base)...)
+	all = append(all, tailnetHostRoutes(st, base)...)
 	ifName := ""
 	if dev != nil {
 		if n, err := dev.Name(); err == nil {
@@ -949,6 +954,33 @@ func subnetRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
 			return c < 0
 		}
 		return out[i].Bits() < out[j].Bits()
+	})
+	return out
+}
+
+// tailnetHostRoutes 把每个对端的 tailnet 地址单独展开成 /32。
+// Windows 收包时会校验源地址：只有「到源地址的路由在本接口上是 on-link」才会放行。
+// 若只有 100.64.0.0/10 这条经网关的汇总路由，隧道回来的包（源 100.64.x）会被判成
+// 「接收的地址错误」(InAddrErrors) 直接丢掉 —— 网卡计数、TUN 回写都正常，ping 却全超时。
+// 官方 Tailscale 同样是对每个节点装 on-link /32，而不是装一条汇总网段。
+func tailnetHostRoutes(st *ipnstate.Status, base netip.Prefix) []netip.Prefix {
+	seen := make(map[netip.Addr]struct{}, len(st.Peer))
+	var out []netip.Prefix
+	for _, peer := range st.Peer {
+		for _, ip := range peer.TailscaleIPs {
+			ip = ip.Unmap()
+			if !ip.Is4() || !base.Contains(ip) {
+				continue
+			}
+			if _, ok := seen[ip]; ok {
+				continue
+			}
+			seen[ip] = struct{}{}
+			out = append(out, netip.PrefixFrom(ip, 32))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Addr().Compare(out[j].Addr()) < 0
 	})
 	return out
 }

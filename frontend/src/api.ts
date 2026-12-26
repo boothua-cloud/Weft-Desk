@@ -215,6 +215,14 @@ export interface UpdateStatus {
   preview: boolean
 }
 
+// InstallerResult 是「下载安装包」的返回。
+// autoInstall 为 true 表示安装助手已就绪：应用马上会自己退出，
+// 由助手装好新包再重新拉起，无需用户手动退出或拖拽。
+export interface InstallerResult {
+  path: string
+  autoInstall: boolean
+}
+
 // 下载进度，来自 weft:update-progress 事件。
 export interface UpdateProgress {
   written: number
@@ -851,7 +859,7 @@ export const api = {
   downloadUpdate: () => parse<UpdateStatus>(WeftService.DownloadUpdate()),
   applyUpdate: () => WeftService.ApplyUpdate(),
   updateInfo: () => parse<UpdateStatus>(WeftService.UpdateInfo()),
-  downloadInstaller: () => WeftService.DownloadInstaller(),
+  downloadInstaller: () => parse<InstallerResult>(WeftService.DownloadInstaller()),
   openReleasePage: () => WeftService.OpenReleasePage(),
   // 最近一个正式版：给「回到正式版」显示会退到哪个版本
   stableRelease: () => parse<StableTarget>((WeftService as any).StableRelease()),

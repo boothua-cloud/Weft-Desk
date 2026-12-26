@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/boothua/weft/internal/firewall"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
@@ -21,6 +22,9 @@ import (
 
 // startForwards 在隧道起来后调用。AutoForward 关闭时交由用户手动点「启动转发」。
 func (s *WeftService) startForwards() error {
+	// 隧道连上后顺手放行入站 ICMPv4 Echo Request，否则 Windows 防火墙默认
+	// 拦截其它设备 ping 本机（本机 ping 别人正常，反向超时）。
+	firewall.EnsureICMPInbound()
 	s.mu.Lock()
 	auto := s.cfg.AutoForward
 	s.mu.Unlock()

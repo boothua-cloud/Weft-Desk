@@ -27,10 +27,10 @@ const hasSecret = computed(() => (props.req.scopes ?? []).includes('ssh'))
     <div class="modal modal-confirm">
       <b class="confirm-title">{{ t('{host} 想{action}', { host: req.host || req.ip, action }) }}</b>
       <p class="confirm-desc">
-        {{ t('来自 {ip}，这次涉及{what}{amount}。同意后只对这一次有效，过几分钟自动失效，不会留下长期授权。', { ip: req.ip, what, amount }) }}
+        {{ t('来自 {ip}，涉及{what}{amount}。仅本次有效。', { ip: req.ip, what, amount }) }}
       </p>
       <p v-if="hasSecret" class="confirm-desc" style="color:var(--warn)">
-        {{ t('终端服务器里有私钥和登录方式，同意就等于把它们交给这台设备。') }}
+        {{ t('终端服务器包含私钥和登录方式。') }}
       </p>
       <div class="row" style="justify-content:flex-end;gap:8px;margin-top:20px">
         <button class="btn" :disabled="busy" @click="emit('answer', false)">{{ t('拒绝') }}</button>

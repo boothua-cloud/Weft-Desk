@@ -19,7 +19,9 @@ func createTUNDevice() (wgtun.Device, error) {
 }
 
 func applyInterface(ifName string, ip netip.Addr) error {
-	if err := runCmd("ip", "addr", "add", ip.String()+"/32", "dev", ifName); err != nil {
+	// replace 而不是 add：watchRoutes 刷新路由、或断线重配时会再走一遍，
+	// add 会报「RTNETLINK answers: File exists」，把后面要补的路由全挡掉。
+	if err := runCmd("ip", "addr", "replace", ip.String()+"/32", "dev", ifName); err != nil {
 		return err
 	}
 	if err := runCmd("ip", "link", "set", ifName, "up"); err != nil {
@@ -29,7 +31,7 @@ func applyInterface(ifName string, ip netip.Addr) error {
 }
 
 func addRoute(ifName string, p netip.Prefix) error {
-	return runCmd("ip", "route", "add", p.Masked().String(), "dev", ifName)
+	return runCmd("ip", "route", "replace", p.Masked().String(), "dev", ifName)
 }
 
 func delRoute(ifName string, p netip.Prefix) error {

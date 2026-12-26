@@ -282,7 +282,7 @@ async function act(kind: 'connect' | 'disconnect') {
       } else {
         emit('notify', st?.lastError
           ? t('连接失败：{e}', { e: st.lastError })
-          : t('等了 2 分钟还没连上。检查服务端地址、Auth Key，或看终端日志里的 [system] 输出'))
+          : t('2 分钟仍未连上，请检查服务端地址和 Auth Key'))
       }
     } else {
       await api.disconnect()
@@ -421,14 +421,14 @@ async function fetchAuth() {
           </div>
           <button class="btn sm" @click="copyLogin">{{ t('复制登录链接') }}</button>
         </div>
-        <div style="font-size:11px;margin-top:8px">{{ t('在浏览器里完成授权后节点自动上线，以后重开不用再登录。') }}</div>
+        <div style="font-size:11px;margin-top:8px">{{ t('在浏览器里完成授权后节点会自动上线。') }}</div>
       </div>
       <div v-else-if="!state?.connected && state?.endpoint" class="notice info" style="margin-top:14px">
         <div class="spread" style="gap:10px">
           <div style="min-width:0">
             <b style="font-size:12px">{{ t('这次连接要在浏览器里授权') }}</b>
             <div style="font-size:11px;margin-top:4px;opacity:.85">
-              {{ t('没填授权 Key 时，节点得在服务端的网页上批准一次。拿链接后粘到浏览器打开即可。') }}
+              {{ t('没填授权 Key，需在浏览器里批准一次。') }}
             </div>
           </div>
           <button class="btn sm" :disabled="authBusy" @click="fetchAuth">
@@ -557,14 +557,14 @@ async function fetchAuth() {
           </div>
         </div>
         <div v-else class="faint" style="font-size:11.5px;line-height:1.9">
-          {{ t('还没有其他设备。同一 tailnet 里的设备上线后会出现在这里。') }}
+          {{ t('还没有其他设备') }}
         </div>
       </div>
 
       <div class="card">
         <h3 class="sec">{{ t('生效中的网段') }}</h3>
         <div v-if="!routes.length && !skipped.length" class="faint" style="font-size:11.5px;line-height:1.9">
-          {{ t('还没有子网路由。在服务端批准节点路由后，这里会自动列出。') }}
+          {{ t('还没有子网路由') }}
         </div>
         <div v-if="routes.length" class="route-list" style="margin-bottom:10px">
           <span v-for="r in routes" :key="r" class="route-pill">{{ r }}</span>
@@ -596,13 +596,13 @@ async function fetchAuth() {
           </span>
         </button>
       </div>
-      <div v-else class="faint" style="font-size:11.5px">{{ t('还没有应用书签，到「应用管理」添加内网地址。') }}</div>
+      <div v-else class="faint" style="font-size:11.5px">{{ t('还没有应用书签') }}</div>
     </div>
 
     <div class="card">
       <h3 class="sec">{{ t('最近事件') }}</h3>
       <div v-if="!audit.length" class="faint" style="font-size:11.5px;line-height:1.9">
-        {{ t('暂无记录。连接隧道、生成 Key、保存 ACL 后会写入本地审计日志。') }}
+        {{ t('暂无记录') }}
       </div>
       <div v-else class="tl">
         <div v-for="(e, i) in audit.slice(0, 7)" :key="i" class="tl-item">
@@ -623,7 +623,7 @@ async function fetchAuth() {
           <button class="btn ghost sm" @click="renewOpen = false">✕</button>
         </div>
         <div class="notice info" style="margin-bottom:16px">
-          {{ t('headscale 没有续期接口，这里是新建一把替换旧的。旧密钥立即吊销，新密钥写进系统钥匙串。正在用旧密钥的其他工具会失效。') }}
+          {{ t('会新建一把 Key 替换旧的，旧 Key 立即失效。') }}
         </div>
         <div class="field">
           <label class="field-label">{{ t('新的有效期') }}</label>

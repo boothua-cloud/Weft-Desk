@@ -32,7 +32,7 @@ export const EN: Record<string, Translation> = {
   '{n} 小时前': { one: '{n} hour ago', other: '{n} hours ago' },
 
   // ---------- 外壳 ----------
-  'Headscale 桌面端 v{ver}': 'Headscale desktop v{ver}',
+  '桌面客户端 v{ver}': 'Desktop client v{ver}',
   '设置（{k}）': 'Settings ({k})',
   '切换服务端': 'Switch server',
   '管理服务端…': 'Manage servers…',
@@ -94,7 +94,6 @@ export const EN: Record<string, Translation> = {
   '断开连接': 'Disconnect',
   '停掉隧道，本机不再占用 100.x': 'Stop the tunnel and release the 100.x address',
   '建立隧道，之后 ssh、mysql 能直连 100.x': 'Bring the tunnel up, then ssh and mysql reach 100.x directly',
-  '重新读隧道状态和各页列表': 'Reload tunnel status and every list',
   '切换主题': 'Toggle theme',
   '浅色和深色之间换一下': 'Switch between light and dark',
   '生成诊断包': 'Create diagnostics',
@@ -104,14 +103,8 @@ export const EN: Record<string, Translation> = {
   '帮助手册': 'Help',
   '每一页在做什么、怎么配': 'What each page does and how to set it up',
   '检查更新': 'Check for updates',
-  '有新版本会提示，也可以手动查': 'Notices appear automatically; you can also check now',
+  '检查并安装新版本': 'Check for and install updates',
   '搜页面、设备、应用，或直接说做什么': 'Search pages, devices, apps — or just type what you want',
-  '没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。':
-    'Nothing matched. Try "devices", "connect", "diagnostics", or type a device name.',
-  '没有对上的东西。试试「连接」「诊断」「终端」，或者直接打设备名。':
-    'Nothing matched. Try "connect", "diagnostics", "terminal", or type a device name.',
-  '服务端管理那几页要先填管理 API Key，去「设置 → 连接」里加。':
-    'Server pages need an admin API key first — add one in Settings → Connection.',
   '选': 'select',
   '执行': 'run',
 
@@ -127,25 +120,17 @@ export const EN: Record<string, Translation> = {
 
   // ---------- 通用设置 ----------
   '外观主题': 'Theme',
-  '暗色适合夜间使用': 'Dark is easier on the eyes at night',
   '跟随系统': 'System',
   '亮色': 'Light',
   '暗色': 'Dark',
   '在系统托盘显示图标': 'Show tray icon',
-  '关闭窗口不退出应用，⌘W 只是收起窗口': 'Closing the window keeps the app running; ⌘W only hides it',
   '开机自动连接': 'Connect on launch',
-  '打开云栈就把隧道建起来，不用再点一次': 'Bring the tunnel up as soon as Weft opens',
   '断线自动重连': 'Reconnect automatically',
-  '网络变化或服务端重启后会自动重连': 'Recover after a network change or a blip on the server',
   '托盘图标已显示': 'Tray icon shown',
   '托盘图标已隐藏': 'Tray icon hidden',
-  '这些偏好仅保存在本机，修改后立即生效，不与服务端和隧道配置同步。':
-    'These preferences stay on this machine and save instantly. They are separate from the server and tunnel settings.',
 
   // ---------- 关于 ----------
   '预览版': 'Preview',
-  'Headscale 桌面端 · 设备、隧道、终端在同一个窗口里':
-    'Headscale desktop · devices, tunnel and terminal in one window',
   '源码仓库': 'Source',
   '版本发布': 'Releases',
   '开发者': 'Author',
@@ -155,29 +140,20 @@ export const EN: Record<string, Translation> = {
   '数据目录': 'Data directory',
   '复制版本信息': 'Copy version info',
   '接收预览版本': 'Receive preview builds',
-  '打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能':
-    'When on, update checks also offer preview builds (version numbers ending in -rc), so you can try unreleased features',
   '现在装的是 v{ver}（预览版）': 'You are on v{ver} (preview)',
   '现在装的是 v{ver}（预览版），最近的正式版是 v{stable}':
     'You are on v{ver} (preview); the latest stable is v{stable}',
   '回到正式版': 'Back to stable',
   '换成正式版': 'Switch to stable',
   '回到正式版 v{v}？': 'Go back to v{v}?',
-  '会下载并打开 v{v} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。':
-    'Downloads and opens the v{v} installer.\nQuit Weft before dragging it into Applications, otherwise the system will refuse to replace a running app.',
+  '下载 v{v} 并自动安装，完成后自动重新打开。':
+    'Downloads v{v}, installs it automatically and reopens Weft when done.',
+  '正在关闭云栈并安装 v{v}…': 'Closing Weft and installing v{v}…',
   '下载并打开': 'Download and open',
   '安装包已打开：{p}': 'Installer opened: {p}',
   '下载失败：{e}': 'Download failed: {e}',
   '已开启，检查更新时会提示预览版': 'On — update checks will offer preview builds',
   '已关闭，只接收正式版': 'Off — stable builds only',
-  '节点跑在这个进程里：tsnet 的 WireGuard 端点不出应用，关掉窗口隧道也不断，不用另装后台服务。':
-    'The node runs inside this process: tsnet keeps the WireGuard endpoint in-app, so the tunnel survives closing the window and no background service is needed.',
-  '凭证只进系统钥匙串：服务端 API Key、SSH 密码、同步码都不落配置，导出诊断包时按字段脱敏。':
-    'Credentials go straight to the system keychain: the server API key, SSH passwords and sync codes never touch config, and diagnostics are redacted field by field.',
-  '设备、路由、策略全部直连你自己部署的 Headscale，中间没有第三方服务器。':
-    'Devices, routes and policy talk directly to the Headscale you deployed — no third-party server in between.',
-  '名字取自《蜀道难》的「天梯石栈相钩连」，说的是把几台机器接成一条路。':
-    'The name comes from a line in a Tang poem about plank roads linking cliff to cliff — machines joined into one road.',
 
   '{n} 个点 · 每 2 秒': { one: '{n} point · every 2s', other: '{n} points · every 2s' },
   '{d} 天 {h} 小时': '{d}d {h}h',
@@ -212,8 +188,6 @@ export const EN: Record<string, Translation> = {
   '正在断开…': 'Disconnecting…',
   '隧道已建立': 'Tunnel is up',
   '连接失败：{e}': 'Connection failed: {e}',
-  '等了 2 分钟还没连上。检查服务端地址、Auth Key，或看终端日志里的 [system] 输出':
-    'Still not connected after 2 minutes. Check the server address and auth key, or look at the [system] lines in the log.',
   '隧道已断开': 'Tunnel is down',
   '正在打开 {name}': 'Opening {name}',
   '登录链接已复制，粘到浏览器打开': 'Login link copied — paste it into your browser',
@@ -230,11 +204,7 @@ export const EN: Record<string, Translation> = {
   '连接没成功：{e}': 'Connection did not succeed: {e}',
   '首次需要完成授权': 'Authorisation needed once',
   '复制登录链接': 'Copy login link',
-  '在浏览器里完成授权后节点自动上线，以后重开不用再登录。':
-    'The node comes online as soon as you finish authorising in the browser. You will not need to log in again.',
   '这次连接要在浏览器里授权': 'This connection needs browser authorisation',
-  '没填授权 Key 时，节点得在服务端的网页上批准一次。拿链接后粘到浏览器打开即可。':
-    'Without an auth key the node has to be approved once on the server. Fetch the link and open it in your browser.',
   '获取中…': 'Fetching…',
   '获取授权链接': 'Get auth link',
   '本节点地址': 'this node',
@@ -247,13 +217,7 @@ export const EN: Record<string, Translation> = {
   '全部离线': 'All offline',
   '还没有其他设备': 'No other devices yet',
   '{n} 段与本机冲突已跳过': { one: '{n} route skipped: conflicts with this machine', other: '{n} routes skipped: conflict with this machine' },
-  '本机有 {n} 段路由没装上，这些网段会走本地直连。': {
-    one: '{n} route could not be installed on this machine; that range goes direct.',
-    other: '{n} routes could not be installed on this machine; those ranges go direct.',
-  },
   '展开全部 {n} 条': 'Show all {n}',
-  '这些网段本机自己就能直达，隧道里再装一份会把原有路由顶掉，所以跳过了。确实要走隧道，就让通告方换一段不重叠的网段。':
-    'This machine already reaches these ranges directly. Adding them to the tunnel would override the existing routes, so they were skipped. If you do need them over the tunnel, have the advertising machine use a range that does not overlap.',
   '全部按最长前缀生效': 'All applied by longest prefix',
   '运行时长': 'Uptime',
   '隧道保持中': 'Tunnel is up',
@@ -272,23 +236,14 @@ export const EN: Record<string, Translation> = {
   '中继': 'Relayed',
   '离线': 'Offline',
   '还有 {n} 台，到「连接诊断」看': { one: '{n} more device — see Diagnostics', other: '{n} more devices — see Diagnostics' },
-  '还没有其他设备。同一 tailnet 里的设备上线后会出现在这里。':
-    'No other devices yet. Devices in the same tailnet show up here once they come online.',
   '生效中的网段': 'Active subnets',
-  '还没有子网路由。在服务端批准节点路由后，这里会自动列出。':
-    'No subnet routes yet. Approve a node route on the server and it will appear here.',
   '与本机已有路由冲突，已跳过：': 'Skipped — conflicts with an existing route:',
   '快捷应用': 'Quick apps',
   '在「应用管理」里增删应用': 'Add or remove apps in Apps',
   '管理': 'Manage',
   '未分组': 'Ungrouped',
-  '还没有应用书签，到「应用管理」添加内网地址。': 'No app bookmarks yet — add an internal address in Apps.',
   '最近事件': 'Recent activity',
-  '暂无记录。连接隧道、生成 Key、保存 ACL 后会写入本地审计日志。':
-    'Nothing yet. Connecting the tunnel, creating keys and saving ACL are written to the local audit log.',
   '续期管理密钥': 'Renew admin key',
-  'headscale 没有续期接口，这里是新建一把替换旧的。旧密钥立即吊销，新密钥写进系统钥匙串。正在用旧密钥的其他工具会失效。':
-    'Headscale has no renew endpoint, so this creates a new key to replace the old one. The old key is revoked immediately and the new one goes into the system keychain. Other tools still using the old key will stop working.',
   '新的有效期': 'New lifetime',
   '当前密钥前缀': 'Current key prefix',
   '当前到期': 'Current expiry',
@@ -297,7 +252,6 @@ export const EN: Record<string, Translation> = {
 
   // ---------- 界面语言 ----------
   '界面语言': 'Language',
-  '跟着系统走。改完立刻生效，不用重开。': 'Follows the system. Takes effect immediately, no restart.',
   '中文': '中文',
   'English': 'English',
 
@@ -323,30 +277,21 @@ export const EN: Record<string, Translation> = {
   '清除失败：': 'Could not clear: ',
   '保存顺序失败：': 'Could not save the order: ',
   '删除这个应用？': 'Delete this app?',
-  '{name}\n{url}\n只删本地书签，不影响内网里的服务本身。':
-    '{name}\n{url}\nThis only removes the local bookmark. The service itself stays.',
   '已删除 ': 'Deleted ',
   '删除失败：': 'Could not delete: ',
   '已在新窗口打开 ': 'Opened in a new window: ',
   '打开失败：': 'Could not open: ',
-  '共 {n} 个内网应用 · 书签保存在本地 SQLite': { one: '{n} internal app · bookmarks live in local SQLite', other: '{n} internal apps · bookmarks live in local SQLite' },
-  '为缺少图标的书签抓取图标，失败时保留色块': 'Fetch icons for bookmarks that have none. If it fails, the color block stays',
   '抓取中…': 'Fetching…',
-  '包含已有图标，按站点全部重新抓取': 'Includes bookmarks that already have an icon. Refetch every one from its site',
   '重抓全部': 'Refetch all',
   '补齐图标 ({n})': 'Fill in icons ({n})',
   '扫描中…': 'Scanning…',
   '扫描服务': 'Scan services',
   '＋ 添加应用': '＋ Add app',
-  '有 {n} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍': { one: '{n} app has no icon. Retry it on its own, or wait until the site is up and fetch again', other: '{n} apps have no icon. Retry them on their own, or wait until the sites are up and fetch again' },
   '重试': 'Retry',
   '还有 {n} 个，原因大概同上': { one: '{n} more, probably the same reason', other: '{n} more, probably the same reason' },
-  '列表中有 HTTPS 地址。若站点证书不受系统信任，应用内窗口无法显示页面，打开时会提示改用系统浏览器。':
-    'The list contains HTTPS addresses. If a site certificate is not trusted by the system, the in-app window cannot display it and you will be offered the system browser instead.',
   '搜索名称 / 地址…': 'Search name / address…',
   '清空条件': 'Clear filters',
   '拖动卡片可以调整顺序': 'Drag cards to reorder',
-  '点击重新抓取图标': 'Click to refetch the icon',
   '用系统浏览器打开': 'Open in the system browser',
   '浏览器': 'Browser',
   '浏览器打开': 'Open in browser',
@@ -366,7 +311,6 @@ export const EN: Record<string, Translation> = {
   '扫的是 tailnet 里在线设备的常见端口，每台一次。点击即可用： 网页类加进应用书签，其余加成端口转发。':
     'Scans common ports on devices that are online in your tailnet, once per device. Click a result to use it: web services become app bookmarks, everything else becomes a port forward.',
   '正在扫 {done} / {total} 台': 'Scanning {done} of {total}',
-  '还没扫过，点「重新扫描」开始。': 'Nothing scanned yet. Click Rescan to start.',
   '加进应用书签': 'Add as app bookmark',
   '加一条端口转发': 'Add as port forward',
   '没扫到常见端口': 'No common ports found',
@@ -378,14 +322,10 @@ export const EN: Record<string, Translation> = {
   '分组': 'Group',
   '图标': 'Icon',
   '已从站点抓到图标': 'Icon fetched from the site',
-  '保存后自动抓取；抓不到就用下面的颜色和名字首字': 'Fetched after saving. If that fails, the color and initials below are used',
   '按站点重新抓取': 'Refetch from the site',
   '请先保存，再抓取图标': 'Save first, then fetch the icon',
   '重新抓取': 'Refetch',
-  '移除图标，改用色块和名称首字': 'Remove the icon and fall back to a color block with initials',
   '清除图标': 'Clear icon',
-  '地址支持 100.x 地址、MagicDNS 名称和自定义域名，由系统路由直接访问，不经过本地代理。':
-    'Addresses may be 100.x addresses, MagicDNS names, or custom domains. They are reached directly through system routing, with no local proxy.',
 
   // ---------- 操作记录 ----------
   '全部结果': 'All results',
@@ -413,21 +353,14 @@ export const EN: Record<string, Translation> = {
   '加载中…': 'Loading…',
   '没有符合条件的记录': 'No entries match',
   '还没有操作记录': 'No activity yet',
-  '换个关键字或时间范围试试': 'Try another keyword or time range',
-  '改配置、动设备、存策略、问助手这些操作都会被记下来':
-    'Changing settings, devices, policies and asking the assistant is recorded here',
   '校验通过，{n} 条记录首尾相接': { one: 'Chain intact, {n} entry', other: 'Chain intact, {n} entries' },
   '链断在第 {n} 条': 'Chain breaks at entry {n}',
-  '每条都带着上一条的摘要，改动或删除任意一行都会在这里暴露':
-    'Each entry carries the digest of the one before it, so any edit or deletion shows up here',
   '更早的记录已按保留策略清理，保留锚点以便接续校验':
     'Older entries were trimmed by the retention policy; the anchor is kept so the chain still verifies',
   '更早的记录已裁剪': 'Older entries trimmed',
   '保留策略': 'Retention',
   '保留策略已更新': 'Retention updated',
   '超出范围就裁掉最旧的': 'Trim the oldest past this',
-  '裁掉之前会把那条的摘要留下，链不会因此断开。改成更小的值以后立刻生效，只影响更早的记录。':
-    'The digest of the last trimmed entry is kept, so the chain stays intact. A smaller value takes effect immediately and only drops older entries.',
   '保留 30 天': 'Keep 30 days',
   '保留 90 天': 'Keep 90 days',
   '保留 180 天': 'Keep 180 days',
@@ -458,8 +391,6 @@ export const EN: Record<string, Translation> = {
   '打不开收件目录：': 'Could not open the inbox folder: ',
   '记录已清空，收到过的文件不动': 'Log cleared. Files you received are untouched',
   '清空失败：': 'Could not clear: ',
-  '走 tailnet 直连，不经过公网。只接收同一个账号的设备发来的文件。':
-    'Direct over the tailnet, never through the public internet. Only devices on the same account can send to you.',
   '打开收件目录': 'Open inbox folder',
   '正在接收': 'Receiving',
   '不接收': 'Not receiving',
@@ -467,7 +398,6 @@ export const EN: Record<string, Translation> = {
   '接收端没起来': 'Receiver is down',
   '发给谁': 'Send to',
   '其他账号': 'Other account',
-  '隧道连上之后，这里会列出 tailnet 里的设备': 'Devices in your tailnet show up here once the tunnel is up',
   '发给': 'Send to',
   '不是同一个账号，对方会拒收': 'Different account, the other side rejects it',
   '这台当前离线': 'Offline',
@@ -476,16 +406,11 @@ export const EN: Record<string, Translation> = {
   '已发出': 'Sent',
   '最近传输': 'Recent transfers',
   '清空记录': 'Clear log',
-  '还没有传过文件。选中左边的设备，点「选文件发送」。': 'No files yet. Pick a device on the left and click Choose files.',
   '收': 'In',
   '发': 'Out',
   '显示': 'Show',
   '接收端没起来：{e}': 'Receiver did not start: {e}',
   '隧道连上之后才会开始接收。': 'Receiving starts once the tunnel is up.',
-  '当前不接收。别人发过来会直接失败，你自己发出去不受影响。':
-    'Receiving is off. Sending to you fails right away; sending from you still works.',
-  '收件落在 {dir}，同名文件自动加序号，半截的传输不会出现在这里。':
-    'Files land in {dir}. A duplicate name gets a number, and half-finished transfers never show up here.',
 
   // ---------- 端口转发 ----------
   '自定义': 'Custom',
@@ -502,24 +427,14 @@ export const EN: Record<string, Translation> = {
   '已对内网开放': 'Open to the local network',
   '已限制为本机': 'Limited to this machine',
   '设置失败：': 'Could not apply: ',
-  '把本地端口映射到 tailnet 目标，外部工具连本机端口即可':
-    'Map a local port to a tailnet target, then point external tools at the local port',
   '新建规则': 'New rule',
   '转发引擎': 'Forwarding engine',
   '已停止': 'Stopped',
   '已启动': 'Started',
-  '监听范围为「同网段可达」时不可开启：代理没有认证，同网段内任何人都能使用':
-    'Cannot be on while listening on the local network: the proxy has no authentication, which hands your tailnet to anyone there',
   '连接后自动启动': 'Start after connecting',
   '监听范围': 'Listen on',
-  '同网段的其他设备可以用本机 IP + 端口连进来；注意内网里谁都能访问':
-    'Other devices on the same network can connect via this machine\'s IP and port. Anyone there can reach it',
-  '只有本机能连；想让同网段的设备访问就切到「同网段可达」':
-    'Only this machine can connect. To let devices on the same network in, switch to "Local network"',
   '仅本机': 'This machine',
   '同网段可达': 'Local network',
-  '现在只在 {local} 上监听，只有本机能连。要让同网段的其他设备通过 {lan} 访问，把上面的「监听范围」切到「同网段可达」。':
-    'Right now it only listens on {local}, so only this machine can connect. To let other devices on the same network in through {lan}, switch Listen on to "Local network".',
   '本机IP:端口': 'this-machine-IP:port',
   '名称': 'Name',
   '类型': 'Type',
@@ -539,14 +454,7 @@ export const EN: Record<string, Translation> = {
   '生产数据库': 'Production database',
   '经由服务器': 'Route through',
   '不经过，直接连': 'Direct, no jump host',
-  '先登录 {name}，再由它去连 {addr}。地址按跳板机内网里看到的填':
-    'Signs in to {name} first, then reaches {addr}. Use the address that host sees on its own network',
-  '目标只有另一台机器能到时选它，地址按那台机器内网里看到的填':
-    'Pick one when only another machine can reach the target, and use the address that machine sees',
   '不经过，直连 tailnet': 'Direct, no jump host',
-  '直连 tailnet：目标要能在 tailnet 上访问到': 'Direct: the target must be reachable on the tailnet',
-  '目标地址由这台机器去连，填它内网里看到的地址就行':
-    'That machine dials the target, so use the address it sees on its own network',
   '经 {name}': 'Via {name}',
   '跳板机': 'jump host',
   '跳板机连接中': 'Jump host connecting',
@@ -565,17 +473,11 @@ export const EN: Record<string, Translation> = {
   '已撤销 ': 'Reverted ',
   '{name}：{list}': '{name}: {list}',
   '批准选中的 {n} 条路由？': { one: 'Approve {n} selected route?', other: 'Approve {n} selected routes?' },
-  '{rows}\n\n只改服务端记录，路由器本机还要真的转发。':
-    '{rows}\n\nThis only changes the server record. The router still has to forward for real.',
   '批准': 'Approve',
   '已批准 {n} 条': { one: 'Approved {n} route', other: 'Approved {n} routes' },
   '撤销选中的 {n} 条路由？': { one: 'Revert {n} selected route?', other: 'Revert {n} selected routes?' },
-  '{rows}\n\n撤销后这些网段从服务端路由表里移除，下次下发后客户端就访问不到了。':
-    '{rows}\n\nAfter reverting, these subnets leave the server route table. Once clients get the next update they can no longer reach them.',
   '撤销': 'Revert',
   '批准 {n} 条子网路由？': { one: 'Approve {n} subnet route?', other: 'Approve {n} subnet routes?' },
-  '{rows}\n\n批准后这些网段进入 tailnet 路由表，被 ACL 放行的人就能访问。只改服务端记录，路由器本机还要真的转发。':
-    '{rows}\n\nOnce approved these subnets enter the tailnet route table and anyone allowed by ACL can reach them. This only changes the server record. The router still has to forward for real.',
   '全部批准': 'Approve all',
   '{n} 条待批准': '{n} pending',
   '{n} 条已批准': '{n} approved',
@@ -595,10 +497,6 @@ export const EN: Record<string, Translation> = {
   '在线': 'Online',
   '已批准': 'Approved',
   '待批准': 'Pending',
-  '没有设备通告子网路由。在路由器上跑一次 {cmd}，这里就会出现。':
-    'No device advertises a subnet route yet. Run {cmd} on the router and it shows up here.',
-  '出口节点是 {cidr} 那条，批准之后别的设备才能拿它当出口。这里只改服务端记录，路由器有没有真的转发、本机有没有接受，去「连接诊断」看。':
-    'The exit node is the {cidr} one. Once approved, other devices can route through it. This only changes the server record; open Diagnose to see whether the router actually forwards and this machine accepts it.',
 
   // ---------- 图表、快捷键与同步确认 ----------
   '当前': 'Current',
@@ -609,28 +507,18 @@ export const EN: Record<string, Translation> = {
   '{n} 次 · 每 2 秒': { one: '{n} sample · every 2s', other: '{n} samples · every 2s' },
   '请选择': 'Select',
   '暂无可选项': 'No options',
-  '已清掉这个键位，动作还能从按钮和搜索面板执行': 'Cleared. The action still runs from buttons and the command palette',
-  '要带 Ctrl 或 ⌘。光按字母会和打字抢键': 'Include Ctrl or ⌘. A bare letter would fight with typing',
   '{chord} 已经给了「{label}」，先换掉那边': '{chord} is already assigned to "{label}". Clear that one first',
-  '点右侧的键位再按新的组合键。按退格清空，Esc 取消':
-    'Click a shortcut on the right, then press the new combo. Backspace clears it, Esc cancels',
   '已恢复默认键位': 'Restored the default shortcut',
   '恢复默认': 'Restore defaults',
   '按下组合键…': 'Press a key combo…',
   '未设置': 'Not set',
   '恢复这一项的默认键位': 'Restore the default for this action',
-  '键位记在这台机器上。带 ⌘（Windows 上是 Ctrl）的组合优先，不会影响在输入框里打字。':
-    'Shortcuts are stored on this machine. Combos with ⌘ (Ctrl on Windows) take priority and do not interfere with typing in fields.',
   '应用书签': 'App bookmarks',
   '终端服务器': 'Terminal servers',
   '写入本机数据': 'write to this machine',
   '读取本机数据': 'read this machine',
   '{host} 想{action}': '{host} wants to {action}',
   '，只处理其中 {n} 条': ', only {n} of them',
-  '来自 {ip}，这次涉及{what}{amount}。同意后只对这一次有效，过几分钟自动失效，不会留下长期授权。':
-    'From {ip}. This request covers {what}{amount}. Approving applies to this request only, expires in a few minutes and leaves no standing authorization.',
-  '终端服务器里有私钥和登录方式，同意就等于把它们交给这台设备。':
-    'Terminal servers include private keys and login settings. Approving hands them to this device.',
   '拒绝': 'Decline',
   '同意': 'Approve',
   '对方': 'Peer',
@@ -652,8 +540,6 @@ export const EN: Record<string, Translation> = {
   '保存路由': 'Save routes',
   '设置到期': 'Set expiry',
   '删除这台设备？': 'Delete this device?',
-  '{name}\n删除后该节点需要重新注册才能接入网络，已批准的路由也会失效。':
-    '{name}\nThe node has to register again to rejoin, and approved routes stop working.',
   '删除设备': 'Delete device',
   '请选择归属成员': 'Pick an owner member',
   '请填预授权 Key': 'Enter a pre-auth key',
@@ -697,8 +583,6 @@ export const EN: Record<string, Translation> = {
   '已重命名': 'Renamed',
   '该成员': 'this member',
   '删除这个成员？': 'Delete this member?',
-  '{who}\n该成员名下的设备和授权 Key 会失去归属，正在登录的客户端会断开，无法恢复。':
-    '{who}\nDevices and auth keys owned by this member lose their owner, signed-in clients get disconnected, and it cannot be undone.',
   '打标签': 'Tag',
   '去标签': 'Untag',
   '{verb}完成 {done} 台，失败 {failed} 台：{who} {error}': '{verb}: {done} done, {failed} failed ({who}: {error})',
@@ -716,8 +600,6 @@ export const EN: Record<string, Translation> = {
   '{verb}完成 {done} {unit}，{failed} {unit}失败：{who} {error}':
     '{verb}: {done} done, {failed} failed ({who}: {error})',
   '删除选中的 {n} 个成员？': { one: 'Delete {n} selected member?', other: 'Delete {n} selected members?' },
-  '{names}\n名下还有设备的成员删不掉，得先把设备清空。删除后无法恢复。':
-    '{names}\nA member that still owns devices cannot be deleted. Clear the devices first. This cannot be undone.',
   '个': '',
   '批量删除失败：': 'Batch delete failed: ',
   '{verb}选中的 {n} 把授权 Key？': { one: '{verb} {n} selected auth key?', other: '{verb} {n} selected auth keys?' },
@@ -737,8 +619,6 @@ export const EN: Record<string, Translation> = {
   '实时数据': 'Live data',
 
   // ---------- 服务端管理 · 表格与表单 ----------
-  '为没有 IP 的节点分配地址。正常注册的节点都有 IP，通常不需要执行':
-    'Assign addresses to nodes that have none. Normal registrations already have one, so you rarely need this',
   '同步节点 IP': 'Sync node IPs',
   '手动添加节点': 'Add node manually',
   '待审批请求': 'Pending requests',
@@ -799,21 +679,13 @@ export const EN: Record<string, Translation> = {
   '该节点没有通告任何路由': 'This node advertises no routes',
   '立即到期': 'Expire now',
   '成员名称': 'Member name',
-  '改名会同步到 headscale，节点归属跟着走。ACL 里引用成员用的也是这个名字':
-    'Renaming syncs to Headscale and device ownership follows. ACL refers to members by this name too',
-  'headscale 的用户接口只有创建、改名、删除。邮箱和显示名在创建时写入， 之后由 OIDC 或命令行维护，没有单独的修改接口，这里只读。 要改去提供方改，或者删了重建。':
-    'The Headscale user API only creates, renames and deletes. Email and display name are written at creation and then maintained by OIDC or the CLI, with no separate update call, so they are read-only here. Change them at the provider, or delete and recreate.',
   '保存名称': 'Save name',
-  '对应 headscale 的 user.name，创建后用作命名空间，只能用字母、数字、点、下划线、短横线':
-    'Maps to Headscale user.name and becomes the namespace. Only letters, digits, dot, underscore and hyphen',
   '选填，界面上显示的名字': 'Optional. Name shown in the UI',
   '选填，name@example.com': 'Optional, name@example.com',
   '头像地址': 'Avatar URL',
   '选填，https://…': 'Optional, https://…',
   '创建中…': 'Creating…',
   '创建成员': 'Create member',
-  '创建后可在成员行上改名或删除。删成员前得先清空它名下的节点。':
-    'Afterwards you can rename or delete it from its row. Clear its devices before deleting the member.',
   '归属成员': 'Owner',
   '请先创建成员': 'Create a member first',
   '预授权 Key': 'Pre-auth key',
@@ -837,8 +709,6 @@ export const EN: Record<string, Translation> = {
   '离线后自动删除设备': 'Delete the device once it goes offline',
   'ACL 标签': 'ACL tags',
   'tag:server, tag:db（可选，逗号分隔）': 'tag:server, tag:db (optional, comma separated)',
-  '用这个 Key 注册的节点会自动带上这些标签，对应 headscale 的 aclTags':
-    'Nodes registered with this key get these tags, which map to Headscale aclTags',
   '生成 Key': 'Generate key',
   '我已保存，关闭': 'Saved, close',
 
@@ -851,7 +721,6 @@ export const EN: Record<string, Translation> = {
   '没抓到「{name}」的图标：': 'Could not fetch the icon for "{name}": ',
   '「{name}」改回色块图标': '"{name}" is back to a color block',
   '{n} / {n2} 个应用': '{n} / {n2} apps',
-  '上次抓取失败：{iconError}\n点击重新抓取': 'Last attempt failed: {iconError}\nClick to try again',
   '上次抓取失败：{iconError}': 'Last attempt failed: {iconError}',
   '已导出到 {path}': 'Exported to {path}',
   '开始发送 {count} 个文件': 'Sending {count} files',
@@ -880,30 +749,17 @@ export const EN: Record<string, Translation> = {
   '安装失败：': 'Install failed: ',
   '已移除': 'Removed',
   '移除失败：': 'Could not remove: ',
-  '可以配多个 Headscale，切换时隧道会断开重建；每个服务端的节点身份各自独立':
-    'You can keep several Headscale servers. Switching tears the tunnel down and rebuilds it, and each server has its own node identity',
   '+ 新增服务端': '+ Add server',
-  '切换过去后可在上方表单修改地址和凭证': 'Once switched, edit the address and credentials in the form above',
   '切换': 'Switch',
   '管理 API Key 不可用，「服务端管理」暂时不显示': 'The admin API key is not usable, so server management is hidden',
-  '在上方服务端点「编辑」更换 Key；不需要管理功能则点「清空」。':
-    'Click Edit on the server above to change the key, or Clear if you do not need admin features.',
   '内核': 'Kernel',
   '运行中': 'Running',
-  '建虚拟网卡、改路由都不会再弹授权': 'No more approval prompts for adapters or routes',
   '移除': 'Remove',
   '未安装': 'Not installed',
   '重新安装': 'Reinstall',
-  '装好后开机自动启动并接管网络，不用每次确认 UAC': 'Starts at boot and takes over the network, no UAC prompt every time',
   '本地名字解析': 'Local name resolution',
-  '把设备名写进 /etc/hosts，终端里直接 {cmd}，不用记 100.x':
-    'Writes device names into /etc/hosts so {cmd} works in a terminal without remembering 100.x',
-  '已写入 {n} 个名字，设备有变动会自动更新；断开连接或退出应用会清掉':
-    'Wrote {n} names. They update when devices change and are removed on disconnect or exit',
   '这些名字没写：{list}（hosts 里已有同名，或两台设备重名）':
     'Skipped these names: {list} (already in hosts, or two devices share a name)',
-  '凭证只写系统钥匙串，不落数据库。API Key 由 {cmd} 生成，Auth Key 只用于本机入网。':
-    'Credentials only go into the system keychain, never the database. The API key comes from {cmd}; the auth key only joins this machine to the network.',
 
   // ---------- 连接诊断 ----------
   '正常': 'Normal',
@@ -974,8 +830,6 @@ export const EN: Record<string, Translation> = {
   '可达': 'Reachable',
   '服务端的设备列表里没找到这几条路由对应的设备，只能按本机看到的情况判断——多半不在同一个账号下，或管理 Key 权限不够。':
     'These routes do not match any device in the server device list, so this is judged from what the local machine sees. Most likely a different account, or the admin key lacks permission.',
-  '这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。':
-    'No other devices in this tailnet yet. Peers show up here once they come online.',
   ' · 上次 {at}': ' · last {at}',
   '每 2 秒探测一次，观察延迟与丢包的变化': 'Pings every 2 seconds to show how latency and loss change over time',
   '设备离线，无法探测': 'Device is offline, nothing to measure',
@@ -1021,8 +875,6 @@ export const EN: Record<string, Translation> = {
   '还有 {value} 处错误，改完再保存。': '{value} errors left. Fix them before saving.',
   '规则有错误，未保存': 'The rules have errors and were not saved',
   '服务端没有响应': 'The server did not respond',
-  '读不到线上策略：{why}。恢复后再保存，免得把别人的改动盖掉。':
-    'Could not read the live policy: {why}. Wait until it recovers before saving, or you may overwrite changes made elsewhere.',
   '读不到线上策略，未保存': 'Could not read the live policy, nothing was saved',
   '读不到线上策略（{e}），跳过对比直接保存': 'Could not read the live policy ({e}), saving without the diff',
   '和线上一致，没有要保存的改动。': 'Matches the live policy, nothing to save.',
@@ -1042,12 +894,9 @@ export const EN: Record<string, Translation> = {
   '读取历史失败：': 'Could not load history: ',
   '读取这一版失败：': 'Could not load this version: ',
   '回到这一版？': 'Go back to this version?',
-  '{at} 的策略会覆盖线上当前策略。现在这版也会进历史，反悔了还能回来。':
-    'The policy from {at} replaces the live one. The current version goes into history too, so you can come back.',
   '回滚': 'Roll back',
   '已回滚到 ': 'Rolled back to ',
   '回滚失败：': 'Rollback failed: ',
-  '{name} 已创建，去「用户组与标签」加成员才生效': '"{name}" created. Add members under Groups & tags to make it count',
   '模板已套用，检查后保存': 'Template applied, review then save',
   '用户组与标签': 'Groups & tags',
   '规则': 'Rules',
@@ -1063,8 +912,6 @@ export const EN: Record<string, Translation> = {
   '校验': 'Validate',
   '保存中…': 'Saving…',
   '保存并应用': 'Save and apply',
-  '服务端还没有 ACL 策略，下面是空白。写完点「保存并应用」就生效。':
-    'The server has no ACL policy yet, so this starts blank. Click Save and apply when done.',
   '重新读取': 'Reload',
   '{errorCount} 条错误': { one: '{errorCount} error', other: '{errorCount} errors' },
   '{n} 条提示': { one: '{n} hint', other: '{n} hints' },
@@ -1075,10 +922,7 @@ export const EN: Record<string, Translation> = {
   '{title}，还有 {n} 条': '{title}, and {n} more',
   '逐条看': 'Show each',
   '第 {n} 条': 'Rule {n}',
-  '原策略带 HuJSON 注释，在这里保存会把注释去掉。介意就留在源码模式改。':
-    'The original policy has HuJSON comments that are dropped when saving here. If that matters, stay in source mode.',
   '服务端不让改策略，这里只能看。': 'The server does not allow policy changes, so this is read-only.',
-  '规则里写组或标签，加人不用改规则': 'Use groups or tags in rules so adding people does not mean editing rules',
   '当前谁都不通': 'Currently nobody can reach anything',
   '当前全部互通': 'Currently everything is reachable',
   '规则是空的，等于谁都进不来。选个起点，再按需放宽。':
@@ -1087,10 +931,6 @@ export const EN: Record<string, Translation> = {
     'With no rules Headscale lets every device through. Pick a preset to tighten it.',
 
   // ---------- ACL · 规则与实体 ----------
-  '这台 headscale 的策略存在文件里（{mode}），接口只能读，这里保存不了。要在这里改：把 config.yaml 的 policy.mode 改成 database 并重启，再用 {cmd} 导一次。':
-    'This Headscale keeps its policy in a file ({mode}), and the API is read-only here. To edit it here, set policy.mode in config.yaml to database, restart, then import once with {cmd}.',
-  '不改配置也行，直接改服务器上的策略文件，然后 {cmd}。':
-    'Or skip the config change and edit the policy file on the server, then {cmd}.',
   '只访问自己的设备': 'Only their own devices',
   '只能连自己名下的设备，彼此隔离。适合个人多设备。':
     'Members reach only devices they own, isolated from each other. Good for personal multi-device setups.',
@@ -1107,8 +947,6 @@ export const EN: Record<string, Translation> = {
   '这条规则用 {field} 字段限定网段，界面不改它，保存时原样写回。要改请用源码。':
     'This rule limits subnets with the {field} field. The UI leaves it alone and writes it back unchanged. Switch to source to edit it.',
   '+ 添加规则': '+ Add rule',
-  '标签只代表设备本身，不含它后面的网段。要让人进子网，得把网段写进目标，比如 {cidr}。':
-    'A tag covers the device itself, not the subnets behind it. To let people into a subnet, put it in the target, for example {cidr}.',
   '界面不改、保存时原样写回的字段：': 'Fields the UI leaves alone and writes back unchanged:',
   '谁能访问谁': 'Who reaches what',
   '还没有设备数据': 'No device data yet',
@@ -1119,32 +957,21 @@ export const EN: Record<string, Translation> = {
   '· 没发现漏配': '· No gaps found',
   '展开结果': 'Show results',
   '用户组': 'Groups',
-  '组是一批人。规则里写组名，加人只改这里。成员填 headscale 用户名，保存时自动补 @。':
-    'A group is a set of people. Rules use the group name, so adding people only changes here. Enter Headscale usernames; @ is added on save.',
-  '还没有用户组。规则里也可以直接写成员名。': 'No groups yet. Rules can also name members directly.',
   'devs（自动补 group:）': 'devs (group: is added)',
   '删除这一组': 'Delete this group',
   '加成员，回车': 'Add a member, press Enter',
   '+ 新建用户组': '+ New group',
   '设备标签': 'Device tags',
-  '标签是一批设备。服务器、NAS 这类固定角色打标签，规则按标签写，换机器不用改规则。':
-    'Tags group devices. Label fixed roles like servers and NAS, write rules against tags, and swapping a machine needs no rule change.',
-  '还没有标签。新建时会自动补 {prefix} 前缀。': 'No tags yet. New ones get the {prefix} prefix automatically.',
   'server（自动补 tag:）': 'server (tag: is added)',
   '删除这个标签': 'Delete this tag',
   '谁能打这个标签': 'Who can apply this tag',
   '+ 新建标签': '+ New tag',
   '地址别名': 'Aliases',
-  '给 IP 起个名字，规则里写 {example}，不用记地址。设备换 IP 只改这里。':
-    'Give an IP a name and write {example} in rules instead of the address. When a device changes IP, only this changes.',
   '原文的 {field} 不是「名字 → 地址」的写法，表单不接。去源码里改。':
     'The {field} in the source is not in name → address form, so the form cannot load it. Edit it in source.',
-  '还没有别名。目标里也能直接写设备名或 IP。': 'No aliases yet. Targets can also use a device name or IP directly.',
   '删掉这个别名': 'Delete this alias',
   '+ 新建别名': '+ New alias',
   '自动批准': 'Auto approvers',
-  '这些身份通告的路由、出口节点直接生效，不用到设备页点批准。管理员默认就有这个权限。':
-    'Routes and exit nodes advertised by these identities take effect automatically, with no approval on the Devices tab. Admins already have this.',
   '原文的 {field} 写法不认识，表单不接。去源码里改。':
     'The {field} syntax in the source is not recognized, so the form cannot load it. Edit it in source.',
   '写 tag: 或成员名，回车': 'Type tag: or a member name, press Enter',
@@ -1154,25 +981,15 @@ export const EN: Record<string, Translation> = {
   '表单打不开这份策略：{e}': 'The form cannot open this policy: {e}',
   '可能是 YAML，或结构不是标准写法。改好再点「规则」。': 'It may be YAML, or a non-standard shape. Fix it, then click Rules.',
   '保存前确认': 'Confirm before saving',
-  '左边是线上现在的内容，右边是这次要写进去的。保存后立即对全部设备生效。':
-    'Left is what the server has now, right is what this save writes. It applies to every device immediately.',
   '（{highRisks} 条高危）': '({highRisks} high-risk)',
   '确认保存': 'Confirm save',
   '策略模板': 'Policy templates',
-  '存在本机，换服务端也能用。套用只是填进表单，不会直接写线上。':
-    'Stored locally and usable with another server. Applying only fills the form; it does not write the server.',
-  '还没有模板。把调好的策略存成模板，下次换服务端直接套。':
-    'No templates yet. Save a working policy as a template to reuse it on another server.',
   '来自 {src} · {at}': 'From {src} · {at}',
   '未记录': 'not recorded',
   '套用': 'Apply',
   '给当前策略起个名字': 'Name the current policy',
   '存为模板': 'Save as template',
   '策略历史': 'Policy history',
-  '每次保存前的版本留在这里，最近的 20 版。点一版看它跟线上差了什么。':
-    'The last 20 versions from before each save are kept here. Click one to see how it differs from the live policy.',
-  '还没有历史。改一次策略并保存之后，旧的那版会出现在这里。':
-    'No history yet. Change the policy and save once, and the previous version shows up here.',
   '{n} 行 · {size}': '{n} lines · {size}',
   '回滚后相对现在的变化': 'What rolling back changes',
   '这一版和线上完全一样。': 'This version matches the live policy exactly.',
@@ -1184,10 +1001,6 @@ export const EN: Record<string, Translation> = {
   '移除 ': 'Remove ',
   '输入后回车': 'Press Enter to add',
   '无标签': 'No tags',
-  '还没有设备数据。连上服务端、有设备注册后会自动出现。':
-    'No device data yet. It appears once the server answers and a device registers.',
-  '还没有成员或标签。有第一个成员后，这里会显示各自能访问哪些设备。':
-    'No members or tags yet. Once there is one member, this shows what each can reach.',
   '显示全部': 'Show all',
   '只看规则提到的': 'Only what rules mention',
   '谁 ↓ / 访问 →': 'Who ↓ / reaches →',
@@ -1203,13 +1016,9 @@ export const EN: Record<string, Translation> = {
   '服务地址不能为空': 'Server address cannot be empty',
   '编辑服务端': 'Edit server',
   '新增服务端': 'Add server',
-  '保存后立即重连（当前服务端）': 'Reconnects right after saving (current server)',
-  '每个服务端有独立的节点身份，互不影响': 'Each server has its own node identity, independent of the others',
   '公司内网 / 测试环境': 'Company network / staging',
   '本节点名称': 'Node name',
   '留空用本机名': 'Leave empty to use the machine name',
-  '这是明文 http：管理密钥会以请求头形式在网络上直传。只在完全可信的内网里这么填。':
-    'This is plain http, so the admin key travels over the network as a request header. Only do this on a fully trusted network.',
   '凭证': 'Credentials',
   '隐藏': 'Hide',
   '取消清空': 'Keep',
@@ -1218,31 +1027,15 @@ export const EN: Record<string, Translation> = {
   '留空表示不修改': 'Leave empty to keep the current value',
   '可留空，走浏览器授权': 'Optional, falls back to browser authorization',
   '保存后删除，下次连接改为浏览器授权': 'Deleted on save; the next connection uses browser authorization',
-  '留空则走服务端授权：总览页给出登录链接，在浏览器里确认即可完成注册':
-    'Leave empty to use server authorization: the overview page gives a login link, and confirming in the browser registers the node',
-  '保存后删除该 Key，设备管理、人员管理、密钥管理和 ACL 策略将不再显示':
-    'The key is deleted on save, so device, member, key and ACL pages will be hidden',
   '这是节点注册用的 Auth Key，管理接口不接受；请填 {cmd} 生成的 Key':
     'This is a node auth key, which the admin API rejects. Enter a key generated by {cmd}',
   '格式不正确：headscale 的管理 Key 以 {prefix} 开头，保存后会被服务端拒绝':
     'Wrong format: a Headscale admin key starts with {prefix}, and the server rejects it otherwise',
-  '填了可用 Key 才会显示设备管理、人员管理、密钥管理和 ACL 策略':
-    'Device, member, key and ACL pages appear once a working key is set',
   '服务端证书': 'Server certificate',
-  '地址是 https、证书不是公网 CA 签的，就打开':
-    'Turn this on when the address is https and the certificate is not from a public CA',
   'CA 证书': 'CA certificate',
-  '贴了只认这份 CA；留空就不校验证书，能连上但挡不住中间人。caddy 的 CA 在 {caddy}，mkcert 的用 {mkcert} 找。':
-    'With a CA pasted here only that CA is trusted. Leave it empty to skip verification: it connects, but cannot stop a man in the middle. The caddy CA is at {caddy}; find mkcert with {mkcert}.',
   '服务端地址': 'Server address',
   '两把钥匙': 'Two keys',
   '连通检查': 'Check it',
-  '填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。':
-    'Enter the Headscale address, usually something like https://headscale.example.com. Ask your admin if unsure.',
-  '都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。':
-    'Both can wait. The admin key decides whether devices, people and policies are visible; the registration key only affects how this machine joins.',
-  '先确认这个地址真的连得上。连不上也不用重来，可以在左下角的设置里改。':
-    'First make sure the address really answers. If it does not, you do not have to start over; change it in Settings at the bottom left.',
   '默认服务端': 'Default server',
   '服务地址要带 http:// 或 https://，例如 https://headscale.公司.com':
     'The address needs http:// or https://, for example https://headscale.example.com',
@@ -1250,25 +1043,14 @@ export const EN: Record<string, Translation> = {
   // ---------- 新增服务端与 SSH 主机 ----------
   '正在建立隧道，首次入网可能要你去浏览器确认': 'Setting up the tunnel. The first join may need confirmation in your browser',
   '跳过': 'Skip',
-  '明文 http：管理 Key 会以请求头的形式在网络上直传，只在完全可信的内网里这么填。':
-    'Plain http: the admin key travels as a request header. Only do this on a fully trusted network.',
   '可选': 'Optional',
-  '先跳过校验。有 CA 的话保存后去「连接设置」里贴，只认那一份':
-    'Skip verification for now. If you have a CA, paste it under Connection settings after saving; only that CA is trusted',
   '管理 API Key': 'Admin API key',
-  '服务端上执行 {cmd} 生成，{prefix} 开头。填了才会出现设备管理、人员管理、授权 Key 和 ACL 策略':
-    'Run {cmd} on the server; the key starts with {prefix}. Device, member, auth key and ACL pages appear once it is set',
   'Auth Key · 可选': 'Auth key · optional',
   '留空就走浏览器授权': 'Leave empty to use browser authorization',
-  '留空也能用：总览页会给一个登录链接，在浏览器里点确认就完成入网。 服务端如果关掉了网页登录，再来这里填':
-    'Leaving it empty works: the overview page gives a login link, and confirming in the browser joins the machine. Fill this in only if the server has web login turned off',
   '正在测试服务端…': 'Testing the server…',
   '服务端可达': 'Server is reachable',
   '连不上这个地址': 'Cannot reach this address',
   '重测': 'Test again',
-  '稍等，正在握手…': 'Hold on, handshaking…',
-  '地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去左下角的设置里慢慢改。':
-    'A wrong address, a bad certificate or an idle server all stop here. You can skip and sort it out in Settings later.',
   '地址': 'Address',
   '管理 Key': 'Admin key',
   '已填': 'Set',
@@ -1289,10 +1071,7 @@ export const EN: Record<string, Translation> = {
     'No password stored for this machine yet. Enter it once and it is remembered after a successful login.',
   '私钥口令': 'Passphrase',
   '密码': 'Password',
-  '下次连上会把新密钥记下来。\n只在确认这台机器确实是你自己的时候点。':
-    'The new key is saved on the next connection.\nOnly click this if the machine really is yours.',
   '重新信任': 'Trust again',
-  '已重新信任，下次连接会记下新密钥': 'Trusted again. The new key is saved on the next connection',
   '选文件失败：': 'Could not pick the file: ',
   '地址不能为空': 'Address cannot be empty',
   '用户名不能为空': 'Username cannot be empty',
@@ -1320,7 +1099,6 @@ export const EN: Record<string, Translation> = {
   '选择': 'Choose',
   '没设口令就留空': 'Leave empty if there is no passphrase',
   '主机密钥': 'Host key',
-  '还没有记下，下次连上会自动记住': 'Not recorded yet. It is saved automatically on the next connection',
   '测试连接': 'Test connection',
   '未知错误': 'Unknown error',
 
@@ -1330,15 +1108,14 @@ export const EN: Record<string, Translation> = {
   '预览计划': 'Preview channel',
   '正在检查新版本…': 'Checking for updates…',
   '已是最新版本': 'You are up to date',
-  '重启后生效。隧道会短暂断开，重连后自动恢复。':
-    'Takes effect after a restart. The tunnel drops briefly and reconnects on its own.',
+  '重启后生效。': 'Takes effect after a restart.',
   '稍后': 'Later',
   '立即重启': 'Restart now',
-  '这个版本没有附更新说明。': 'This release has no notes.',
-  '通常在 /Applications': 'Usually /Applications',
-  '通常是系统目录': 'Usually a system directory',
-  '这个版本没有提供自动更新包，会下载安装包手动安装。':
-    'This release has no auto-update package, so the installer downloads for a manual install.',
+  '暂无更新说明': 'No release notes.',
+  '安装目录需要管理员权限，会自动下载安装包并完成安装。':
+    'The install folder needs admin rights; the installer will be downloaded and installed automatically.',
+  '会自动下载安装包并完成安装。':
+    'The installer will be downloaded and installed automatically.',
   '下载': 'Download',
   '（{size}），完成后重启生效。': '({size}), restart to apply.',
   '，完成后重启生效。': ', restart to apply.',
@@ -1347,8 +1124,11 @@ export const EN: Record<string, Translation> = {
   '下载并安装': 'Download and install',
   '下载安装包': 'Download installer',
   '安装包已下载并打开': 'Installer downloaded and opened',
-  '先把云栈退出，再把「云栈」拖进「应用程序」。运行中替换会被系统拒绝。':
-    'Quit Weft first, then drag it into Applications. The system refuses to replace a running app.',
+  '先退出云栈，再按系统安装界面的提示完成安装。':
+    'Quit Weft first, then follow the system installer.',
+  '正在关闭云栈并安装新版…': 'Closing Weft and installing the update…',
+  '云栈会自动退出，安装后自动重新打开。':
+    'Weft quits on its own and reopens after the install.',
   '退出云栈': 'Quit Weft',
   '知道了': 'Got it',
   '检查更新失败': 'Update check failed',
@@ -1516,7 +1296,6 @@ export const EN: Record<string, Translation> = {
     'ProxyJump in your config. It will connect through this host',
   '配置中包含 ProxyJump，但该机器不在清单中，导入后需要手动选择跳板机':
     'ProxyJump in your config, but that host is not in your list. Pick a jump host after importing',
-  '私钥路径按本机保存，配置不会跟着同步': 'Key paths stay on this machine and are not synced',
   '导入中…': 'Importing…',
   '导入 {n} 台': 'Import {n}',
   '已导入 {n} 台': 'Imported {n} hosts',
@@ -1536,11 +1315,9 @@ export const EN: Record<string, Translation> = {
   '打开串口': 'Open serial port',
   '串口': 'Serial port',
   '串口没有文件传输': 'Serial sessions have no file transfer',
-  '设备接在这台机器上，参数按设备分别记住': 'The device is attached to this machine; settings are remembered per device',
   '扫描中': 'Scanning',
   '选择串口': 'Pick a serial port',
   '没找到串口设备': 'No serial device found',
-  '插上 USB 转接头后点「刷新」。Linux 上还要把自己加进 dialout 组。': 'Plug in the USB adapter and hit Refresh. On Linux, add yourself to the dialout group.',
   '波特率': 'Baud rate',
   '留空就用设备名': 'Leave empty to use the device name',
   '数据位 / 校验 / 停止位': 'Data bits / parity / stop bits',
@@ -1629,7 +1406,6 @@ export const EN: Record<string, Translation> = {
   ' · 对方 {n}': ' · peer {n}',
   '全不选': 'Select none',
   '搜索名称或地址': 'Search name or address',
-  '这一类这次不搬，打开左边的开关才参与。': 'This category is skipped. Turn on its switch on the left to include it.',
   '本机还没有这一类数据。': 'Nothing in this category here yet.',
   '没找到匹配的条目。': 'No matching entries.',
   '点击藏起来': 'Click to hide',
@@ -1643,8 +1419,6 @@ export const EN: Record<string, Translation> = {
   '还没有传输记录': 'No transfers yet',
   '给配置文件设个密码': 'Set a password for the file',
   '这个文件加了密码': 'This file needs a password',
-  '文件里有终端私钥和保存的密码，导入时要输这个密码。密码丢了就打不开了。': 'The file holds terminal private keys and saved passwords, so importing it needs this password. Lose it and the file is gone.',
-  '输导出时设的密码，就是你告诉对方的那个。': 'Enter the password set when exporting, the one you gave the other side.',
   '密码，至少 6 位': 'Password, at least 6 characters',
   '再输一遍': 'Enter it again',
   '导入预览': 'Import preview',
@@ -1731,11 +1505,8 @@ export const EN: Record<string, Translation> = {
   '新建{what}：': 'New {what}:',
   '会自动加上这个前缀，回车确认': 'this prefix is added for you, press Enter',
   '当前版本 v{ver}': 'Current version v{ver}',
-  'v{ver} 就是当前发布的最新版': 'v{ver} is the latest release',
   'v{ver} 已准备好': 'v{ver} is ready',
   '发现新版本 v{ver}': 'Version v{ver} is available',
-  '安装位置没有写权限（{dir}），': 'No write access to the install location ({dir}),',
-  '会下载安装包并打开。装之前先退出云栈，运行中替换会被系统拒绝。': 'so the package is downloaded and opened for you. Quit Weft before installing, the system refuses to replace a running app.',
   '服务端连不上，下面是 {at} 的缓存': 'Server unreachable, showing the cache from {at}',
   '{n} 条记录': '{n} records',
   '已选 {n} 台': '{n} selected',
@@ -1744,8 +1515,6 @@ export const EN: Record<string, Translation> = {
   '已选 {n} 把授权 Key': '{n} auth keys selected',
   '已选 {n} 把 API Key': '{n} API keys selected',
   '管理接口没读到设备：{e}': 'Could not read devices from the admin API: {e}',
-  '{name}\n{url}\n该服务端保存的地址、API Key、节点身份会一并删除，无法恢复。':
-    '{name}\n{url}\nThe address, API keys and node identity saved for this server are deleted with it, and cannot be recovered.',
   '远端准备发送 {name}{size}，接收后保存到下载目录。': 'The remote side is sending {name}{size}. It is saved to your Downloads folder.',
   '\r\n\x1b[38;5;245m── {why}，按任意键重连 ──\x1b[0m\r\n':
     '\r\n\x1b[38;5;245m── {why}. Press any key to reconnect. ──\x1b[0m\r\n',
@@ -1760,33 +1529,20 @@ export const EN: Record<string, Translation> = {
   '{n} 行完全不通（这个成员哪台设备都去不了）': '{n} rows go nowhere (this member cannot reach any device)',
   '{ok} 通 / {bad} 不通': '{ok} up / {bad} down',
   '检查于 {at}': 'Checked at {at}',
-  '读不到线上策略：{reason}。下面是 {at} 的缓存，恢复前不能保存。': 'Cannot read the live policy: {reason}. Showing the cache from {at}; saving stays off until the connection is back.',
   '其中 {n} 条规则等于没设防{high}：{title}': '{n} of them protect nothing{high}: {title}',
 
   // ---------- 快捷键面板 ----------
   '打开搜索': 'Open search',
-  '页面、设备、应用都在一个框里找': 'Pages, devices and apps, all in one box',
   '刷新数据': 'Refresh data',
   '打开设置': 'Open settings',
-  '再按一次收起': 'Press again to close',
-  '直接跳到终端页': 'Jump straight to the terminal page',
   '连接 / 断开': 'Connect / disconnect',
-  '建立隧道，或停掉正在连的那条': 'Bring the tunnel up, or stop the one connecting',
-  '亮色和暗色之间换一下': 'Flip between light and dark',
-  '脱敏后打包成 zip': 'Scrubbed and zipped, ready to hand over',
   '空格': 'Space',
 
   // ---------- 帮助手册 ----------
-  'Headscale 桌面客户端 · v{v1}':
-    'Headscale desktop client · v{v1}',
-  '不装 Tailscale，节点跑在应用进程里。接管系统网络后，':
-    'No Tailscale install, the node runs inside the app process. Once it takes over system networking, ',
+  '桌面客户端 · v{v1}':
+    'Desktop client · v{v1}',
   '直接填 100.x 或内网 IP 就能连，不用配代理。':
     'plain 100.x or LAN addresses just work, no proxy to configure.',
-  '名字来历':
-    'Name',
-  '李白《蜀道难》「天梯石栈相钩连」':
-    'Li Bai, "The Road to Shu is Hard": heavenly ladders and stone plank roads join one another',
   'Headscale（自建）':
     'Headscale (self-hosted)',
   '收起窗口':
@@ -2379,29 +2135,17 @@ export const EN: Record<string, Translation> = {
   '已改回用自己的网络': 'Back to your own network',
   '已改用 {name} 出去': 'Traffic now goes out through {name}',
   '已通告 0.0.0.0/0，等服务端批准后生效。': '0.0.0.0/0 is advertised, waiting for server approval.',
-  '下面两项跟着服务端「{name}」存。换到别的服务端时各用各的：出口设备的 100.x 地址和网段都只在它自己的 tailnet 里成立。':
-    'Both settings below belong to the server "{name}". Each server keeps its own: a 100.x exit address and subnet ranges only mean something inside that server\'s tailnet.',
   '已通告 {list}，等服务端批准。': 'Advertised {list}, waiting for server approval.',
   '已通告为出口节点，等服务端批准 0.0.0.0/0': 'Now advertising as an exit node, waiting for approval of 0.0.0.0/0',
-  '当前借道 {name}。所有出公网的流量都从那台设备走，本机网络不通时也能用它。': 'Currently going out through {name}. All internet-bound traffic uses that device, which also works when this network is blocked.',
   '把本机后面的网段发布给 tailnet，其他设备就能直接访问；发布后还要在下面那张表里批准。': 'Publish the subnets behind this machine to the tailnet so other devices can reach them. After publishing, approve them in the table below.',
   '改回直连': 'Use own network',
   '本机作为出口节点': 'Serve as an exit node',
   '本机对外提供': 'What this machine offers',
   '本机流量怎么出去': 'How this machine goes out',
-  '没有可用的出口节点。到目标设备上打开「本机作为出口节点」，服务端批准 0.0.0.0/0 后这里就会出现。': 'No exit node available. Turn on "Serve as an exit node" on the target device and approve 0.0.0.0/0 on the server; it shows up here afterwards.',
-  '等于发布 0.0.0.0/0：别人的所有流量都从这台机器出去。开了这项就不用再填网段。': 'Same as advertising 0.0.0.0/0: all traffic from other devices goes out through this machine. With this on there is no need to fill in subnets.',
   '设置出口节点失败：': 'Could not set the exit node: ',
   '这台设备当前离线': 'This device is offline',
-  '默认用自己的网络出去。选一台设备当出口，本机所有流量改从它走。': 'Traffic goes out through your own network by default. Pick a device as the exit node to route everything through it.',
 
-  '本机有个 TUN 模式的代理（{if}）在接管流量。云栈已经改成跟浏览器一样走系统路由，还连不上就在代理里把服务端地址设为直连，或先关掉 TUN。':
-    'A TUN-mode proxy ({if}) is taking over traffic on this machine. Weft now routes like a browser does, through the system routing table. If it still cannot connect, set the server address to direct in the proxy, or turn its TUN off.',
 
-  '把本机后面的网段发布给 tailnet，其他设备就能直接访问；服务端批准后生效，批准入口在「服务端管理 → 子网路由」。':
-    'Publish the subnets behind this machine to the tailnet so other devices can reach them. They work once the server approves them; approval lives under Server admin → Subnet routes.',
-  '这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。':
-    'This table is about server records: which advertised routes are approved. What this machine uses as its exit node, and which subnets it publishes, are set under Settings → Connection, where no admin API key is needed.',
 
   // 批量执行、会话录制与拓扑
   '批量执行':
@@ -2468,16 +2212,12 @@ export const EN: Record<string, Translation> = {
     '{name} · {at}\\nIt cannot be recovered after deletion.',
   '删除失败：{e}':
     'Delete failed: {e}',
-  '录下来的会话在本机回放，不上传。默认关，可在设置或编辑服务器里打开':
-    'Recordings replay on this machine and are never uploaded. Off by default; turn it on in settings or per server',
   '打开目录':
     'Open folder',
   '正在读…':
     'Reading…',
   '还没有录制。':
     'No recordings yet.',
-  '在设置里打开「录下终端会话」，或者编辑一台服务器勾上录制，连一次就有了。':
-    'Turn on "Record terminal sessions" in settings, or check recording on one server, then open a session once',
   '录制中':
     'Recording',
   '回放':
@@ -2502,8 +2242,6 @@ export const EN: Record<string, Translation> = {
     'Replay recorded sessions',
   '录下这台机器的会话':
     'Record sessions with this server',
-  '输入输出按时间戳存到本机，之后能在终端页回放和导出文本。文件不上传':
-    'Input and output are saved locally with timestamps, then replayed or exported as text in the terminal page. Nothing is uploaded',
   '录下终端会话':
     'Record terminal sessions',
   // 分组改名与清空
@@ -2517,8 +2255,6 @@ export const EN: Record<string, Translation> = {
     'Could not rename: {e}',
   '清空分组「{g}」？':
     'Empty the group {g}?',
-  '组里的 {n} 台服务器会回到未分组，机器本身不会被删掉':
-    'The {n} server(s) in it go back to ungrouped. None of them is deleted',
   '{n} 台回到未分组':
     '{n} host(s) are ungrouped now',
   // 拓扑图
@@ -2536,10 +2272,6 @@ export const EN: Record<string, Translation> = {
     'Cleared',
   '清空失败：{e}':
     'Could not clear: {e}',
-  '{n} 段，共 {size}。只存在本机，不上传':
-    '{n} recordings, {size} in total. Stored on this machine only, never uploaded',
-  '输入输出存到本机，能在终端页回放、导出文本。文件不上传，也不跟着账号同步':
-    'Input and output stay on this machine for replay and text export. They are not uploaded or synced',
   '还没握手':
     'no handshake yet',
   '{n} 秒前':
@@ -2611,34 +2343,20 @@ export const EN: Record<string, Translation> = {
   '当前页': 'Page',
   '接着上次': 'Continuing',
   '接入模型': 'Connect a model',
-  '填一把 DeepSeek 的 API Key。它只存在本机钥匙串，配置同步不会带走它，导出配置也看不到。':
-    'Paste a DeepSeek API key. It is stored in the system keychain only: config sync will not carry it, and config export cannot see it.',
   'API Key': 'API key',
   '已保存，留空表示不修改': 'Saved. Leave empty to keep it',
   '模型': 'Model',
   '接口地址': 'Endpoint',
-  '用中转或本地模型时改这里，要能走 OpenAI 兼容的 /chat/completions。':
-    'Change this for a proxy or a local model. It must speak the OpenAI-compatible /chat/completions.',
   '删除 Key': 'Delete key',
   '数据怎么出去': 'Where the data goes',
-  '只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。':
-    'Nothing leaves the machine until you press send. Device lists, policy and probe results are stripped of credentials locally first; private keys, passwords and tokens are always blocked.',
-  '为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。执行命令时，命令原文和它的输出都会记进审计日志。':
-    'When it checks a port for you, it really opens one TCP connection to that device, same as pressing check on the diagnose page. When it runs a command, the command and its output both go into the audit log.',
-  '对话只存在本机，不上传，也不用来训练。':
-    'Conversations stay on this machine. They are not uploaded and not used for training.',
   '最近的对话': 'Recent conversations',
   '暂无对话记录。': 'No conversations yet. Ask something to start.',
   '未命名': 'Untitled',
   '问这台设备、这条规则、这次失败。': 'Ask about this device, this rule, this failure.',
-  '它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。':
-    'It looks up devices, ports and policy on its own, then shows the evidence. When it needs to run something it asks first, and only runs what you approve.',
   '允许执行命令': 'Allow running commands',
   '允许助手动手': 'Let the assistant act',
   '打开后它可以在你指定的机器上跑命令查状态。每条都会先弹一张卡片，上面写着哪台、跑什么、有什么风险，你点了才执行。关掉就只能查，不能动手。':
     'When on, it can run commands on a machine you name to check its state. Every command raises a card saying which host, what will run and what the risk is; nothing runs until you approve it. Turn it off and it can only look things up.',
-  '打开后它能执行命令，也能改应用书签、端口转发、终端主机和 ACL 策略。每一次动手都会先弹一张卡片，写着要做什么、有什么风险，你点了才生效。关掉就只读不改。':
-    'When on, it can run commands and change app bookmarks, port forwards, SSH hosts and the ACL policy. Every change shows a card first, saying what it will do and what the risk is. When off, it only reads.',
   '执行命令': 'Run command',
   '应用列表': 'App list',
   '保存书签': 'Save bookmark',
@@ -2667,8 +2385,6 @@ export const EN: Record<string, Translation> = {
     '{n} credential(s) in this result were blocked and never sent',
   '去看这一项': 'Jump to this item',
   '正在查…': 'Looking it up…',
-  '回答到长度上限被截断了。可以追问「接着说」。':
-    'The answer hit the length limit and was truncated. Ask it to continue.',
   '已外发 {n} 次': 'Sent {n} time(s)',
   '拦下 {n} 条': 'Blocked {n}',
   '只有点发送才会发出去': 'Only sent when you press send',
@@ -2698,15 +2414,12 @@ export const EN: Record<string, Translation> = {
 	'「新建」里能选 SSH 还是串口。串口选本机的设备、波特率，打开后即为一块终端，交换机、开发板都能接。参数按设备分别记住，插拔之后点「刷新」重新扫描。串口没有文件传输，那条通道上是裸字节。': 'Create lets you choose SSH or serial. For serial, pick the local device and baud rate; it opens as a terminal and can reach switches and dev boards. Settings are saved per device; plug it back in and press Refresh to scan again. Serial has no file transfer: that channel carries raw bytes.',
 	'共 {n} 台设备': '{n} devices in total',
 	'应用内窗口没有地址栏，也没有浏览器自带的右键菜单。云栈补了右上角的页面菜单和一套右键菜单（复制、粘贴、在新窗口打开、检查器），但扩展、下载管理器、书签同步这些只有真浏览器才有。': 'The in-app window has no address bar and no browser context menu. Weft adds a page menu in the top right and its own context menu with copy, paste, open in new window and inspector, but extensions, download managers and bookmark sync exist only in a real browser.',
-	'扫描 tailnet 内在线设备的常见端口，每台一次。扫描结果可直接添加：网页类加入应用书签，其余添加为端口转发。': 'Scans common ports on online tailnet devices, one pass each. Results can be added directly: web pages become app bookmarks, the rest become port forwards.',
-	'服务端的设备列表里没有这几条路由对应的设备，只能按本机情况判断。常见原因是不在同一个账号下，或管理 Key 权限不够。': 'The server device list has no device for these routes, so this can only be judged locally. Common causes: a different account, or the admin key lacks permission.',
 	'服务端连不上，先恢复连接': 'The server is unreachable; restore the connection first',
 	'服务端连不上，先恢复连接再保存': 'The server is unreachable; restore the connection before saving',
 	'服务端连不上，先恢复连接再改': 'The server is unreachable; restore the connection before making changes',
 	'清单中每台机器右侧有两个按钮：左侧复制连接信息（完整的 ssh 命令、用户名@地址、地址：端口），右侧编辑。清单展开时按': 'Each host has two buttons on the right: copy the connection details (the full ssh command, user@host, host:port) on the left, edit on the right. With the list expanded, press',
 	'直接复制光标停的那台。密码不在复制内容里。': 'Copies the host under the cursor. Passwords are not included.',
 	'窗口里点导出、下载没反应：链接指向的如果是压缩包、Office 文件这类，云栈会把它存到「下载」文件夹并提示一句。要登录态的下载会先借用页面自己的会话，取不到时再退回后台直连。': 'Exports and downloads that do nothing in the window: for archives, Office files and the like, Weft saves them to the Downloads folder and tells you. Downloads that need a login reuse the page session first, then fall back to fetching in the background.',
-	'还没连上。下面的自检会说明卡在哪一步，可能是没有登录、网卡没有建立，也可能是服务端连不上。': 'Not connected yet. The self-check below explains where it stopped: not signed in, no network interface, or the server is unreachable.',
 	'点击隐藏': 'Click to hide',
 	'主用': 'Primary',
 	'备用': 'Standby',
@@ -2715,10 +2428,156 @@ export const EN: Record<string, Translation> = {
 	'同一网段由另一台设备转发，这台只是备用': 'Another device routes this prefix; this one is standby',
 	'为什么这一行删不掉': 'Why this row cannot be deleted',
 	'这一行不能在这里删除': 'This row cannot be deleted here',
-	'服务端只记录批准了哪些网段，网段本身由设备通告。设备还在通告，这一行就会一直留在这张表里；撤销只会把状态退回待批准。': 'The server only records which prefixes are approved; the prefixes themselves are advertised by the device. While the device keeps advertising, the row stays in this table, and revoking only sets it back to pending.',
 	'要让这一行消失，需要在这台设备上停止通告这一段：': 'To make this row disappear, stop advertising this prefix on that device:',
 	'命令已复制': 'Command copied',
-	'要停掉全部通告用 weft routes set --clear。设备上装的是 tailscale 时用 tailscale set --advertise-routes=。改完等节点下次上报，这张表自动更新。': 'To stop all advertisements, run weft routes set --clear. On a machine running tailscale, use tailscale set --advertise-routes=. The table updates after the node next reports in.',
-	'同一网段有多台设备通告时，服务端只让其中一台主用，其余标为备用，不会分担流量。': 'When several devices advertise the same prefix, only one of them routes it; the rest are marked standby and do not share the load.',
 	'传输中': 'Transferring',
+  // ---------- 精简后的文案 ----------
+  '关窗后收起到托盘，不退出应用': 'Closing the window hides it to the tray',
+  '仅存本机，可在终端页回放和导出': 'Stored locally; replay and export from the terminal',
+  '仅保存在本机，修改后立即生效。': 'Saved on this device only; changes apply immediately.',
+  '检查更新时包含预览版（-rc）': 'Include preview builds (-rc) when checking for updates',
+  '填 Headscale 的服务地址': 'Enter the Headscale server address',
+  '两把钥匙都可留空：管理 Key 用于服务端管理，注册 Key 用于本机入网': 'Both keys are optional: the API key enables server management, the Auth key joins this machine to the tailnet',
+  '确认地址能连上': 'Verify the address is reachable',
+  '明文 http：管理 Key 会以请求头明文传输，仅限可信内网': 'Plain HTTP: the API key is sent in clear text; use only on a trusted network',
+  '跳过证书校验；有 CA 可保存后到「连接设置」填写': 'Skip certificate verification; add a CA later in Connection settings',
+  '服务端执行 {cmd} 生成，{prefix} 开头；留空则没有管理功能': 'Generate on the server with {cmd} (starts with {prefix}); leave empty to skip management features',
+  '留空则走浏览器授权': 'Leave empty to authorize in the browser',
+  '正在握手…': 'Handshaking…',
+  '保存后立即重连': 'Reconnects immediately after saving',
+  '每个服务端有独立的节点身份': 'Each server has its own node identity',
+  '保存后删除该 Key，管理功能将不可用': 'Saving removes the key and disables management features',
+  '填了可用 Key 才显示服务端管理': 'Server management appears once a valid key is set',
+  '自签证书时打开': 'Turn on for self-signed certificates',
+  '只信任这份 CA；留空则不校验证书。caddy 的 CA 在 {caddy}，mkcert 用 {mkcert} 找。': 'Trust only this CA; leave empty to skip verification. Caddy CA: {caddy}; find the mkcert CA with {mkcert}.',
+  '以下设置按服务端「{name}」分别保存。': 'These settings are saved per server "{name}".',
+  '当前出口：{name}': 'Exit node: {name}',
+  '默认用本机网络出口': 'Using this machine\'s network by default',
+  '没有可用的出口节点；需先有设备通告 0.0.0.0/0 并获批准。': 'No exit node available; another device must advertise 0.0.0.0/0 and be approved.',
+  '把本机可达的网段发布给 tailnet，服务端批准后生效。': 'Advertise local subnets to the tailnet; effective once the server approves.',
+  '发布 0.0.0.0/0，让其他设备的流量都经本机出去。': 'Advertise 0.0.0.0/0 so other devices route traffic through this machine.',
+  '需带 Ctrl 或 ⌘': 'Must include Ctrl or ⌘',
+  '点键位后按新组合键；退格清空': 'Click a key and press the new shortcut; Backspace clears',
+  '键位仅保存在本机': 'Shortcuts are saved on this device only',
+  '参数按设备分别记住': 'Settings are remembered per device',
+  '没找到串口；Linux 需将用户加入 dialout 组': 'No serial port found; on Linux add your user to the dialout group',
+  '{n} 段，共 {size}': { one: '{n} recording, {size}', other: '{n} recordings, {size}' },
+  '仅保存在本机，默认关闭': 'Stored locally; off by default',
+  '在设置或服务器里开启录制后才有记录': 'Turn on recording in settings or on a host first',
+  '来自 {ip}，涉及{what}{amount}。仅本次有效。': 'From {ip}, covering {what}{amount}. Valid for this request only.',
+  '终端服务器包含私钥和登录方式。': 'Terminal servers contain private keys and login details.',
+  '私钥路径仅保存在本机': 'Private key paths stay on this device',
+  '仅在这台机器确实是你自己的时候确认。': 'Confirm only if this machine is really yours.',
+  '已重新信任': 'Trusted again',
+  '经 {name} 连接 {addr}': 'Connect to {addr} via {name}',
+  '目标仅另一台机器可达时使用': 'Use when only another machine can reach the target',
+  '首次连接后自动记录': 'Recorded automatically after the first connection',
+  '没有匹配结果': 'No matches',
+  '需先在「设置 → 连接」填管理 API Key': 'Set the admin API key in Settings → Connection first',
+  '还没有成员或标签': 'No members or tags yet',
+  'DeepSeek API Key，仅保存在本机钥匙串。': 'DeepSeek API key, kept in the system keychain.',
+  '开启后可执行命令，或修改书签、转发、终端主机和 ACL；每次动手前都会先确认。': 'When on, the assistant can run commands and edit bookmarks, forwards, hosts and ACL; every change asks first.',
+  'OpenAI 兼容接口地址（/chat/completions）': 'OpenAI-compatible endpoint (/chat/completions)',
+  '只有点发送才会联网，外发前会移除凭据、私钥、密码和 token。': 'Only sending goes online; credentials, keys, passwords and tokens are stripped first.',
+  '端口检查会真实发起一次 TCP 连接；命令执行记录会写入审计日志。': 'Port checks open a real TCP connection; command runs are recorded in the audit log.',
+  '对话只保存在本机。': 'Conversations stay on this device.',
+  '会自行查询设备、端口和策略；执行命令前会先征得同意。': 'Looks up devices, ports and policy on its own; asks before running commands.',
+  '回答超出长度上限，可追问「接着说」。': 'The answer hit the length limit; ask it to continue.',
+  '搜索页面、设备和应用': 'Search pages, devices and apps',
+  '刷新状态与列表': 'Refresh status and lists',
+  '连接或断开隧道': 'Connect or disconnect the tunnel',
+  '切换亮色 / 暗色': 'Switch light / dark theme',
+  '脱敏打包': 'Pack redacted diagnostics',
+  '在浏览器里完成授权后节点会自动上线。': 'The node comes online once you authorize in the browser.',
+  '没填授权 Key，需在浏览器里批准一次。': 'No Auth Key set: approve this node once in the browser.',
+  '还没有子网路由': 'No subnet routes yet',
+  '还没有应用书签': 'No app bookmarks yet',
+  '暂无记录': 'No records yet',
+  '会新建一把 Key 替换旧的，旧 Key 立即失效。': 'Creates a new key to replace the old one; the old key stops working immediately.',
+  '2 分钟仍未连上，请检查服务端地址和 Auth Key': 'Still not connected after 2 minutes; check the server address and Auth Key',
+  '共 {n} 个内网应用': '{n} intranet apps',
+  '有 {n} 个图标没抓到': '{n} icons failed to load',
+  '证书不受信任的 HTTPS 站点会改用系统浏览器打开。': 'HTTPS sites with untrusted certificates open in the system browser.',
+  '重新抓取图标': 'Fetch icon again',
+  '还没扫描过': 'Not scanned yet',
+  '保存后自动抓取图标': 'Icon is fetched after saving',
+  '支持 100.x、MagicDNS 名称和自定义域名': 'Supports 100.x addresses, MagicDNS names and custom domains',
+  '补齐缺少的图标': 'Fill in missing icons',
+  '重新抓取全部图标': 'Fetch all icons again',
+  '{name}\n{url}\n只删书签，不影响内网服务。': '{name}\n{url}\nRemoves the bookmark only; the intranet service is untouched.',
+  '清理前的摘要会保留，链不会断；只影响更早的记录。': 'The hash of trimmed rows is kept so the chain stays intact; only older records are affected.',
+  '换个关键字或时间范围试试': 'Try another keyword or time range',
+  '服务端批准的子网路由。本机出口和发布网段在「设置 → 连接」里改。': 'Approved subnet routes on the server. Local exit node and advertised subnets are set in Settings → Connection.',
+  '本机有 {n} 段路由未安装，将走本地直连。': '{n} routes are not installed locally and go direct.',
+  '与本机已有路由冲突，已跳过；要走隧道需换不重叠的网段。': 'Skipped because they conflict with local routes; use non-overlapping subnets to route them through the tunnel.',
+  '没有设备通告子网路由。路由器上执行 {cmd} 后出现。': 'No device advertises subnet routes. Run {cmd} on the router to see them here.',
+  '出口节点是 {cidr} 那条，批准后其他设备才能用它出口。是否生效看「连接诊断」。': 'The exit node is the {cidr} route; others can use it once approved. Check Diagnostics to see if it works.',
+  '{rows}\n\n只修改服务端记录。': '{rows}\n\nOnly the server record is changed.',
+  '{rows}\n\n撤销后客户端将无法再访问这些网段。': '{rows}\n\nAfter revoking, clients can no longer reach these subnets.',
+  '{rows}\n\n批准后，ACL 放行的设备即可访问这些网段。': '{rows}\n\nOnce approved, devices allowed by ACL can reach these subnets.',
+  '只接收同一账号设备发来的文件，数据走 tailnet 直连。': 'Receives files only from devices on the same account, directly over the tailnet.',
+  '当前不接收文件；仍可向外发送。': 'Not receiving files right now; sending still works.',
+  '隧道连上后这里会列出设备': 'Devices appear here once the tunnel is connected',
+  '还没有传过文件': 'No files transferred yet',
+  '收件目录：{dir}；同名文件自动加序号。': 'Inbox: {dir}; duplicate names get a number suffix.',
+  '把本地端口映射到 tailnet 目标': 'Map local ports to tailnet targets',
+  '开放到同网段时不能开启 SOCKS：代理没有认证': 'SOCKS cannot be enabled when listening on all interfaces: the proxy has no authentication',
+  '监听所有网卡，同网段内均可访问': 'Listening on all interfaces; anyone on the local network can connect',
+  '仅监听 127.0.0.1': 'Listening on 127.0.0.1 only',
+  '当前仅监听 {local}。要让同网段访问，请切换到「同网段可达」。': 'Listening on {local} only. Switch the listen scope to LAN to allow local network access.',
+  '由跳板机去连，填写它内网里的地址': 'Reached from the jump host; enter the address seen on its network',
+  '直连 tailnet 目标': 'Direct tailnet target',
+  '{name}\n{url}\n删除后地址、密钥和节点身份一并清除，无法恢复。': '{name}\n{url}\nThe address, keys and node identity are deleted permanently.',
+  '可配置多个 Headscale，切换会断开并重建隧道': 'Multiple Headscale servers supported; switching drops and rebuilds the tunnel',
+  '切换到该服务端': 'Switch to this server',
+  '点服务端「编辑」更换 Key，或「清空」关闭管理功能。': 'Use Edit on the server to replace the key, or Clear to disable management.',
+  '虚拟网卡和路由操作不再弹授权': 'No more authorization prompts for the adapter or routes',
+  '开机自动启动，不再每次确认 UAC': 'Starts at boot with no UAC prompt each time',
+  '把设备名写进 /etc/hosts，可直接 {cmd}': 'Write device names into /etc/hosts so you can run {cmd}',
+  '已写入 {n} 个名字，断开连接后清除': '{n} names written; removed when disconnected',
+  '凭证仅保存在系统钥匙串，不写入配置。': 'Credentials are stored only in the system keychain.',
+  '检测到 TUN 代理（{if}）。若仍连不上，请将其中的服务端地址设为直连或关闭 TUN。': 'A TUN proxy ({if}) is active. If the connection still fails, bypass the server address or turn off the TUN proxy.',
+  '暂无其他设备': 'No other devices yet',
+  '读不到线上策略：{why}，暂时不能保存。': 'Could not read the live policy: {why}. Saving is disabled for now.',
+  '恢复到 {at} 的版本？当前版本会先存入历史。': 'Restore the version from {at}? The current version is saved to history first.',
+  '{name} 已创建，添加成员后生效': '{name} created; add members to activate it',
+  '读不到线上策略：{reason}。当前显示 {at} 的缓存。': 'Could not read the live policy: {reason}. Showing the cached copy from {at}.',
+  '服务端还没有 ACL 策略。': 'No ACL policy on the server yet.',
+  '策略存于文件（{mode}），此处只读。将 policy.mode 改为 database 并重启后可编辑。': 'Policy is stored in a file ({mode}); read-only here. Set policy.mode to database and restart to edit.',
+  '或直接修改服务端策略文件后执行 {cmd}。': 'Or edit the policy file on the server and run {cmd}.',
+  '保存会去掉 HuJSON 注释。': 'Saving strips HuJSON comments.',
+  '标签只代表设备本身，不含其后的网段；访问子网需把网段写进目标，如 {cidr}。': 'A tag covers the device only, not the subnets behind it; add the subnet to the destination, e.g. {cidr}.',
+  '组是一批人，规则里可写组名；成员填 headscale 用户名。': 'A group is a set of people; rules can use the group name. Members are headscale usernames.',
+  '还没有用户组': 'No groups yet',
+  '标签是一批设备，规则里可写标签名。': 'A tag is a set of devices; rules can use the tag name.',
+  '还没有标签': 'No tags yet',
+  '给 IP 起别名，规则里可写 {example}。': 'Give an IP an alias and use {example} in rules.',
+  '还没有别名': 'No aliases yet',
+  '这些身份通告的路由和出口节点直接生效。': 'Routes and exit nodes advertised by these identities take effect directly.',
+  '左侧为线上内容，右侧为待保存内容。': 'Live policy on the left, pending change on the right.',
+  '模板保存在本机；套用后不会立即写入线上。': 'Templates are stored locally; applying only fills the form.',
+  '还没有模板': 'No templates yet',
+  '保留最近 20 次保存前的版本。': 'Keeps the last 20 versions saved before each change.',
+  '还没有历史记录': 'No history yet',
+  '{name}\n删除后需重新注册才能接入，已批准的路由也会失效。': '{name}\nIt must re-register to rejoin, and approved routes stop working.',
+  '{who}\n名下设备和授权 Key 会失去归属，在线客户端将断开，无法恢复。': '{who}\nIts devices and auth keys lose their owner and connected clients drop. This cannot be undone.',
+  '{names}\n需先清空名下设备。删除后无法恢复。': '{names}\nClear their devices first. This cannot be undone.',
+  '为没有 IP 的节点分配地址': 'Assign addresses to nodes without an IP',
+  '改名会同步到 headscale，ACL 引用随之更新': 'Renaming syncs to headscale and updates ACL references',
+  '邮箱和显示名由 OIDC 或命令行维护，这里只读。': 'Email and display name are managed by OIDC or the CLI; read-only here.',
+  'headscale 用户名，可用字母、数字、点、下划线、短横线': 'headscale username; letters, digits, dots, underscores and hyphens only',
+  '删除成员前需先清空其名下节点。': 'Clear a member\'s nodes before deleting the member.',
+  '注册的节点会自动带上这些标签': 'Nodes registered with this key get these tags',
+  '这一类本次不参与搬运。': 'This category is not transferred this time.',
+  '文件含终端私钥和密码，密码丢失将无法恢复。': 'The file contains terminal private keys and passwords; it cannot be opened if the password is lost.',
+  '输入导出时设置的密码': 'Enter the password set when exporting',
+  '组内 {n} 台服务器将变为未分组，不会被删除': '{n} servers move to Ungrouped; the hosts themselves are kept',
+  '节点跑在应用进程里。接管系统网络后，': 'The node runs inside the app process. Once it manages system routing,',
+  // ---------- 精简后的文案（补漏） ----------
+  '扫描在线设备的常见端口，结果可加入应用书签或端口转发。': 'Scans common ports on online devices; results can be added as app bookmarks or port forwards.',
+  '还没连上，自检结果如下。': 'Not connected yet; self-check results below.',
+  '服务端设备列表中没有这些路由对应的设备，无法判断对端状态。': 'None of these routes corresponds to a device in the server list; the far side cannot be checked.',
+  '同网段多台设备通告时，只有主用那台转发流量。': 'When several devices advertise the same prefix, only the primary one forwards traffic.',
+  '服务端只记录批准状态，网段由设备通告。设备仍在通告时这行会保留；撤销只把状态退回待批准。': 'The server only records approval; devices advertise the prefixes. The row stays while the device still advertises it; revoking sets it back to pending.',
+  '停掉全部通告：weft routes set --clear（tailscale：tailscale set --advertise-routes=）': 'Stop all advertisements: weft routes set --clear (tailscale: tailscale set --advertise-routes=)',
 }

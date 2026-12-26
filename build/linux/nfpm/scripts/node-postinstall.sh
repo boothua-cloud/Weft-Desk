@@ -43,4 +43,26 @@ echo "日志      journalctl -u weft -f"
 echo "自定义    systemctl edit weft（改 unit 别直接改 /usr/lib 下的文件）"
 echo "卸载      sudo apt remove weft-node / sudo dnf remove weft-node"
 
+
+# ---- 入站防火墙预置放行（只在防火墙启用时动手，没有就跳过）----
+# 后端自动探测：ufw / firewalld / 默认策略 DROP 的 iptables。
+# 默认端口：同步 4160、文件互传 4161。用户在设置里改成自定义同步端口时，
+# 桌面版配置存在 SQLite 里脚本读不到，由程序启动或改端口时自己补规则。
+weft_fw_allow() {
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+    for p in "$@"; do ufw allow "$p/tcp" >/dev/null 2>&1 || true; done
+  elif command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    for p in "$@"; do firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 || true; done
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  elif command -v iptables >/dev/null 2>&1 && iptables -S INPUT 2>/dev/null | head -n1 | grep -qE '^-P INPUT (DROP|REJECT)'; then
+    for p in "$@"; do
+      iptables -C INPUT -p tcp --dport "$p" -m comment --comment "weft-inbound-$p" -j ACCEPT 2>/dev/null || \
+        iptables -I INPUT 1 -p tcp --dport "$p" -m comment --comment "weft-inbound-$p" -j ACCEPT 2>/dev/null || true
+    done
+    iptables -C INPUT -p icmp --icmp-type echo-request -m comment --comment weft-inbound-icmpv4 -j ACCEPT 2>/dev/null || \
+      iptables -I INPUT 1 -p icmp --icmp-type echo-request -m comment --comment weft-inbound-icmpv4 -j ACCEPT 2>/dev/null || true
+  fi
+}
+weft_fw_allow 4161
+
 exit 0

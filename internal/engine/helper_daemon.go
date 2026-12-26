@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/firewall"
 	"github.com/boothua/weft/internal/model"
 	wgtun "github.com/tailscale/wireguard-go/tun"
 )
@@ -224,6 +225,25 @@ func serveHelperConn(conn net.Conn, st *daemonState) {
 				continue
 			}
 			_ = enc.Encode(helperResponse{OK: true, Applied: applied, Skipped: skipped})
+
+		case "firewall":
+			// 以 root 放行入站端口 / ICMP。和 TUN 无关，不进共享状态。
+			note := ""
+			for _, p := range req.Ports {
+				if n := firewall.EnsureInbound(p); n != "" {
+					note = n
+				}
+			}
+			if req.ICMP {
+				if n := firewall.EnsureICMPInbound(); n != "" {
+					note = n
+				}
+			}
+			if note != "" {
+				_ = enc.Encode(helperResponse{Error: note})
+			} else {
+				_ = enc.Encode(helperResponse{OK: true})
+			}
 
 		case "nat":
 			// 子网网关 / 出口节点的转发与 NAT。和 TUN 无关，不进共享状态：

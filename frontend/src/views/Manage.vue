@@ -275,7 +275,7 @@ function removeDev() {
   const d = sel.value
   askConfirm({
     title: t('删除这台设备？'),
-    desc: t('{name}\n删除后该节点需要重新注册才能接入网络，已批准的路由也会失效。', { name: d.givenName || d.name || d.id }),
+    desc: t('{name}\n删除后需重新注册才能接入，已批准的路由也会失效。', { name: d.givenName || d.name || d.id }),
     ok: t('删除'),
     action: async () => {
       await run(t('删除设备'), async () => {
@@ -553,7 +553,7 @@ function deleteUser(u: User) {
   const who = u.rawName || u.name || t('该成员')
   askConfirm({
     title: t('删除这个成员？'),
-    desc: t('{who}\n该成员名下的设备和授权 Key 会失去归属，正在登录的客户端会断开，无法恢复。', { who }),
+    desc: t('{who}\n名下设备和授权 Key 会失去归属，在线客户端将断开，无法恢复。', { who }),
     ok: t('删除'),
     action: async () => {
       try {
@@ -674,7 +674,7 @@ async function batchDeleteUsers() {
   const names = users.value.filter((u) => ids.includes(u.id)).map((u) => u.rawName || u.name)
   askConfirm({
     title: t('删除选中的 {n} 个成员？', { n: ids.length }),
-    desc: t('{names}\n名下还有设备的成员删不掉，得先把设备清空。删除后无法恢复。', { names: joinList(names) }),
+    desc: t('{names}\n需先清空名下设备。删除后无法恢复。', { names: joinList(names) }),
     ok: t('删除'),
     tone: 'danger',
     action: async () => {
@@ -788,7 +788,7 @@ function splitList(v: string) {
         </button>
         <template v-if="tab === 'devices'">
           <button class="btn ghost" :disabled="stale" @click="backfill"
-                  :title="t('为没有 IP 的节点分配地址。正常注册的节点都有 IP，通常不需要执行')">{{ t('同步节点 IP') }}</button>
+                  :title="t('为没有 IP 的节点分配地址')">{{ t('同步节点 IP') }}</button>
           <button class="btn ghost" :disabled="stale" :title="stale ? offlineHint : ''" @click="openDebug">{{ t('手动添加节点') }}</button>
           <button class="btn" :disabled="stale" :title="stale ? offlineHint : ''" @click="openAuth">{{ t('待审批请求') }}</button>
           <button class="btn primary" :disabled="stale" :title="stale ? offlineHint : ''" @click="openRegister">{{ t('＋ 注册设备') }}</button>
@@ -1131,7 +1131,7 @@ function splitList(v: string) {
             <label class="field-label">{{ t('成员名称') }} <span style="color:var(--danger)">*</span></label>
             <input class="input mono" v-model="editUserNewName" @keyup.enter="saveUserName" />
             <div class="faint" style="font-size:10.5px;margin-top:4px">
-              {{ t('改名会同步到 headscale，节点归属跟着走。ACL 里引用成员用的也是这个名字') }}
+              {{ t('改名会同步到 headscale，ACL 引用随之更新') }}
             </div>
           </div>
           <div class="field">
@@ -1145,7 +1145,7 @@ function splitList(v: string) {
                    style="opacity:.6;cursor:not-allowed" />
           </div>
           <div class="notice info" style="margin-bottom:14px">
-            {{ t('headscale 的用户接口只有创建、改名、删除。邮箱和显示名在创建时写入， 之后由 OIDC 或命令行维护，没有单独的修改接口，这里只读。 要改去提供方改，或者删了重建。') }}
+            {{ t('邮箱和显示名由 OIDC 或命令行维护，这里只读。') }}
           </div>
           <div class="row" style="gap:8px">
             <button class="btn primary" style="flex:1;height:38px" :disabled="locked" @click="saveUserName">
@@ -1163,7 +1163,7 @@ function splitList(v: string) {
             <input class="input mono" v-model="userForm.name" placeholder="alice"
                    @keyup.enter="createUser" />
             <div class="faint" style="font-size:10.5px;margin-top:4px">
-              {{ t('对应 headscale 的 user.name，创建后用作命名空间，只能用字母、数字、点、下划线、短横线') }}
+              {{ t('headscale 用户名，可用字母、数字、点、下划线、短横线') }}
             </div>
           </div>
           <div class="field">
@@ -1182,7 +1182,7 @@ function splitList(v: string) {
             <span v-if="busy" class="spinner"></span>{{ busy ? t('创建中…') : t('创建成员') }}
           </button>
           <div class="notice info" style="margin-top:16px">
-            {{ t('创建后可在成员行上改名或删除。删成员前得先清空它名下的节点。') }}
+            {{ t('删除成员前需先清空其名下节点。') }}
           </div>
         </template>
 
@@ -1273,7 +1273,7 @@ function splitList(v: string) {
               <label class="field-label">{{ t('ACL 标签') }}</label>
               <input class="input mono" v-model="form.tags" :placeholder="t('tag:server, tag:db（可选，逗号分隔）')" />
               <div class="faint" style="font-size:10.5px;margin-top:4px">
-                {{ t('用这个 Key 注册的节点会自动带上这些标签，对应 headscale 的 aclTags') }}
+                {{ t('注册的节点会自动带上这些标签') }}
               </div>
             </div>
             <button class="btn primary" style="width:100%;height:38px" :disabled="locked" @click="createKey">{{ t('生成 Key') }}</button>

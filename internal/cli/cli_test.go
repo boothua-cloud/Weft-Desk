@@ -29,6 +29,44 @@ func TestParseDefaultConfig(t *testing.T) {
 	}
 }
 
+// 子命令的 -h / --help 要打印自己的帮助并正常退出，不能真的去跑命令，
+// 非 root 也不能被 root 拦截挡掉。
+func TestSubcommandHelp(t *testing.T) {
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"weft", "serve", "-h"}, "weft serve"},
+		{[]string{"weft", "status", "--help"}, "weft status"},
+		{[]string{"weft", "forward", "add", "--help"}, "weft forward add"},
+		{[]string{"weft", "forward", "rm", "-h"}, "weft forward rm"},
+		{[]string{"weft", "routes", "set", "-h"}, "weft routes set"},
+		{[]string{"weft", "service", "install", "-h"}, "weft service install"},
+		{[]string{"weft", "upgrade", "-h"}, "weft upgrade"},
+		{[]string{"weft", "help", "send"}, "weft send"},
+	}
+	old := out
+	defer func() { out = old }()
+	for _, c := range cases {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = w
+		handled, code := MaybeRun(c.args)
+		_ = w.Close()
+		out = old
+		raw, _ := io.ReadAll(r)
+		_ = r.Close()
+		if !handled || code != 0 {
+			t.Fatalf("%v: handled=%v code=%d", c.args, handled, code)
+		}
+		if !strings.Contains(string(raw), c.want) {
+			t.Errorf("%v: 输出里没有 %q：%q", c.args, c.want, string(raw))
+		}
+	}
+}
+
 // 22 这种端口不能直接拿来当本地端口：普通用户绑不上，而且多半已经被 sshd 占了。
 func TestPickPortLiftsPrivileged(t *testing.T) {
 	if got := pickPort(22, map[int]bool{}); got != 10022 {

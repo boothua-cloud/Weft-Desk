@@ -9,12 +9,13 @@ const props = defineProps<{ state?: State | null }>()
 const emit = defineEmits(['close', 'notify'])
 
 // checking：正在查；idle：查完了（看 st 决定显示最新还是可用）
-// downloading：下载中；manual：安装位置不可写，只能给安装包
-const phase = ref<'checking' | 'idle' | 'downloading' | 'manual' | 'error'>('checking')
+// downloading：下载中；installing：已拉起安装助手，马上自动退出装新版；
+// manual：包下好了但没法自动装，交给系统打开让用户手动完成
+const phase = ref<'checking' | 'idle' | 'downloading' | 'installing' | 'manual' | 'error'>('checking')
 const st = ref<UpdateStatus | null>(null)
 const errMsg = ref('')
-// 正在下载安装包时不让关：进度就在这个框里，关了看不到结果
-const busy = computed(() => phase.value === 'downloading')
+// 下载 / 安装中不让关：进度和安装就在这个框里，关了看不到结果
+const busy = computed(() => phase.value === 'downloading' || phase.value === 'installing')
 const { root } = useEsc(() => { if (!busy.value) emit('close') })
 const percent = ref(0)
 const rateText = ref('')
@@ -97,16 +98,21 @@ async function restart() {
   }
 }
 
-// 安装位置不可写时（mac 的 /Applications、deb 的 /usr/bin）只能下安装包，
-// 交给系统安装器；装完用户自己重开。
+// 安装位置不可写时（mac 的 /Applications、Linux 的 /usr/local）下载安装包。
+// 校验通过后后台助手会等云栈自动退出、静默装好新版并重新拉起，用户不用
+// 手动退出或拖拽；只有没有校验值或助手起不来时才退回「交给系统打开」。
 async function installer() {
   phase.value = 'downloading'
   percent.value = 0
   rateText.value = ''
   try {
-    const path = await api.downloadInstaller()
+    const r = await api.downloadInstaller()
+    if (r.autoInstall) {
+      phase.value = 'installing'
+      return
+    }
     phase.value = 'manual'
-    emit('notify', t('安装包已下载：') + path)
+    emit('notify', t('安装包已下载：') + r.path)
   } catch (e) {
     phase.value = 'error'
     errMsg.value = msg(e)
@@ -165,7 +171,6 @@ onUnmounted(() => {
         <span class="upd-ok">✓</span>
         <div>
           <b style="font-size:13px">{{ t('已是最新版本') }}</b>
-          <div class="faint" style="font-size:11px;margin-top:4px">{{ t('v{ver} 就是当前发布的最新版', { ver: current }) }}</div>
         </div>
       </div>
 
@@ -176,7 +181,7 @@ onUnmounted(() => {
           <div>
             <b style="font-size:13px">{{ t('v{ver} 已准备好', { ver: st?.latestVersion }) }}</b>
             <div class="faint" style="font-size:11px;margin-top:4px">
-              {{ t('重启后生效。隧道会短暂断开，重连后自动恢复。') }}
+              {{ t('重启后生效。') }}
             </div>
           </div>
         </div>
@@ -194,15 +199,14 @@ onUnmounted(() => {
             <span v-if="st?.publishedAt" class="faint">{{ st.publishedAt }}</span>
           </div>
           <div v-if="notes" class="upd-notes">{{ notes }}</div>
-          <div v-else class="faint" style="font-size:11.5px">{{ t('这个版本没有附更新说明。') }}</div>
+          <div v-else class="faint" style="font-size:11.5px">{{ t('暂无更新说明') }}</div>
 
           <div v-if="!canAuto" class="upd-hint">
             <template v-if="st?.manualReason === 'permission'">
-              {{ t('安装位置没有写权限（{dir}），', { dir: state?.platform === 'darwin' ? t('通常在 /Applications') : t('通常是系统目录') }) }}
-              {{ t('会下载安装包并打开。装之前先退出云栈，运行中替换会被系统拒绝。') }}
+              {{ t('安装目录需要管理员权限，会自动下载安装包并完成安装。') }}
             </template>
             <template v-else>
-              {{ t('这个版本没有提供自动更新包，会下载安装包手动安装。') }}
+              {{ t('会自动下载安装包并完成安装。') }}
             </template>
           </div>
           <div v-else class="upd-hint">
@@ -214,7 +218,7 @@ onUnmounted(() => {
           <button class="btn ghost sm" @click="openPage">{{ t('发布页') }}</button>
           <button class="btn ghost sm" @click="check">{{ t('重新检查') }}</button>
           <button v-if="canAuto" class="btn primary sm" @click="download">{{ t('下载并安装') }}</button>
-          <button v-else class="btn primary sm" @click="installer">{{ t('下载安装包') }}</button>
+          <button v-else class="btn primary sm" @click="installer">{{ t('下载并安装') }}</button>
         </div>
       </template>
 
@@ -231,14 +235,27 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- 安装包已下载 -->
+      <!-- 已拉起安装助手：应用马上自己退出，助手装完再拉起来 -->
+      <template v-else-if="phase === 'installing'">
+        <div class="upd-body upd-center">
+          <span class="spinner"></span>
+          <div style="margin-left:10px">
+            <b style="font-size:13px">{{ t('正在关闭云栈并安装新版…') }}</b>
+            <div class="faint" style="font-size:11px;margin-top:4px">
+              {{ t('云栈会自动退出，安装后自动重新打开。') }}
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- 安装包已下载，系统安装界面已打开 -->
       <template v-else-if="phase === 'manual'">
         <div class="upd-body upd-center">
           <span class="upd-ok">✓</span>
           <div>
             <b style="font-size:13px">{{ t('安装包已下载并打开') }}</b>
             <div class="faint" style="font-size:11px;margin-top:4px">
-              {{ t('先把云栈退出，再把「云栈」拖进「应用程序」。运行中替换会被系统拒绝。') }}
+              {{ t('先退出云栈，再按系统安装界面的提示完成安装。') }}
             </div>
           </div>
         </div>

@@ -365,7 +365,7 @@ async function save() {
       // 拿到的是本地缓存，等于不知道线上现在长什么样，这时候写回去
       // 会把别人期间改的内容整份盖掉
       const why = doc.reason || t('服务端没有响应')
-      check.value = { kind: 'err', text: t('读不到线上策略：{why}。恢复后再保存，免得把别人的改动盖掉。', { why }) }
+      check.value = { kind: 'err', text: t('读不到线上策略：{why}，暂时不能保存。', { why }) }
       emit('notify', t('读不到线上策略，未保存'))
       return
     }
@@ -537,7 +537,7 @@ function rollback() {
   if (!v) return
   askConfirm({
     title: t('回到这一版？'),
-    desc: t('{at} 的策略会覆盖线上当前策略。现在这版也会进历史，反悔了还能回来。', { at: fmtWhen(v.at) }),
+    desc: t('恢复到 {at} 的版本？当前版本会先存入历史。', { at: fmtWhen(v.at) }),
     ok: t('回滚'),
     action: async () => {
       histBusy.value = true
@@ -609,7 +609,7 @@ function onCreate(kind: 'group' | 'tag', name: string) {
   if (!f) return
   if (kind === 'group') f.groups.push({ name, values: [] })
   else f.tagOwners.push({ name, values: [] })
-  emit('notify', t('{name} 已创建，去「用户组与标签」加成员才生效', { name }))
+  emit('notify', t('{name} 已创建，添加成员后生效', { name }))
 }
 
 // ---------- 模板 ----------
@@ -680,16 +680,16 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       </div>
 
       <div v-if="cacheInfo" class="notice info acl-notice cache-line">
-        <span>{{ t('读不到线上策略：{reason}。下面是 {at} 的缓存，恢复前不能保存。', { reason: cacheInfo.reason || t('服务端没有响应'), at: cacheInfo.updatedAt || t('上次') }) }}</span>
+        <span>{{ t('读不到线上策略：{reason}。当前显示 {at} 的缓存。', { reason: cacheInfo.reason || t('服务端没有响应'), at: cacheInfo.updatedAt || t('上次') }) }}</span>
         <button class="link-btn" :disabled="loading" @click="load">{{ t('重试') }}</button>
       </div>
       <div v-else-if="noPolicy" class="notice info acl-notice cache-line">
-        <span>{{ t('服务端还没有 ACL 策略，下面是空白。写完点「保存并应用」就生效。') }}</span>
+        <span>{{ t('服务端还没有 ACL 策略。') }}</span>
         <button class="link-btn" :disabled="loading" @click="load">{{ t('重新读取') }}</button>
       </div>
       <div v-if="policyLocked" class="notice warn acl-notice">
-        {{ t('这台 headscale 的策略存在文件里（{mode}），接口只能读，这里保存不了。要在这里改：把 config.yaml 的 policy.mode 改成 database 并重启，再用 {cmd} 导一次。', { mode: 'policy.mode: file', cmd: 'headscale policy set -f 原文件' }) }}
-        {{ t('不改配置也行，直接改服务器上的策略文件，然后 {cmd}。', { cmd: 'systemctl reload headscale' }) }}
+        {{ t('策略存于文件（{mode}），此处只读。将 policy.mode 改为 database 并重启后可编辑。', { mode: 'policy.mode: file', cmd: 'headscale policy set -f 原文件' }) }}
+        {{ t('或直接修改服务端策略文件后执行 {cmd}。', { cmd: 'systemctl reload headscale' }) }}
       </div>
 
       <!-- 校验/保存的结果也要在固定区里说，滚到哪儿都看得见 -->
@@ -742,7 +742,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         {{ check.text }}
       </div>
       <div v-if="hadComments" class="notice warn acl-notice">
-        {{ t('原策略带 HuJSON 注释，在这里保存会把注释去掉。介意就留在源码模式改。') }}
+        {{ t('保存会去掉 HuJSON 注释。') }}
       </div>
       <div v-if="readOnly" class="notice warn acl-notice">
         {{ t('服务端不让改策略，这里只能看。') }}
@@ -754,7 +754,6 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
       <div class="acl-rules-pane">
         <div class="pane-head">
           <h3 class="sec">{{ t('规则') }} <span class="acl-count">{{ form.acls.length }}</span></h3>
-          <span class="pane-head-note">{{ t('规则里写组或标签，加人不用改规则') }}</span>
         </div>
 
         <section v-if="!form.acls.length" class="acl-card start">
@@ -854,7 +853,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         </div>
 
         <p v-if="form.acls.length" class="pane-foot">
-          {{ t('标签只代表设备本身，不含它后面的网段。要让人进子网，得把网段写进目标，比如 {cidr}。', { cidr: '192.168.10.0/24' }) }}
+          {{ t('标签只代表设备本身，不含其后的网段；访问子网需把网段写进目标，如 {cidr}。', { cidr: '192.168.10.0/24' }) }}
         </p>
 
         <div v-if="Object.keys(form.extra).length || form.hasIPRules" class="acl-preserved">
@@ -902,10 +901,10 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           <div class="acl-head">
             <div>
               <h3 class="sec">{{ t('用户组') }} <span class="acl-count">{{ form.groups.length }}</span></h3>
-              <div class="acl-sub">{{ t('组是一批人。规则里写组名，加人只改这里。成员填 headscale 用户名，保存时自动补 @。') }}</div>
+              <div class="acl-sub">{{ t('组是一批人，规则里可写组名；成员填 headscale 用户名。') }}</div>
             </div>
           </div>
-          <div v-if="!form.groups.length" class="acl-empty">{{ t('还没有用户组。规则里也可以直接写成员名。') }}</div>
+          <div v-if="!form.groups.length" class="acl-empty">{{ t('还没有用户组') }}</div>
           <div v-for="(g, gi) in form.groups" :key="'g' + gi" class="acl-item">
             <div class="acl-item-top">
               <input
@@ -936,11 +935,11 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           <div class="acl-head">
             <div>
               <h3 class="sec">{{ t('设备标签') }} <span class="acl-count">{{ form.tagOwners.length }}</span></h3>
-              <div class="acl-sub">{{ t('标签是一批设备。服务器、NAS 这类固定角色打标签，规则按标签写，换机器不用改规则。') }}</div>
+              <div class="acl-sub">{{ t('标签是一批设备，规则里可写标签名。') }}</div>
             </div>
           </div>
           <div v-if="!form.tagOwners.length" class="acl-empty">
-            {{ t('还没有标签。新建时会自动补 {prefix} 前缀。', { prefix: 'tag:' }) }}
+            {{ t('还没有标签', { prefix: 'tag:' }) }}
           </div>
           <div v-for="(tg, ti) in form.tagOwners" :key="'t' + ti" class="acl-item">
             <div class="acl-item-top">
@@ -973,7 +972,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             <div>
               <h3 class="sec">{{ t('地址别名') }} <span class="acl-count">{{ form.hosts.length }}</span></h3>
               <div class="acl-sub">
-                {{ t('给 IP 起个名字，规则里写 {example}，不用记地址。设备换 IP 只改这里。', { example: 'nas:5000' }) }}
+                {{ t('给 IP 起别名，规则里可写 {example}。', { example: 'nas:5000' }) }}
               </div>
             </div>
           </div>
@@ -982,7 +981,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           </div>
           <template v-else>
             <div v-if="!form.hosts.length" class="acl-empty">
-              {{ t('还没有别名。目标里也能直接写设备名或 IP。') }}
+              {{ t('还没有别名') }}
             </div>
             <div v-for="(h, hi) in form.hosts" :key="'h' + hi" class="host-row">
               <input v-model="h.name" class="input mono" placeholder="nas" spellcheck="false" :disabled="readOnly" />
@@ -1000,7 +999,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             <div>
               <h3 class="sec">{{ t('自动批准') }}</h3>
               <div class="acl-sub">
-                {{ t('这些身份通告的路由、出口节点直接生效，不用到设备页点批准。管理员默认就有这个权限。') }}
+                {{ t('这些身份通告的路由和出口节点直接生效。') }}
               </div>
             </div>
           </div>
@@ -1052,7 +1051,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         <div class="save-head">
           <div>
             <h3 class="sec" style="margin:0">{{ t('保存前确认') }}</h3>
-            <p class="hist-note">{{ t('左边是线上现在的内容，右边是这次要写进去的。保存后立即对全部设备生效。') }}</p>
+            <p class="hist-note">{{ t('左侧为线上内容，右侧为待保存内容。') }}</p>
           </div>
           <span class="diff-stat">
             <b class="d-add">+{{ previewStat.add }}</b>
@@ -1091,11 +1090,11 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           <h3 class="sec" style="margin:0">{{ t('策略模板') }}</h3>
           <button class="btn ghost sm" @click="tplOpen = false">✕</button>
         </div>
-        <p class="hist-note">{{ t('存在本机，换服务端也能用。套用只是填进表单，不会直接写线上。') }}</p>
+        <p class="hist-note">{{ t('模板保存在本机；套用后不会立即写入线上。') }}</p>
 
         <div v-if="tplErr" class="notice warn" style="margin-top:10px">{{ tplErr }}</div>
         <div v-if="!tplList.length && !tplErr" class="hist-empty">
-          {{ t('还没有模板。把调好的策略存成模板，下次换服务端直接套。') }}
+          {{ t('还没有模板') }}
         </div>
 
         <div class="hist-list">
@@ -1129,11 +1128,11 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           <h3 class="sec" style="margin:0">{{ t('策略历史') }}</h3>
           <button class="btn ghost sm" @click="histOpen = false">✕</button>
         </div>
-        <p class="hist-note">{{ t('每次保存前的版本留在这里，最近的 20 版。点一版看它跟线上差了什么。') }}</p>
+        <p class="hist-note">{{ t('保留最近 20 次保存前的版本。') }}</p>
 
         <div v-if="histErr" class="notice warn" style="margin-top:10px">{{ histErr }}</div>
         <div v-else-if="!hist.length" class="hist-empty">
-          {{ t('还没有历史。改一次策略并保存之后，旧的那版会出现在这里。') }}
+          {{ t('还没有历史记录') }}
         </div>
 
         <div class="hist-list">

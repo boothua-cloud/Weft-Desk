@@ -267,7 +267,7 @@ async function saveGroupEdit() {
 async function clearGroup(g: string, n: number) {
   const ok = await askConfirm({
     title: tr('清空分组「{g}」？', { g }),
-    desc: tr('组里的 {n} 台服务器会回到未分组，机器本身不会被删掉', { n }),
+    desc: tr('组内 {n} 台服务器将变为未分组，不会被删除', { n }),
     ok: tr('清空分组'),
     tone: 'danger',
   })

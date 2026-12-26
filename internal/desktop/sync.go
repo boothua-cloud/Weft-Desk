@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appsync"
+	"github.com/boothua/weft/internal/firewall"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
@@ -66,7 +67,7 @@ func (s *WeftService) GetSync() (string, error) {
 	// 只在 Windows 上有内容：那边入站要靠防火墙规则，没放行时对端看到的
 	// 是超时，本机却一切正常，界面必须把这句话说出来。
 	if cfg.SyncEnabled {
-		info.Firewall = ensureInbound(cfg.SyncPort)
+		info.Firewall = firewall.EnsureInbound(cfg.SyncPort)
 	}
 	return toJSON(info)
 }
@@ -92,6 +93,9 @@ func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
 		ss.Stop()
 	}
 	if enabled {
+		// 用户刚改过端口：先按新端口补防火墙规则（Windows 直接加；Linux/macOS
+		// 普通用户没有助手时会弹一次授权），再开始监听。
+		firewall.EnsureInboundElevated(c.SyncPort)
 		s.syncToken(true)
 		s.startSyncServer()
 		s.startXferServer()
@@ -125,7 +129,7 @@ func (s *WeftService) startSyncServer() {
 	}
 	// 先放行再监听：Windows 上端口没进防火墙规则，监听是成功的，只是外面
 	// 的包在 TCP 栈之前就被丢掉了，本机界面完全看不出问题。
-	ensureInbound(cfg.SyncPort)
+	firewall.EnsureInbound(cfg.SyncPort)
 	ss.Start(cfg.SyncPort)
 }
 

@@ -16,7 +16,7 @@
   <Properties>
     <DisplayName>Weft</DisplayName>
     <PublisherDisplayName>My Company</PublisherDisplayName>
-    <Description>Weft - Tailscale / Headscale 桌面客户端</Description>
+    <Description>云栈 桌面客户端</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -32,7 +32,7 @@
     <Application Id="com.example.weft" Executable="weft" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="Weft"
-        Description="Weft - Tailscale / Headscale 桌面客户端"
+        Description="云栈 桌面客户端"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">

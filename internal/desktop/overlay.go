@@ -85,13 +85,14 @@ func ensureControlServer(svc *WeftService) int {
 		mux.HandleFunc("/browser", guard(svc.ctrlBrowser))
 		mux.HandleFunc("/retry", guard(svc.ctrlRetry))
 
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		ln, err := listenControl()
 		if err != nil {
 			log.Printf("[ui] 应用窗口控制端点启动失败: %v", err)
 			return
 		}
 		ctrlPort = ln.Addr().(*net.TCPAddr).Port
 		ctrlToken = tok
+		log.Printf("[ui] 应用窗口控制端点已监听 127.0.0.1:%d", ctrlPort)
 		go func() {
 			if err := http.Serve(ln, mux); err != nil {
 				log.Printf("[ui] 控制端点退出: %v", err)
@@ -99,6 +100,29 @@ func ensureControlServer(svc *WeftService) int {
 		}()
 	})
 	return ctrlPort
+}
+
+// controlPort 是应用窗口控制端点的固定回环端口。
+// 以前用 127.0.0.1:0 每次进程启动都换一个随机端口，用户看到的端口列表里
+// 就像「每次打开都新开一个端口」；这里固定下来，换进程不变。
+// 端口本身不是秘密（凭据是每个进程随机生成的 token），固定它不降低防护。
+const controlPort = 18762
+
+// listenControl 优先绑固定端口；上一个实例还没完全退出（提权重启的交接期）
+// 时短暂重试几次，仍被占用才退回系统分配，保证窗口功能不会因此起不来。
+func listenControl() (net.Listener, error) {
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(controlPort))
+	var lastErr error
+	for i := 0; i < 12; i++ {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			return ln, nil
+		}
+		lastErr = err
+		time.Sleep(150 * time.Millisecond)
+	}
+	log.Printf("[ui] 固定端口 %d 不可用（%v），改用系统分配端口", controlPort, lastErr)
+	return net.Listen("tcp", "127.0.0.1:0")
 }
 
 // windowAction 按窗口 ID 找到目标窗口再执行动作。

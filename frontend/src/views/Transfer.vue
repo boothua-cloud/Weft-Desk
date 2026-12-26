@@ -633,7 +633,7 @@ function clearLog() {
           </div>
 
           <div class="drbody" :class="{ off: !has(current) }">
-            <div v-if="!has(current)" class="drnote">{{ tr('这一类这次不搬，打开左边的开关才参与。') }}</div>
+            <div v-if="!has(current)" class="drnote">{{ tr('这一类本次不参与搬运。') }}</div>
             <template v-if="drawerLocal.length">
               <div class="drsec">{{ tr('本机') }}</div>
               <div v-for="i in drawerLocal" :key="i.key" class="dritem"
@@ -728,8 +728,8 @@ function clearLog() {
         <b class="pw-title">{{ pwMode === 'export' ? tr('给配置文件设个密码') : tr('这个文件加了密码') }}</b>
         <p class="pw-desc">
           {{ pwMode === 'export'
-            ? tr('文件里有终端私钥和保存的密码，导入时要输这个密码。密码丢了就打不开了。')
-            : tr('输导出时设的密码，就是你告诉对方的那个。') }}
+            ? tr('文件含终端私钥和密码，密码丢失将无法恢复。')
+            : tr('输入导出时设置的密码') }}
         </p>
         <input v-model="pw1" class="input" type="password" autocomplete="new-password"
                :placeholder="pwMode === 'export' ? tr('密码，至少 6 位') : pwName"

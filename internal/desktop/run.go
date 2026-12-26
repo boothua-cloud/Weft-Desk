@@ -46,7 +46,7 @@ func Run(opt Options) error {
 
 	app := application.New(application.Options{
 		Name:        "云栈",
-		Description: "云栈 · Headscale 桌面客户端",
+		Description: "云栈",
 		Services: []application.Service{
 			application.NewService(svc),
 		},

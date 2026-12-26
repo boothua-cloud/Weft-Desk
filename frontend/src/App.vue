@@ -583,7 +583,7 @@ onUnmounted(() => {
     <aside class="side" :class="{ collapsed: sideCollapsed, gone: sideGone }">
       <div class="brand">
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
-        <div><b>{{ t('云栈') }}</b><small :title="t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' })">{{ t('Headscale 桌面端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
+        <div><b>{{ t('云栈') }}</b><small :title="t('桌面客户端 v{ver}', { ver: state?.appVersion || '' })">{{ t('桌面客户端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
       </div>
       <!-- 搜索摆在侧栏最上面当入口，键位跟着设置里的配置走。
            不做成真 input：点一下直接开面板，省得焦点在两边跳 -->

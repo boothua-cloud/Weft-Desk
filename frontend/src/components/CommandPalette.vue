@@ -91,7 +91,7 @@ const items = computed<Item[]>(() => {
   act('bundle', '生成诊断包', '脱敏后打包成 zip，可以直接发给别人')
   act('setup', '初始化向导', '重新填一遍服务端地址和两把钥匙')
   act('help', '帮助手册', '每一页在做什么、怎么配')
-  act('update', '检查更新', '有新版本会提示，也可以手动查')
+  act('update', '检查更新', '检查并安装新版本')
 
   for (const d of devices.value) {
     out.push({
@@ -230,11 +230,11 @@ onMounted(async () => {
         </template>
         <div v-if="!matched.length" class="cp-none">
           <template v-if="hasAPIKey">
-            {{ t('没有对上的东西。试试「设备」「连接」「诊断」，或者直接打设备名。') }}
+            {{ t('没有匹配结果') }}
           </template>
           <template v-else>
-            {{ t('没有对上的东西。试试「连接」「诊断」「终端」，或者直接打设备名。') }}<br />
-            {{ t('服务端管理那几页要先填管理 API Key，去「设置 → 连接」里加。') }}
+            {{ t('没有匹配结果') }}<br />
+            {{ t('需先在「设置 → 连接」填管理 API Key') }}
           </template>
         </div>
       </div>

@@ -395,7 +395,7 @@ watch(reloadTick, () => {
       <!-- 本机开着 TUN 模式的代理时，隧道连不上服务端八成就它。
            浏览器在同样的环境里是能用的，不说清楚用户会去改自己的配置。 -->
       <div v-if="state?.proxyTun" class="notice warn" style="margin-bottom:10px">
-        {{ t('本机有个 TUN 模式的代理（{if}）在接管流量。云栈已经改成跟浏览器一样走系统路由，还连不上就在代理里把服务端地址设为直连，或先关掉 TUN。', { if: state.proxyTun }) }}
+        {{ t('检测到 TUN 代理（{if}）。若仍连不上，请将其中的服务端地址设为直连或关闭 TUN。', { if: state.proxyTun }) }}
       </div>
       <div class="spread diag-bar">
         <div class="diag-self">
@@ -428,7 +428,7 @@ watch(reloadTick, () => {
       </div>
 
       <div v-if="!state?.connected" class="notice warn diag-notice">
-        {{ t('还没连上。下面的自检会说明卡在哪一步，可能是没有登录、网卡没有建立，也可能是服务端连不上。') }}
+        {{ t('还没连上，自检结果如下。') }}
       </div>
       <div v-else-if="state?.lastError" class="notice warn diag-notice">
         {{ t('引擎报告：{e}', { e: state.lastError }) }}
@@ -509,7 +509,7 @@ watch(reloadTick, () => {
           <b class="route-verdict" :class="r.tone">{{ r.verdict }}</b>
         </div>
         <div v-if="self.routes.some((r) => !r.known)" class="faint" style="margin-top:8px;font-size:10.5px">
-          {{ t('服务端的设备列表里没有这几条路由对应的设备，只能按本机情况判断。常见原因是不在同一个账号下，或管理 Key 权限不够。') }}
+          {{ t('服务端设备列表中没有这些路由对应的设备，无法判断对端状态。') }}
         </div>
       </div>
 
@@ -558,7 +558,7 @@ watch(reloadTick, () => {
       </div>
 
       <div v-if="!peers.length && state?.connected" class="card diag-empty">
-        {{ t('这段 tailnet 里还没有其他设备。对端上线后会自动出现在这里。') }}
+        {{ t('暂无其他设备') }}
       </div>
 
       <div v-for="p in orderedPeers" :key="p.ip" :id="'peer-' + p.ip" class="card tight peer-card">

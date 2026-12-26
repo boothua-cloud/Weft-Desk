@@ -94,7 +94,7 @@ async function saveAdvertise() {
 <template>
   <div>
     <div v-if="view?.profile" class="faint" style="font-size:11.5px;margin-bottom:10px">
-      {{ t('下面两项跟着服务端「{name}」存。换到别的服务端时各用各的：出口设备的 100.x 地址和网段都只在它自己的 tailnet 里成立。', { name: view.profile }) }}
+      {{ t('以下设置按服务端「{name}」分别保存。', { name: view.profile }) }}
     </div>
 
     <div class="card" style="margin-bottom:14px">
@@ -103,10 +103,10 @@ async function saveAdvertise() {
           <h3 class="sec" style="margin:0">{{ t('本机流量怎么出去') }}</h3>
           <div class="faint" style="font-size:11.5px;margin-top:4px">
             <template v-if="usingExit">
-              {{ t('当前借道 {name}。所有出公网的流量都从那台设备走，本机网络不通时也能用它。', { name: exitName }) }}
+              {{ t('当前出口：{name}', { name: exitName }) }}
             </template>
             <template v-else>
-              {{ t('默认用自己的网络出去。选一台设备当出口，本机所有流量改从它走。') }}
+              {{ t('默认用本机网络出口') }}
             </template>
           </div>
         </div>
@@ -123,7 +123,7 @@ async function saveAdvertise() {
           <span v-if="!c.online" class="tag amber" style="margin-left:6px">{{ t('离线') }}</span>
         </button>
         <span v-if="!candidates.length" class="faint" style="font-size:11.5px">
-          {{ t('没有可用的出口节点。到目标设备上打开「本机作为出口节点」，服务端批准 0.0.0.0/0 后这里就会出现。') }}
+          {{ t('没有可用的出口节点；需先有设备通告 0.0.0.0/0 并获批准。') }}
         </span>
       </div>
     </div>
@@ -131,7 +131,7 @@ async function saveAdvertise() {
     <div class="card" style="margin-bottom:14px">
       <h3 class="sec" style="margin:0">{{ t('本机对外提供') }}</h3>
       <div class="faint" style="font-size:11.5px;margin-top:4px">
-        {{ t('把本机后面的网段发布给 tailnet，其他设备就能直接访问；服务端批准后生效，批准入口在「服务端管理 → 子网路由」。') }}
+        {{ t('把本机可达的网段发布给 tailnet，服务端批准后生效。') }}
       </div>
       <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">
         <input v-model="advInput" class="input mono" style="flex:1;min-width:220px"
@@ -144,7 +144,7 @@ async function saveAdvertise() {
         <span>
           <b style="font-size:12px">{{ t('本机作为出口节点') }}</b>
           <span class="faint" style="font-size:11px;margin-left:6px">
-            {{ t('等于发布 0.0.0.0/0：别人的所有流量都从这台机器出去。开了这项就不用再填网段。') }}
+            {{ t('发布 0.0.0.0/0，让其他设备的流量都经本机出去。') }}
           </span>
         </span>
       </label>

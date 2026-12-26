@@ -297,7 +297,7 @@ function onDragEnd() {
 function remove(a: AppBookmark) {
   askConfirm({
     title: t('删除这个应用？'),
-    desc: t('{name}\n{url}\n只删本地书签，不影响内网里的服务本身。', { name: a.name, url: a.url }),
+    desc: t('{name}\n{url}\n只删书签，不影响内网服务。', { name: a.name, url: a.url }),
     ok: t('删除'),
     action: async () => {
       try {
@@ -346,15 +346,15 @@ function openLabel(a: AppBookmark) {
 <template>
   <div class="page-flex">
     <div class="spread" style="margin-bottom:18px;flex-shrink:0">
-      <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用 · 书签保存在本地 SQLite', { n: apps.length }) }}</div>
+      <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用', { n: apps.length }) }}</div>
       <div class="row" style="gap:8px">
         <button v-if="missingIcons" class="btn" :disabled="filling" @click="fillIcons('missing')"
-                :title="t('为缺少图标的书签抓取图标，失败时保留色块')">
+                :title="t('补齐缺少的图标')">
           <span v-if="filling && fillScope === 'missing'" class="spinner"></span>
           {{ filling && fillScope === 'missing' ? t('抓取中…') : t('补齐图标 ({n})', { n: missingIcons }) }}
         </button>
         <button class="btn" :disabled="filling" @click="fillIcons('all')"
-                :title="t('包含已有图标，按站点全部重新抓取')">
+                :title="t('重新抓取全部图标')">
           <span v-if="filling && fillScope === 'all'" class="spinner"></span>
           {{ filling && fillScope === 'all' ? t('抓取中…') : t('重抓全部') }}
         </button>
@@ -368,7 +368,7 @@ function openLabel(a: AppBookmark) {
 
     <div v-if="iconFailures.length" class="notice warn" style="margin-bottom:14px">
       <div class="spread">
-        <span>{{ t('有 {n} 个没抓到图标，可以先单独重试，也可以等站点起来再抓一遍', { n: iconFailures.length }) }}</span>
+        <span>{{ t('有 {n} 个图标没抓到', { n: iconFailures.length }) }}</span>
         <span class="row" style="gap:6px">
           <button class="btn sm ghost" :disabled="filling" @click="fillIcons('missing')">{{ t('重试') }}</button>
           <button class="btn sm ghost" @click="iconFailures = []">{{ t('关闭') }}</button>
@@ -388,7 +388,7 @@ function openLabel(a: AppBookmark) {
     </div>
 
     <div v-if="hasHTTPS" class="notice warn" style="margin-bottom:14px">
-      {{ t('列表中有 HTTPS 地址。若站点证书不受系统信任，应用内窗口无法显示页面，打开时会提示改用系统浏览器。') }}
+      {{ t('证书不受信任的 HTTPS 站点会改用系统浏览器打开。') }}
     </div>
 
     <div class="filter-bar">
@@ -411,7 +411,7 @@ function openLabel(a: AppBookmark) {
            @drop="onDrop($event, a)" @dragend="onDragEnd">
         <div class="row">
           <button class="ico-wrap" :disabled="!!iconBusy[a.id]"
-                  :title="a.iconError ? t('上次抓取失败：{iconError}\n点击重新抓取', { iconError: a.iconError }) : t('点击重新抓取图标')"
+                  :title="a.iconError ? t('上次抓取失败：{iconError}', { iconError: a.iconError }) : t('重新抓取图标')"
                   @click.stop="refetchIcon(a)">
             <span class="ico" :class="{ 'has-img': !!a.iconData }" :style="a.iconData ? {} : { background: a.icon || '#0F6E56' }">
               <img v-if="a.iconData" :src="a.iconData" alt="" />
@@ -460,14 +460,14 @@ function openLabel(a: AppBookmark) {
           </div>
         </div>
         <p class="scan-tip">
-          {{ t('扫描 tailnet 内在线设备的常见端口，每台一次。扫描结果可直接添加：网页类加入应用书签，其余添加为端口转发。') }}
+          {{ t('扫描在线设备的常见端口，结果可加入应用书签或端口转发。') }}
         </p>
         <div v-if="scanning" class="scan-progress">
           {{ t('正在扫 {done} / {total} 台', { done: scanDone, total: scanTotal || '…' }) }}
         </div>
         <div v-else-if="scanView?.error" class="scan-tip warn">{{ scanView.error }}</div>
         <div v-if="!scanning && scanView?.results?.length === 0" class="scan-tip">
-          {{ t('还没扫过，点「重新扫描」开始。') }}
+          {{ t('还没扫描过') }}
         </div>
         <div v-for="h in scanView?.results || []" :key="h.ip" class="scan-host">
           <div class="scan-host-head">
@@ -525,7 +525,7 @@ function openLabel(a: AppBookmark) {
               <div class="faint" style="font-size:10.5px;line-height:1.7">
                 {{ form.iconData ? t('已从站点抓到图标')
                   : (form.iconError ? t('上次抓取失败：{iconError}', { iconError: form.iconError })
-                  : t('保存后自动抓取；抓不到就用下面的颜色和名字首字')) }}
+                  : t('保存后自动抓取图标')) }}
               </div>
               <div class="row" style="gap:6px;margin-top:6px">
                 <button class="btn sm ghost" :disabled="!form.id || !!iconBusy[form.id]"
@@ -534,7 +534,7 @@ function openLabel(a: AppBookmark) {
                   {{ iconBusy[form.id] ? t('抓取中…') : t('重新抓取') }}
                 </button>
                 <button v-if="form.iconData" class="btn sm ghost" :disabled="!form.id"
-                        :title="t('移除图标，改用色块和名称首字')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
+                        :title="t('清除图标')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
               </div>
             </div>
           </div>
@@ -545,7 +545,7 @@ function openLabel(a: AppBookmark) {
         </div>
         <button class="btn primary" style="width:100%;height:38px" @click="submit">{{ t('保存') }}</button>
         <div class="notice info" style="margin-top:16px">
-          {{ t('地址支持 100.x 地址、MagicDNS 名称和自定义域名，由系统路由直接访问，不经过本地代理。') }}
+          {{ t('支持 100.x、MagicDNS 名称和自定义域名') }}
         </div>
       </div>
     </template>

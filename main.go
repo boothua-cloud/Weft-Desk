@@ -11,6 +11,8 @@ import (
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/cli"
 	"github.com/boothua/weft/internal/engine"
+	"github.com/boothua/weft/internal/firewall"
+	"github.com/boothua/weft/internal/updpapply"
 )
 
 func main() {
@@ -20,6 +22,18 @@ func main() {
 
 	// 命令行优先：weft serve / status / login 这些不进界面，也不碰单实例锁。
 	if handled, code := cli.MaybeRun(os.Args); handled {
+		os.Exit(code)
+	}
+
+	// 隐藏提权动作（Linux pkexec / macOS osascript 以 root 重新跑自己）：只补
+	// 炉墙入站规则，做完即退，不进界面、不碰单实例锁。
+	if handled, code := firewall.RunPrivilegedAction(); handled {
+		os.Exit(code)
+	}
+
+	// 应用内下载完安装包后拉起的安装助手：等旧进程退出 → 装新包 → 重新拉起。
+	// 必须排在界面、单实例锁、数据库之前，否则助手自己会变成「第二个实例」。
+	if handled, code := updpapply.Run(); handled {
 		os.Exit(code)
 	}
 

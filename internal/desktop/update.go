@@ -4,6 +4,9 @@ package desktop
 // 这里只做转发：前端能调到的名字保持不变。
 
 import (
+	"encoding/json"
+	"time"
+
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/update"
 )
@@ -53,11 +56,35 @@ func (s *WeftService) OpenReleasePage() error {
 	return s.upd.OpenReleasePage()
 }
 
+// DownloadInstaller 下载安装包。能够自动安装时（已校验、助手已就绪），
+// 响应先回给界面把「正在关闭并安装」显示出来，随后本进程自己退出：
+// 安装助手等它退出后静默装包并重新拉起，用户不用手动退出和拖拽。
+// 返回的 JSON 是 InstallerResult{path, autoInstall}。
 func (s *WeftService) DownloadInstaller() (string, error) {
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
-	return s.upd.DownloadInstaller()
+	res, err := s.upd.DownloadInstaller()
+	if err != nil {
+		return "", err
+	}
+	if res.AutoInstall {
+		go func() {
+			// 留一点时间让前端的 IPC 响应和界面更新落地
+			time.Sleep(1200 * time.Millisecond)
+			s.mu.Lock()
+			app := s.app
+			s.mu.Unlock()
+			if app != nil {
+				app.Quit()
+			}
+		}()
+	}
+	b, err := json.Marshal(res)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // StableRelease 查最近一个正式版，供「回到正式版」显示目标版本。

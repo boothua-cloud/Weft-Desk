@@ -18,7 +18,7 @@
         PublisherName="CN=My Company"
         PublisherDisplayName="My Company"
         Version="0.1.4.0"
-        PackageDescription="Weft - Tailscale / Headscale 桌面客户端">
+        PackageDescription="云栈 桌面客户端">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
@@ -26,7 +26,7 @@
         <Applications>
             <Application
                 Id="com.example.weft"
-                Description="Weft - Tailscale / Headscale 桌面客户端"
+                Description="云栈 桌面客户端"
                 DisplayName="Weft"
                 ExecutableName="weft"
                 EntryPoint="Windows.FullTrustApplication">
@@ -43,7 +43,7 @@
             <Framework>false</Framework>
             <DisplayName>Weft</DisplayName>
             <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>Weft - Tailscale / Headscale 桌面客户端</Description>
+            <Description>云栈 桌面客户端</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>

@@ -20,6 +20,7 @@ import (
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/lang"
+	"github.com/boothua/weft/internal/updpapply"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/github"
@@ -261,10 +262,11 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 			}
 		}
 	case "linux":
-		// Linux 只发 deb / rpm，没有能「直接换掉进程自己」的载荷：deb 装到
-		// /usr/local/bin，普通用户换不动，framebuffer 里也没有可执行的自替换
-		// 手段。所以这里返回 -1，让 Check 走「有新版但需要手动装」那条路：
-		// 界面会去 pickInstaller 拿对应架构的 deb，下载完交给系统装。
+		// Linux 的 deb / rpm / .run 都是「跑安装程序」才能装的东西，装到
+		// /usr/local 下，普通用户换不动，框架的「换掉进程自己的文件」那套
+		// 用不上。所以这里返回 -1，让 Check 走「有新版、需要调安装助手」
+		// 那条路：界面会去 pickInstaller 挑 .run（或对应包管理器的包），
+		// 下载校验后由 updpapply 等云栈退出再提权安装。
 	}
 	// 找不到专用附件就返回 -1，让 Check 报「no asset」，走上面的兜底
 	// 分支显示「有新版但需要手动装」。不要退回默认规则：它按后缀猜，
@@ -492,26 +494,53 @@ func semverTrim(v string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(v, "v"), "V")
 }
 
-// DownloadInstaller 用于当前安装位置不可写的情况：把安装包下到下载目录
-// 再打开它，剩下的交给系统安装器。
-func (m *Manager) DownloadInstaller() (string, error) {
+// InstallerResult 是「下载安装包」的结果。
+//
+// AutoInstall 为 true 表示已经拉起安装助手：本进程马上会退出，助手等它
+// 退出后静默安装新包并重新拉起云栈；false 表示只下好了包并交给系统打开，
+// 需要用户自己完成安装（老发布没有校验值，或助手起不来时才走这条）。
+type InstallerResult struct {
+	Path        string `json:"path"`
+	AutoInstall bool   `json:"autoInstall"`
+}
+
+// canAutoInstall 判断这种安装包能不能由更新助手静默装好：Windows 的
+// setup.exe、macOS 的 .pkg、Linux 的 .run / deb / rpm 可以；老发布里的
+// dmg、tar.gz 只能交给系统打开，让用户自己拖 / 解压。
+func canAutoInstall(name string) bool {
+	n := strings.ToLower(name)
+	switch runtime.GOOS {
+	case "windows":
+		return strings.HasSuffix(n, ".exe")
+	case "darwin":
+		return strings.HasSuffix(n, ".pkg")
+	default:
+		return strings.HasSuffix(n, ".run") || strings.HasSuffix(n, ".deb") || strings.HasSuffix(n, ".rpm")
+	}
+}
+
+// DownloadInstaller 用于当前安装位置不可写的情况（mac 的 /Applications、
+// Linux 的 /usr/local、缺少自替换载荷的平台）：把安装包下到下载目录，
+// 校验通过后交给更新助手 —— 旧进程退出后由它自动装包并重新拉起，用户
+// 不用手动退出、也不用自己拖进「应用程序」。
+func (m *Manager) DownloadInstaller() (InstallerResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 
 	rel, err := fetchLatestRelease(ctx)
 	if err != nil {
-		return "", err
+		return InstallerResult{}, err
 	}
 	if rel == nil {
-		return "", lang.E("没有找到已发布的版本")
+		return InstallerResult{}, lang.E("没有找到已发布的版本")
 	}
 	asset, err := pickInstaller(rel.Assets)
 	if err != nil {
-		return "", err
+		return InstallerResult{}, err
 	}
 	dir, err := downloadDir()
 	if err != nil {
-		return "", err
+		return InstallerResult{}, err
 	}
 	// 附件名来自远端，取 Base 再拼：带 `../` 的名字不能落到下载目录外面
 	dst := filepath.Join(dir, filepath.Base(asset.Name))
@@ -519,14 +548,28 @@ func (m *Manager) DownloadInstaller() (string, error) {
 		emitUpdateProgress(m.app, written, total, rate)
 	}
 	if err := downloadFile(ctx, asset.BrowserDownloadURL, dst, asset.Size, asset.Digest, onProgress); err != nil {
-		return "", err
+		return InstallerResult{}, err
 	}
 	log.Printf("[update] 安装包已下载：%s", dst)
-	if err := openInstaller(dst, asset.Digest != ""); err != nil {
-		// 打不开不算失败：文件已经下好了，告诉用户在哪儿。
-		return dst, lang.Errf("已下载到 %s，但没能自动打开：%w", dst, err)
+	res := InstallerResult{Path: dst}
+
+	// 只有发布方给了 sha256 且校验通过的包才自动安装；没有校验值的一律
+	// 退回到「交给系统打开」，不让未经校验的二进制在后台被静默执行。
+	verified := strings.TrimSpace(asset.Digest) != ""
+	if verified && canAutoInstall(asset.Name) {
+		if err := updpapply.SpawnInstaller(dst); err != nil {
+			log.Printf("[update] 启动安装助手失败，退回手动安装：%v", err)
+		} else {
+			log.Printf("[update] 已启动安装助手，本进程退出后自动安装并重启：%s", dst)
+			res.AutoInstall = true
+			return res, nil
+		}
 	}
-	return dst, nil
+	if err := openInstaller(dst, verified); err != nil {
+		// 打不开不算失败：文件已经下好了，告诉用户在哪儿。
+		return res, lang.Errf("已下载到 %s，但没能自动打开：%w", dst, err)
+	}
+	return res, nil
 }
 
 // ---------------------------------------------------------------- 平台判定
@@ -684,47 +727,120 @@ func fetchLatestReleaseAPI(ctx context.Context) (*ghRelease, error) {
 	return &rel, nil
 }
 
-// pickInstaller 挑用户手动安装时该下哪个包。
+// pickInstaller 挑应用内「下载安装包」该下哪个包。
 //
-// Linux 只发 deb / rpm，所以这里按发行版习惯挑：桌面版优先 deb（下载完交给
-// 系统软件中心装），没有 deb 再给 rpm。老发布那几版发的是 tar.gz，兜一下，
-// 免得从 1.1.1 及更早的发布点更新时找不到文件。
+// 不按附件在发布里的顺序拿，而是按「能不能自动装、装了能不能用」排优先级：
+//   - Windows：通用 setup.exe 优先，其次同架构的
+//   - macOS：.pkg 能由安装助手静默替换 /Applications 里的旧版，优先；
+//     老发布只有 .dmg 时退回去让用户手动拖
+//   - Linux：.run 自解压安装程序优先（自己按包管理器选 deb / rpm），
+//     没有时按本机包管理器挑 deb / rpm，最后才是老的 tar.gz
 func pickInstaller(assets []ghAsset) (ghAsset, error) {
-	want := func(name string) bool {
-		n := strings.ToLower(name)
-		switch runtime.GOOS {
-		case "windows":
-			// 通用安装包一个文件含两种架构，名字里没有架构；老发布按架构分
-			if strings.HasSuffix(n, "-windows-setup.exe") {
-				return true
-			}
-			return strings.HasSuffix(n, "-windows-"+archSuffix()+"-setup.exe")
-		case "darwin":
-			// universal 的 dmg 两种芯片都能装；只有老发布才是单架构
-			if strings.HasSuffix(n, ".dmg") && strings.Contains(n, "universal") {
-				return true
-			}
-			return strings.HasSuffix(n, ".dmg") && strings.Contains(n, archSuffix())
-		default:
-			// weft_1.1.2-1_all.deb：通用包，arch 写 all
-			if strings.HasPrefix(n, "weft_") && strings.HasSuffix(n, "_all.deb") {
-				return true
-			}
-			if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-universal.rpm") {
-				return true
-			}
-			if strings.HasSuffix(n, "-linux.tar.gz") {
-				return true
-			}
-			return strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz")
+	best, bestRank := -1, 1<<30
+	for i, a := range assets {
+		if r := installerRank(strings.ToLower(a.Name)); r >= 0 && r < bestRank {
+			best, bestRank = i, r
 		}
 	}
-	for _, a := range assets {
-		if want(a.Name) {
-			return a, nil
-		}
+	if best >= 0 {
+		return assets[best], nil
 	}
 	return ghAsset{}, lang.Errf("发布里没有适合 %s/%s 的安装包", runtime.GOOS, runtime.GOARCH)
+}
+
+// installerRank 给附件名打分，越小越优先；-1 表示不是这个平台的安装包。
+func installerRank(n string) int {
+	switch runtime.GOOS {
+	case "windows":
+		if strings.HasSuffix(n, "-windows-setup.exe") {
+			return 0
+		}
+		if strings.HasSuffix(n, "-windows-"+archSuffix()+"-setup.exe") {
+			return 1
+		}
+	case "darwin":
+		if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-macos-universal.pkg") {
+			return 0
+		}
+		if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, ".pkg") &&
+			strings.Contains(n, "macos") && strings.Contains(n, archSuffix()) {
+			return 1
+		}
+		if strings.HasSuffix(n, ".dmg") && strings.Contains(n, "universal") {
+			return 2
+		}
+		if strings.HasSuffix(n, ".dmg") && strings.Contains(n, archSuffix()) {
+			return 3
+		}
+		if strings.HasSuffix(n, ".dmg") {
+			return 4
+		}
+	case "linux":
+		// 服务器版（weft-node-*）的包装进服务器就是另一套东西，不能给桌面版用
+		if strings.HasPrefix(n, "weft-node") {
+			return -1
+		}
+		if strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-universal.run") {
+			return 0
+		}
+		// weft_1.1.2-1_all.deb：通用包，arch 写 all
+		deb := strings.HasPrefix(n, "weft_") && strings.HasSuffix(n, "_all.deb")
+		rpm := strings.HasPrefix(n, "weft-") && strings.HasSuffix(n, "-linux-universal.rpm")
+		if linuxPrefersRPM() {
+			if rpm {
+				return 1
+			}
+			if deb {
+				return 2
+			}
+		} else {
+			if deb {
+				return 1
+			}
+			if rpm {
+				return 2
+			}
+		}
+		if strings.HasSuffix(n, "-linux-"+archSuffix()+".tar.gz") {
+			return 4
+		}
+		if strings.HasSuffix(n, "-linux.tar.gz") {
+			return 5
+		}
+	}
+	return -1
+}
+
+// linuxPrefersRPM 判断本机该装 rpm 还是 deb。包本身是 all / noarch，两种
+// 都能装，但依赖名和包管理器不同，挑错了 pkexec 那步会直接失败。
+func linuxPrefersRPM() bool {
+	if _, err := os.Stat("/etc/debian_version"); err == nil {
+		return false
+	}
+	for _, f := range []string{"/etc/redhat-release", "/etc/fedora-release", "/etc/system-release", "/etc/SuSE-release"} {
+		if _, err := os.Stat(f); err == nil {
+			return true
+		}
+	}
+	if b, err := os.ReadFile("/etc/os-release"); err == nil {
+		s := strings.ToLower(string(b))
+		for _, k := range []string{"id=debian", "id=ubuntu", "id=linuxmint", "id_like=debian", "id_like=ubuntu"} {
+			if strings.Contains(s, k) {
+				return false
+			}
+		}
+		for _, k := range []string{"rhel", "fedora", "suse", "centos", "rocky", "almalinux"} {
+			if strings.Contains(s, k) {
+				return true
+			}
+		}
+	}
+	if _, err := exec.LookPath("rpm"); err == nil {
+		if _, err := exec.LookPath("dpkg"); err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // downloadFile 下载并落到 dst。wantDigest 是发布方给的 `sha256:...`，

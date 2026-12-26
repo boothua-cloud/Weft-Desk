@@ -31,7 +31,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Backspace' || e.key === 'Delete') {
     recording.value = ''
     clearBinding(action)
-    emit('notify', t('已清掉这个键位，动作还能从按钮和搜索面板执行'))
+    emit('notify', t('已清空'))
     return
   }
 
@@ -40,7 +40,7 @@ function onKey(e: KeyboardEvent) {
   if (!chord) return
   // 没有 mod 的组合会跟打字抢键，不接
   if (!chord.startsWith('mod+')) {
-    clash.value = t('要带 Ctrl 或 ⌘。光按字母会和打字抢键')
+    clash.value = t('需带 Ctrl 或 ⌘')
     return
   }
   const owner = ownerOf(chord)
@@ -64,7 +64,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
     <div class="sc-head">
       <div>
         <b>{{ t('快捷键') }}</b>
-        <div class="faint">{{ t('点右侧的键位再按新的组合键。按退格清空，Esc 取消') }}</div>
+        <div class="faint">{{ t('点键位后按新组合键；退格清空') }}</div>
       </div>
       <button class="btn ghost sm" @click="resetAll(); emit('notify', t('已恢复默认键位'))">{{ t('恢复默认') }}</button>
     </div>
@@ -93,7 +93,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
     <div v-if="clash" class="notice warn" style="margin-top:12px">{{ clash }}</div>
 
     <div class="faint sc-note">
-      {{ t('键位记在这台机器上。带 ⌘（Windows 上是 Ctrl）的组合优先，不会影响在输入框里打字。') }}
+      {{ t('键位仅保存在本机') }}
     </div>
   </div>
 </template>

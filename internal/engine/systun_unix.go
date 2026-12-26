@@ -40,6 +40,10 @@ type helperRequest struct {
 	// nat 操作：给通告出去的网段配转发与源地址转换（macOS 走 pf）。
 	// IfName 是出公网的那块物理网卡。
 	NAT bool `json:"nat,omitempty"`
+	// firewall 操作：以 root 身份放行入站端口（同步/互传，含用户自定义端口）
+	// 与 ICMP。桌面版普通用户改不了系统防火墙，交给常驻的内核助手代劳。
+	Ports []int `json:"ports,omitempty"`
+	ICMP  bool  `json:"icmp,omitempty"`
 }
 
 type helperResponse struct {
@@ -185,10 +189,22 @@ func dialDaemon() (wgtun.Device, *net.UnixConn, string, error) {
 
 func (r *unixRouter) Configure(dev wgtun.Device, selfIP netip.Addr, routes []netip.Prefix) error {
 	if r.conn == nil {
-		// 已经是 root，直接配置
+		// 已经是 root，直接配置。watchRoutes 刷新时会带着新列表再来一次，
+		// 先删掉不再需要的旧路由，再装新列表，r.applied 记为最新一份，
+		// 否则 Cleanup 会把历次刷新累积的路由重复删很多遍。
 		if err := applyInterface(r.ifName, selfIP); err != nil {
 			return err
 		}
+		keep := make(map[netip.Prefix]bool, len(routes))
+		for _, p := range routes {
+			keep[p.Masked()] = true
+		}
+		for _, p := range r.applied {
+			if !keep[p.Masked()] {
+				_ = delRoute(r.ifName, p)
+			}
+		}
+		r.applied = nil
 		for _, p := range routes {
 			if err := addRoute(r.ifName, p); err != nil {
 				return lang.Errf("添加路由 %s 失败：%w", p, err)

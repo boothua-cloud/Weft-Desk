@@ -49,6 +49,12 @@ func MaybeRun(args []string) (bool, int) {
 	default:
 		return false, 0
 	}
+	// 子命令带 -h / --help：只看帮助，不要求 root，也不真的执行。
+	// 必须排在 root 检查和 run 之前，否则 `weft serve -h` 会被当成要启动节点。
+	if cmd != "help" && cmd != "-h" && cmd != "--help" && hasHelpFlag(args[2:]) {
+		fmt.Fprint(out, commandHelp(cmd, args[2:]))
+		return true, 0
+	}
 	// 服务器版一律要 root。普通用户跑 login 会静默写到 ~/.config/weft/，
 	// 而 systemd 那份读的是 /etc/weft/config.json，服务照样起不来；
 	// serve 建虚拟网卡、改路由也都没权限。这些都不报错，只表现为「没反应」，
@@ -59,7 +65,13 @@ func MaybeRun(args []string) (bool, int) {
 		if len(args) > 2 && !strings.HasPrefix(args[2], "-") {
 			usage += " " + args[2]
 		}
-		fmt.Fprintf(os.Stderr, "出错：%s\n", rootHint(usage))
+		if cmd == "service" && (usage == "service install" || usage == "service uninstall") {
+			fmt.Fprintf(os.Stderr, "出错：安装/卸载服务必须以 root 运行，普通用户已拒绝。请用：sudo weft %s\n", usage)
+		} else if cmd == "upgrade" {
+			fmt.Fprintf(os.Stderr, "出错：升级安装必须以 root 运行，普通用户已拒绝。请用：sudo weft upgrade\n")
+		} else {
+			fmt.Fprintf(os.Stderr, "出错：%s\n", rootHint(usage))
+		}
 		return true, 1
 	}
 	if err := run(cmd, args[2:]); err != nil {
@@ -92,6 +104,13 @@ func run(cmd string, args []string) error {
 		fmt.Fprintf(out, "weft %s（%s/%s）\n", appinfo.Version, runtimeOS(), runtimeArch())
 		return nil
 	case "help", "-h", "--help":
+		// weft help <命令> [子命令] 看具体命令的帮助，和 weft <命令> -h 一样
+		if cmd == "help" && len(args) > 0 {
+			if target, ok := helpTarget(args); ok {
+				fmt.Fprint(out, commandHelp(target, args[1:]))
+				return nil
+			}
+		}
 		usage()
 		return nil
 	case "login":
@@ -120,8 +139,7 @@ func run(cmd string, args []string) error {
 	return fmt.Errorf("不认识的命令：%s", cmd)
 }
 
-func usage() {
-	fmt.Fprint(out, `用法：weft <命令> [参数]
+const usageBody = `用法：weft <命令> [参数]
 
   serve [--no-connect]  前台跑节点（systemd 用这个）
   status [--json]       看隧道、设备、转发
@@ -146,7 +164,11 @@ func usage() {
 都只有 root 能做，普通用户跑会静默失败。配置默认 /etc/weft/config.json，
 所有命令都支持 --config <路径> 换一个。
 节点名默认用本机主机名，要改就 login --hostname 名字。
-`)
+每个命令都能单独看帮助：weft <命令> -h（例如 weft serve -h、weft forward add -h）
+`
+
+func usage() {
+	fmt.Fprint(out, usageBody)
 }
 
 // ---------- 通用 ----------

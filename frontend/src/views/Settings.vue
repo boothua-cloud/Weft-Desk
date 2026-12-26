@@ -124,7 +124,7 @@ async function switchTo(p: ProfileRow) {
 function removeProfile(p: ProfileRow) {
   askConfirm({
     title: t('删除这个服务端？'),
-    desc: t('{name}\n{url}\n该服务端保存的地址、API Key、节点身份会一并删除，无法恢复。', { name: p.name, url: p.baseURL || t('未填地址') }),
+    desc: t('{name}\n{url}\n删除后地址、密钥和节点身份一并清除，无法恢复。', { name: p.name, url: p.baseURL || t('未填地址') }),
     ok: t('删除'),
     action: async () => {
       switching.value = p.id
@@ -233,7 +233,7 @@ async function uninstallHelper() {
         <div>
           <span style="font-size:11.5px">{{ t('服务端') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
-            {{ t('可以配多个 Headscale，切换时隧道会断开重建；每个服务端的节点身份各自独立') }}
+            {{ t('可配置多个 Headscale，切换会断开并重建隧道') }}
           </div>
         </div>
         <button id="btn-add-profile" class="btn sm primary" @click="openCreate">{{ t('+ 新增服务端') }}</button>
@@ -253,7 +253,7 @@ async function uninstallHelper() {
         <div class="row" style="flex:none">
           <span v-if="p.id === activeProfileID" class="tag green" style="margin:0">{{ t('当前') }}</span>
           <span v-if="switching === p.id" class="spinner"></span>
-          <button v-else-if="p.id !== activeProfileID" class="btn ghost sm" :title="t('切换过去后可在上方表单修改地址和凭证')"
+          <button v-else-if="p.id !== activeProfileID" class="btn ghost sm" :title="t('切换到该服务端')"
                   @click="switchTo(p)">{{ t('切换') }}</button>
           <button class="btn ghost sm" @click="openEdit(p)">{{ t('编辑') }}</button>
           <button class="btn ghost sm" @click="startRename(p)">{{ t('重命名') }}</button>
@@ -268,7 +268,7 @@ async function uninstallHelper() {
       <b>{{ t('管理 API Key 不可用，「服务端管理」暂时不显示') }}</b>
       <div style="margin-top:5px">{{ state.apiKeyIssue }}</div>
       <div style="margin-top:5px;font-size:10.5px;opacity:.85">
-        {{ t('在上方服务端点「编辑」更换 Key；不需要管理功能则点「清空」。') }}
+        {{ t('点服务端「编辑」更换 Key，或「清空」关闭管理功能。') }}
       </div>
     </div>
 
@@ -278,7 +278,7 @@ async function uninstallHelper() {
     <div v-if="helper?.running && helper?.installed" class="card tight row" style="margin-bottom:14px">
       <span style="font-size:11.5px">{{ t('内核') }}</span>
       <span class="tag green">{{ t('运行中') }}</span>
-      <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('建虚拟网卡、改路由都不会再弹授权') }}</span>
+      <span class="faint" style="font-size:10.5px;margin-left:6px">{{ t('虚拟网卡和路由操作不再弹授权') }}</span>
       <button class="btn ghost sm" style="margin-left:auto" :disabled="helperBusy" @click="uninstallHelper">{{ t('移除') }}</button>
     </div>
     <div v-else class="card tight" style="margin-bottom:14px">
@@ -296,7 +296,7 @@ async function uninstallHelper() {
         <button id="btn-install-helper" class="btn" :disabled="helperBusy" @click="installHelper">
           {{ helper?.installed ? t('重新安装') : t('安装内核') }}
         </button>
-        <span class="faint" style="font-size:10.5px">{{ t('装好后开机自动启动并接管网络，不用每次确认 UAC') }}</span>
+        <span class="faint" style="font-size:10.5px">{{ t('开机自动启动，不再每次确认 UAC') }}</span>
       </div>
     </div>
 
@@ -307,14 +307,14 @@ async function uninstallHelper() {
         <div>
           <span style="font-size:11.5px">{{ t('本地名字解析') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
-            {{ t('把设备名写进 /etc/hosts，终端里直接 {cmd}，不用记 100.x', { cmd: 'ssh nacos' }) }}
+            {{ t('把设备名写进 /etc/hosts，可直接 {cmd}', { cmd: 'ssh nacos' }) }}
           </div>
         </div>
         <button class="switch" :class="{ on: !!props.state?.nameSync }" :disabled="nameBusy"
                 @click="toggleNameSync"></button>
       </div>
       <div v-if="props.state?.nameSync" class="faint" style="font-size:10.5px;margin-top:8px">
-        {{ t('已写入 {n} 个名字，设备有变动会自动更新；断开连接或退出应用会清掉', { n: props.state?.nameSyncCount || 0 }) }}
+        {{ t('已写入 {n} 个名字，断开连接后清除', { n: props.state?.nameSyncCount || 0 }) }}
       </div>
       <div v-if="props.state?.nameSync && props.state?.nameSyncSkipped?.length" class="faint"
            style="font-size:10.5px;margin-top:6px">
@@ -326,7 +326,7 @@ async function uninstallHelper() {
     </div>
 
     <div class="notice info" style="margin-bottom:14px">
-      {{ t('凭证只写系统钥匙串，不落数据库。API Key 由 {cmd} 生成，Auth Key 只用于本机入网。', { cmd: 'headscale apikeys create' }) }}
+      {{ t('凭证仅保存在系统钥匙串，不写入配置。', { cmd: 'headscale apikeys create' }) }}
     </div>
 
     <!-- 本机出口与子网发布：只动本机，不需要管理 API Key，

@@ -63,7 +63,6 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('界面语言') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('跟着系统走。改完立刻生效，不用重开。') }}</div>
         </div>
         <div class="row" style="gap:6px">
           <button v-for="l in langs" :key="l.value" class="btn sm"
@@ -74,7 +73,6 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('外观主题') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('暗色适合夜间使用') }}</div>
         </div>
         <div class="row" style="gap:6px">
           <button v-for="th in themes" :key="th.value" class="btn sm"
@@ -85,7 +83,7 @@ onMounted(load)
       <div class="spread">
         <div>
           <span style="font-size:11.5px">{{ t('在系统托盘显示图标') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('关闭窗口不退出应用，⌘W 只是收起窗口') }}</div>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('关窗后收起到托盘，不退出应用') }}</div>
         </div>
         <button class="switch" :class="{ on: cfg.minimizeToTray }" :disabled="busy === 'minimizeToTray'"
                 @click="toggle('minimizeToTray')"></button>
@@ -96,7 +94,7 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('开机自动连接') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('打开云栈就把隧道建起来，不用再点一次') }}</div>
+          <div class="faint" style="font-size:10.5px;margin-top:3px"></div>
         </div>
         <button class="switch" :class="{ on: cfg.autoConnect }" :disabled="busy === 'autoConnect'"
                 @click="toggle('autoConnect')"></button>
@@ -104,7 +102,7 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('断线自动重连') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('网络变化或服务端重启后会自动重连') }}</div>
+          <div class="faint" style="font-size:10.5px;margin-top:3px"></div>
         </div>
         <button class="switch" :class="{ on: cfg.autoReconnect }" :disabled="busy === 'autoReconnect'"
                 @click="toggle('autoReconnect')"></button>
@@ -113,7 +111,7 @@ onMounted(load)
         <div>
           <span style="font-size:11.5px">{{ t('录下终端会话') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
-            {{ t('输入输出存到本机，能在终端页回放、导出文本。文件不上传，也不跟着账号同步') }}
+            {{ t('仅存本机，可在终端页回放和导出') }}
           </div>
         </div>
         <button class="switch" :class="{ on: cfg.sshRecord }" :disabled="busy === 'sshRecord'"
@@ -122,7 +120,7 @@ onMounted(load)
     </div>
 
     <div class="notice info">
-      {{ t('这些偏好仅保存在本机，修改后立即生效，不与服务端和隧道配置同步。') }}
+      {{ t('仅保存在本机，修改后立即生效。') }}
     </div>
   </div>
 </template>

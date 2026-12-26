@@ -21,6 +21,7 @@ import (
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/engine"
 	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/firewall"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/netio"
 )
@@ -168,7 +169,11 @@ func (r *Runner) Up() error {
 	r.lastErr = ""
 	r.mu.Unlock()
 
+	// 无界面节点也自动放行入站：Linux 服务器上常见 ufw / firewalld 默认拦着，
+	// 本机看监听正常、对端却连不上。服务以 root 跑，直接补规则。
+	firewall.EnsureICMPInbound()
 	if r.cfg.fileXferOn() {
+		firewall.EnsureInbound(filexfer.Port)
 		r.xfer.Start(filexfer.Port)
 	}
 	if err := r.applyForwards(); err != nil {

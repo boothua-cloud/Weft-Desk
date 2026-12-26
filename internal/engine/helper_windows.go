@@ -31,6 +31,11 @@ const (
 	// 提权子进程的专用动作：做完即退，不打开界面。
 	flagInstallHelper   = "--install-helper"
 	flagUninstallHelper = "--uninstall-helper"
+	// 卸载器调用：卸载整个程序前把登录任务、内核副本、防火墙规则一并清掉。
+	// 与 --uninstall-helper 不同，它允许删除内核目录与用户数据。
+	flagUninstallCleanup = "--uninstall-cleanup"
+	// 安装/卸载程序静默调用时带上：出错只写日志，不弹阻塞流程的对话框。
+	flagQuiet = "--quiet"
 	// 连接时权限不足会以管理员身份重启自己，带上这个标记表示重启后自动连接。
 	flagElevateConnect = "--elevate-connect"
 
@@ -166,33 +171,168 @@ func UninstallHelper() error {
 	}
 	_ = os.Remove(helperInstallExe())
 	_ = os.Remove(helperTargetFile())
+	// 目录空了一并去掉，别在 ProgramData 下留个空壳
+	if dir := helperInstallDir(); dir != "" {
+		_ = os.Remove(dir)
+	}
 	elevationPending.Store(false)
 	log.Printf("[helper] 已移除登录自启任务 %s", winTaskName)
 	return nil
 }
 
+// PurgeInstall 是卸载程序调用的彻底清理：登录任务、内核副本、防火墙规则、
+// 用户数据全都不留。必须在卸载器删 $INSTDIR 之前、以管理员身份运行：
+// 任务和 ProgramData 目录都需要管理员权限，普通用户自己删不掉。
+//
+// 和设置页的「移除内核」(UninstallHelper) 不同：那边只摘掉登录自启，
+// 不能动用户的数据，所以单独一条路径。
+func PurgeInstall() error {
+	if !IsElevated() {
+		log.Printf("[helper] 未提权，请求管理员授权执行卸载清理")
+		if err := relaunchElevated(flagUninstallCleanup); err != nil {
+			return err
+		}
+		return nil
+	}
+	var firstErr error
+	keep := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+
+	// 1. 登录任务：不删掉的话下次登录仍会把 ProgramData 里的内核副本拉起来，
+	//    用户看到的就是「卸载了还会自己启动」。
+	if winTaskExists() {
+		if out, err := hiddenCommand("schtasks", "/Delete", "/F", "/TN", winTaskName).CombinedOutput(); err != nil && winTaskExists() {
+			keep(lang.Errf("删除登录自启任务失败：%s", strings.TrimSpace(decodeConsole(out))))
+		}
+	}
+
+	// 2. 还在运行的内核实例：任务删了进程也不会自己退出。当前进程如果就是
+	//    内核副本（ProgramData 里那个 exe）则跳过，不能杀自己。
+	dst := helperInstallExe()
+	if dst != "" && !samePath(selfExe(), dst) && fileExists(dst) {
+		_ = hiddenCommand("taskkill", "/F", "/IM", filepath.Base(dst)).Run()
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	// 3. 防火墙规则：WeftInbound-<端口> 与老版本按程序建的 weft*.exe 规则。
+	removeFirewallRules()
+
+	// 4. ProgramData 里的内核副本与 wintun.dll（含更新残留的 wails-update-*）。
+	if dir := helperInstallDir(); dir != "" {
+		if err := os.RemoveAll(dir); err != nil && fileExists(dir) {
+			log.Printf("[helper] 清理 %s 未完成（留给卸载器重试）: %v", dir, err)
+		}
+	}
+
+	// 5. 用户数据与 WebView2 目录。%APPDATA%\Weft 里本进程开着 weft.log，
+	//    能删的（数据库、tsnet 状态、WebView 缓存）这里先删，剩下的日志文件
+	//    由卸载器在本进程退出后清掉；手动运行 --uninstall-cleanup 时也一样。
+	for _, env := range []string{"APPDATA", "LOCALAPPDATA"} {
+		base := os.Getenv(env)
+		if base == "" {
+			continue
+		}
+		for _, name := range []string{"weft-helper.exe", "weft.exe", "Weft"} {
+			p := filepath.Join(base, name)
+			if err := os.RemoveAll(p); err != nil {
+				log.Printf("[helper] 清理 %s 未完成: %v", p, err)
+			}
+		}
+	}
+
+	// 6. 安装目录、快捷方式、卸载项。正常卸载时由 NSIS 卸载器负责；
+	//    卸载器失败或手动调用 --uninstall-cleanup 时在这里兜底删掉。
+	//    当前进程从安装目录运行时 exe 自身删不掉，退出后由卸载器/调用方清理。
+	if localApp := os.Getenv("LOCALAPPDATA"); localApp != "" {
+		if err := os.RemoveAll(filepath.Join(localApp, "Programs", "Weft")); err != nil && fileExists(filepath.Join(localApp, "Programs", "Weft")) {
+			log.Printf("[helper] 清理安装目录未完成: %v", err)
+		}
+	}
+	removeShortcutsAndRegistry()
+	log.Printf("[helper] 卸载清理完成（任务、内核副本、防火墙规则、用户数据、快捷方式）")
+	return firstErr
+}
+
+// removeShortcutsAndRegistry 删掉桌面/开始菜单快捷方式与卸载列表项。
+func removeShortcutsAndRegistry() {
+	appData := os.Getenv("APPDATA")
+	userProfile := os.Getenv("USERPROFILE")
+	programData := os.Getenv("PROGRAMDATA")
+	public := os.Getenv("PUBLIC")
+	dirs := []string{}
+	if appData != "" {
+		dirs = append(dirs, filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs"))
+	}
+	if userProfile != "" {
+		dirs = append(dirs, filepath.Join(userProfile, "Desktop"))
+	}
+	if programData != "" {
+		dirs = append(dirs, filepath.Join(programData, "Microsoft", "Windows", "Start Menu", "Programs"))
+	}
+	if public != "" {
+		dirs = append(dirs, filepath.Join(public, "Desktop"))
+	}
+	for _, dir := range dirs {
+		for _, name := range []string{"云栈.lnk", "Weft.lnk"} {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+	for _, key := range []string{
+		`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\JoeyWeft`,
+		`HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\JoeyWeft`,
+		`HKLM\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\JoeyWeft`,
+	} {
+		_ = hiddenCommand("reg", "delete", key, "/f").Run()
+	}
+}
+
+// removeFirewallRules 删掉本程序建过的所有入站规则。
+// 规则名带端口（WeftInbound-4160 / WeftInbound-4161，同步端口可自定义），
+// 老版本还按程序建过叫 weft.exe 的规则，统一按显示名匹配删除。
+func removeFirewallRules() {
+	script := `Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'WeftInbound-*' -or $_.DisplayName -like 'weft*.exe' } | Remove-NetFirewallRule -ErrorAction SilentlyContinue`
+	if err := hiddenCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Run(); err != nil {
+		log.Printf("[helper] 用 PowerShell 清理防火墙规则失败，改用 netsh 逐条删: %v", err)
+	}
+	// 兜底：不依赖 PowerShell，至少把固定的两个端口规则删掉
+	for _, name := range []string{"WeftInbound-ICMPv4", "WeftInbound-4160", "WeftInbound-4161", "weft.exe"} {
+		_ = hiddenCommand("netsh", "advfirewall", "firewall", "delete", "rule", "name="+name).Run()
+	}
+}
+
 // RunPrivilegedAction 处理「提权后只做一件事」的子进程：做完即退，不建窗口。
 func RunPrivilegedAction() (bool, int) {
-	action := ""
+	action, quiet := "", false
 	for _, a := range os.Args[1:] {
-		if a == flagInstallHelper || a == flagUninstallHelper {
+		switch a {
+		case flagInstallHelper, flagUninstallHelper, flagUninstallCleanup:
 			action = a
+		case flagQuiet:
+			quiet = true
 		}
 	}
 	if action == "" {
 		return false, 0
 	}
-	log.Printf("[helper] 以管理员身份执行 %s", action)
+	log.Printf("[helper] 以管理员身份执行 %s（quiet=%v）", action, quiet)
 	var err error
 	switch action {
 	case flagInstallHelper:
 		err = InstallHelper()
 	case flagUninstallHelper:
 		err = UninstallHelper()
+	case flagUninstallCleanup:
+		err = PurgeInstall()
 	}
 	if err != nil {
 		log.Printf("[helper] %s 失败: %v", action, err)
-		showMessage("云栈 · 内核", err.Error(), windows.MB_ICONERROR)
+		// 安装器/卸载器静默调用时不弹窗：阻塞 MessageBox 会让 /S 安装卡死
+		if !quiet {
+			showMessage("云栈 · 内核", err.Error(), windows.MB_ICONERROR)
+		}
 		return true, 1
 	}
 	return true, 0

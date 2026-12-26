@@ -97,13 +97,13 @@ function retrust() {
   if (!id) return
   askConfirm({
     title: t('重新信任「{name}」？', { name: form.name || form.host }),
-    desc: t('下次连上会把新密钥记下来。\n只在确认这台机器确实是你自己的时候点。'),
+    desc: t('仅在这台机器确实是你自己的时候确认。'),
     ok: t('重新信任'),
     action: async () => {
       try {
         await api.sshTrustHost(id)
         fingerprint.value = ''
-        emit('notify', t('已重新信任，下次连接会记下新密钥'))
+        emit('notify', t('已重新信任'))
         emit('trusted')
       } catch (e: any) {
         emit('notify', t('操作失败：') + (e?.message ?? e))
@@ -307,8 +307,8 @@ async function test() {
         <Pick v-model="form.viaHostId" :options="jumpOptions" :placeholder="t('不经过，直接连')" />
         <div class="faint" style="font-size:10.5px;margin-top:4px">
           {{ jumpHost
-            ? t('先登录 {name}，再由它去连 {addr}。地址按跳板机内网里看到的填', { name: jumpHost.name, addr: form.host || t('目标') })
-            : t('目标只有另一台机器能到时选它，地址按那台机器内网里看到的填') }}
+            ? t('经 {name} 连接 {addr}', { name: jumpHost.name, addr: form.host || t('目标') })
+            : t('目标仅另一台机器可达时使用') }}
         </div>
       </div>
 
@@ -318,7 +318,7 @@ async function test() {
         <input v-model="form.record" type="checkbox" />
         <span>
           <b>{{ t('录下这台机器的会话') }}</b>
-          <small>{{ t('输入输出按时间戳存到本机，之后能在终端页回放和导出文本。文件不上传') }}</small>
+          <small>{{ t('仅存本机，可在终端页回放和导出') }}</small>
         </span>
       </label>
 
@@ -356,7 +356,7 @@ async function test() {
       <div v-if="isEdit" class="hm-keyinfo">
         <div>
           <span>{{ t('主机密钥') }}</span>
-          <div class="mono">{{ fingerprint || t('还没有记下，下次连上会自动记住') }}</div>
+          <div class="mono">{{ fingerprint || t('首次连接后自动记录') }}</div>
         </div>
         <button v-if="fingerprint" class="btn sm" style="flex:none" @click="retrust">{{ t('重新信任') }}</button>
       </div>

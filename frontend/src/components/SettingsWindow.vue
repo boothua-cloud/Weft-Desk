@@ -116,14 +116,14 @@ function backToStable() {
   if (!t0?.version) return
   askConfirm({
     title: t('回到正式版 v{v}？', { v: t0.version }),
-    desc: t('会下载并打开 v{v} 的安装包。\n拖进「应用程序」之前先退出云栈，否则系统会拒绝替换正在运行的程序。', { v: t0.version }),
-    ok: t('下载并打开'),
+    desc: t('下载 v{v} 并自动安装，完成后自动重新打开。', { v: t0.version }),
+    ok: t('下载并安装'),
     tone: 'primary',
     action: async () => {
       stableBusy.value = true
       try {
-        const p = await api.downloadInstaller()
-        emit('notify', t('安装包已打开：{p}', { p }))
+        const r = await api.downloadInstaller()
+        emit('notify', r.autoInstall ? t('正在关闭云栈并安装 v{v}…', { v: t0.version }) : t('安装包已打开：{p}', { p: r.path }))
       } catch (err: any) {
         emit('notify', t('下载失败：{e}', { e: err?.message ?? err }))
       } finally { stableBusy.value = false }
@@ -182,7 +182,6 @@ onMounted(() => {
                   <span class="ab-ver mono">v{{ version || '—' }}</span>
                   <span v-if="previewBuild" class="tag amber" style="margin:0">{{ t('预览版') }}</span>
                 </div>
-                <div class="ab-sub">{{ t('Headscale 桌面端 · 设备、隧道、终端在同一个窗口里') }}</div>
                 <div class="ab-links">
                   <button class="ab-link" @click="openURL(REPO)">
                     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path
@@ -229,7 +228,7 @@ onMounted(() => {
                 <div>
                   <span style="font-size:11.5px">{{ t('接收预览版本') }}</span>
                   <div class="faint" style="font-size:10.5px;margin-top:3px">
-                    {{ t('打开后，检查更新时也提示预览版（版本号带 -rc），能先试到还没正式发布的功能') }}
+                    {{ t('检查更新时包含预览版（-rc）') }}
                   </div>
                 </div>
                 <button class="switch" :class="{ on: previewChannel }" :disabled="previewBusy"
@@ -247,12 +246,6 @@ onMounted(() => {
               </div>
             </div>
 
-            <ul class="ab-note">
-              <li>{{ t('节点跑在这个进程里：tsnet 的 WireGuard 端点不出应用，关掉窗口隧道也不断，不用另装后台服务。') }}</li>
-              <li>{{ t('凭证只进系统钥匙串：服务端 API Key、SSH 密码、同步码都不落配置，导出诊断包时按字段脱敏。') }}</li>
-              <li>{{ t('设备、路由、策略全部直连你自己部署的 Headscale，中间没有第三方服务器。') }}</li>
-              <li>{{ t('名字取自《蜀道难》的「天梯石栈相钩连」，说的是把几台机器接成一条路。') }}</li>
-            </ul>
             <div class="ab-copy">© 2026 Joey · MIT License</div>
           </div>
         </section>

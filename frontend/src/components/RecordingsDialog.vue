@@ -291,9 +291,9 @@ onUnmounted(() => {
                 {{ detail.user }}@{{ detail.addr }} · {{ detail.started }} · {{ fmtDur(detail.durationMs) }}
               </template>
               <template v-else-if="total">
-                {{ t('{n} 段，共 {size}。只存在本机，不上传', { n: total, size: fmtSize(totalBytes) }) }}
+                {{ t('{n} 段，共 {size}', { n: total, size: fmtSize(totalBytes) }) }}
               </template>
-              <template v-else>{{ t('录下来的会话在本机回放，不上传。默认关，可在设置或编辑服务器里打开') }}</template>
+              <template v-else>{{ t('仅保存在本机，默认关闭') }}</template>
             </div>
           </div>
         </div>
@@ -312,7 +312,7 @@ onUnmounted(() => {
         <div v-else-if="err" class="notice warn">{{ err }}</div>
         <div v-else-if="!total" class="rec-empty faint">
           <p style="margin:0 0 6px">{{ t('还没有录制。') }}</p>
-          <p style="margin:0">{{ t('在设置里打开「录下终端会话」，或者编辑一台服务器勾上录制，连一次就有了。') }}</p>
+          <p style="margin:0">{{ t('在设置或服务器里开启录制后才有记录') }}</p>
         </div>
         <div v-else class="rec-list">
           <div v-for="r in list" :key="r.id" class="rec-row">

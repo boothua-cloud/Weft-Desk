@@ -126,7 +126,7 @@ async function run() {
       </template>
 
       <div class="spread" style="margin-top:16px">
-        <span class="faint" style="font-size:10.5px">{{ t('私钥路径按本机保存，配置不会跟着同步') }}</span>
+        <span class="faint" style="font-size:10.5px">{{ t('私钥路径仅保存在本机') }}</span>
         <div class="row" style="gap:8px">
           <button class="btn" :disabled="busy" @click="emit('close')">{{ t('取消') }}</button>
           <button class="btn primary" :disabled="busy || !chosen" @click="run">

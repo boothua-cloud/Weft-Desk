@@ -71,12 +71,11 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
           <img src="/appicon.png" alt="云栈" class="about-logo" draggable="false" />
           <div>
             <div class="about-name">{{ t('云栈') }}</div>
-            <div class="faint" style="font-size:11.5px;margin-top:4px">{{ t('Headscale 桌面客户端 · v{v1}', { v1: state?.appVersion || '—' }) }}</div>
+            <div class="faint" style="font-size:11.5px;margin-top:4px">{{ t('桌面客户端 · v{v1}', { v1: state?.appVersion || '—' }) }}</div>
           </div>
         </div>
-        <p class="about-desc"> {{ t('不装 Tailscale，节点跑在应用进程里。接管系统网络后，') }}<span class="mono">ssh</span>、
+        <p class="about-desc"> {{ t('节点跑在应用进程里。接管系统网络后，') }}<span class="mono">ssh</span>、
           <span class="mono">mysql</span>、<span class="mono">psql</span>、<span class="mono">redis-cli</span> {{ t('直接填 100.x 或内网 IP 就能连，不用配代理。') }} </p>
-        <div class="kv"><span>{{ t('名字来历') }}</span><b>{{ t('李白《蜀道难》「天梯石栈相钩连」') }}</b></div>
         <div class="kv"><span>{{ t('服务端') }}</span><b>{{ t('Headscale（自建）') }}</b></div>
         <div class="kv"><span>{{ t('数据目录') }}</span><b class="mono" style="font-size:10px">{{ dataDir }}</b></div>
         <div class="kv"><span>{{ t('收起窗口') }}</span><b>{{ closeHint }}</b></div>

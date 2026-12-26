@@ -27,14 +27,14 @@ export interface ShortcutDef {
 
 // 只收带 mod 的组合：不带修饰键的会跟输入抢键，比如在终端里按 d 就断开
 export const DEFS: ShortcutDef[] = [
-  { action: 'palette', label: '打开搜索', desc: '页面、设备、应用都在一个框里找', def: 'mod+k' },
-  { action: 'refresh', label: '刷新数据', desc: '重新读隧道状态和各页列表', def: 'mod+r' },
-  { action: 'settings', label: '打开设置', desc: '再按一次收起', def: 'mod+,' },
-  { action: 'terminal', label: '终端工具', desc: '直接跳到终端页', def: 'mod+t' },
-  { action: 'connect', label: '连接 / 断开', desc: '建立隧道，或停掉正在连的那条', def: 'mod+shift+c' },
-  { action: 'theme', label: '切换主题', desc: '亮色和暗色之间换一下', def: 'mod+shift+l' },
-  { action: 'bundle', label: '生成诊断包', desc: '脱敏后打包成 zip', def: 'mod+shift+d' },
-  { action: 'assistant', label: '内置助手', desc: '问当前设备、规则和报错', def: 'mod+j' },
+  { action: 'palette', label: '打开搜索', desc: '搜索页面、设备和应用', def: 'mod+k' },
+  { action: 'refresh', label: '刷新数据', desc: '刷新状态与列表', def: 'mod+r' },
+  { action: 'settings', label: '打开设置', desc: '', def: 'mod+,' },
+  { action: 'terminal', label: '终端工具', desc: '', def: 'mod+t' },
+  { action: 'connect', label: '连接 / 断开', desc: '连接或断开隧道', def: 'mod+shift+c' },
+  { action: 'theme', label: '切换主题', desc: '切换亮色 / 暗色', def: 'mod+shift+l' },
+  { action: 'bundle', label: '生成诊断包', desc: '脱敏打包', def: 'mod+shift+d' },
+  { action: 'assistant', label: '内置助手', desc: '问设备、规则和报错', def: 'mod+j' },
 ]
 
 const STORE_KEY = 'weft.shortcuts.v1'

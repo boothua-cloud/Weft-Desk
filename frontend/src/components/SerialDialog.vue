@@ -86,7 +86,7 @@ function submit() {
         <div>
           <b style="font-size:14px">{{ t('打开串口') }}</b>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
-            {{ t('设备接在这台机器上，参数按设备分别记住') }}
+            {{ t('参数按设备分别记住') }}
           </div>
         </div>
         <button class="icon-btn" :title="t('关闭')" @click="emit('close')">
@@ -114,7 +114,7 @@ function submit() {
         </select>
         <div v-if="current?.hint" class="sm-hint mono">{{ current.path }}</div>
         <div v-else-if="!ports.length && !loading" class="sm-hint">
-          {{ t('插上 USB 转接头后点「刷新」。Linux 上还要把自己加进 dialout 组。') }}
+          {{ t('没找到串口；Linux 需将用户加入 dialout 组') }}
         </div>
       </div>
 

@@ -122,7 +122,7 @@ async function save() {
       <header class="pf-head">
         <h2>{{ profile?.id ? t('编辑服务端') : t('新增服务端') }}</h2>
         <p class="pf-lead">
-          {{ profile?.id ? t('保存后立即重连（当前服务端）') : t('每个服务端有独立的节点身份，互不影响') }}
+          {{ profile?.id ? t('保存后立即重连') : t('每个服务端有独立的节点身份') }}
         </p>
       </header>
 
@@ -141,7 +141,7 @@ async function save() {
           <label class="field-label">{{ t('服务地址') }} <span class="pf-en">Base URL</span></label>
           <input class="input mono" v-model="baseURL" placeholder="https://headscale.example.com" />
           <p v-if="plainHTTP" class="pf-hint warn">
-            {{ t('这是明文 http：管理密钥会以请求头形式在网络上直传。只在完全可信的内网里这么填。') }}
+            {{ t('明文 http：管理 Key 会以请求头明文传输，仅限可信内网') }}
           </p>
         </div>
       </section>
@@ -167,7 +167,7 @@ async function save() {
                  :placeholder="clearAuth ? t('保存后清空') : profile?.id ? t('留空表示不修改') : t('可留空，走浏览器授权')" />
           <p v-if="clearAuth" class="pf-hint warn">{{ t('保存后删除，下次连接改为浏览器授权') }}</p>
           <p v-else-if="revealErr.auth" class="pf-hint warn">{{ revealErr.auth }}</p>
-          <p v-else class="pf-hint">{{ t('留空则走服务端授权：总览页给出登录链接，在浏览器里确认即可完成注册') }}</p>
+          <p v-else class="pf-hint">{{ t('留空则走浏览器授权') }}</p>
         </div>
 
         <div class="pf-field">
@@ -186,7 +186,7 @@ async function save() {
           <input class="input" :type="shownKey.api ? 'text' : 'password'" v-model="apiKey"
                  :disabled="clearApi"
                  :placeholder="clearApi ? t('保存后清空') : profile?.id ? t('留空表示不修改') : 'hskey-api-…'" />
-          <p v-if="clearApi" class="pf-hint warn">{{ t('保存后删除该 Key，设备管理、人员管理、密钥管理和 ACL 策略将不再显示') }}</p>
+          <p v-if="clearApi" class="pf-hint warn">{{ t('保存后删除该 Key，管理功能将不可用') }}</p>
           <p v-else-if="revealErr.api" class="pf-hint warn">{{ revealErr.api }}</p>
           <p v-else-if="keyHint === 'auth'" class="pf-hint warn">
             {{ t('这是节点注册用的 Auth Key，管理接口不接受；请填 {cmd} 生成的 Key', { cmd: 'headscale apikeys create' }) }}
@@ -194,7 +194,7 @@ async function save() {
           <p v-else-if="keyHint === 'shape'" class="pf-hint warn">
             {{ t('格式不正确：headscale 的管理 Key 以 {prefix} 开头，保存后会被服务端拒绝', { prefix: 'hskey-' }) }}
           </p>
-          <p v-else class="pf-hint">{{ t('填了可用 Key 才会显示设备管理、人员管理、密钥管理和 ACL 策略') }}</p>
+          <p v-else class="pf-hint">{{ t('填了可用 Key 才显示服务端管理') }}</p>
         </div>
       </section>
 
@@ -203,7 +203,7 @@ async function save() {
         <div class="pf-inline" style="padding-top:0;border-top:0">
           <div style="min-width:0">
             <span class="pf-switch-title">{{ t('服务端用自签证书') }}</span>
-            <p class="pf-hint" style="margin-top:4px">{{ t('地址是 https、证书不是公网 CA 签的，就打开') }}</p>
+            <p class="pf-hint" style="margin-top:4px">{{ t('自签证书时打开') }}</p>
           </div>
           <button class="switch" :class="{ on: selfSigned }" @click="selfSigned = !selfSigned"></button>
         </div>
@@ -212,7 +212,7 @@ async function save() {
           <textarea class="input mono" rows="4" v-model="caCert"
                     placeholder="-----BEGIN CERTIFICATE-----"></textarea>
           <p class="pf-hint">
-            {{ t('贴了只认这份 CA；留空就不校验证书，能连上但挡不住中间人。caddy 的 CA 在 {caddy}，mkcert 的用 {mkcert} 找。', { caddy: '~/.local/share/caddy/pki/authorities/local/root.crt', mkcert: 'mkcert -CAROOT' }) }}
+            {{ t('只信任这份 CA；留空则不校验证书。caddy 的 CA 在 {caddy}，mkcert 用 {mkcert} 找。', { caddy: '~/.local/share/caddy/pki/authorities/local/root.crt', mkcert: 'mkcert -CAROOT' }) }}
           </p>
         </div>
       </section>

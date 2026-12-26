@@ -247,10 +247,10 @@ watchEffect(() => {
 <template>
   <div class="mtx">
     <div v-if="!peers.length" class="mtx-empty">
-      {{ t('还没有设备数据。连上服务端、有设备注册后会自动出现。') }}
+      {{ t('还没有设备数据') }}
     </div>
     <div v-else-if="!rows.length" class="mtx-empty">
-      {{ t('还没有成员或标签。有第一个成员后，这里会显示各自能访问哪些设备。') }}
+      {{ t('还没有成员或标签') }}
     </div>
 
     <template v-else>

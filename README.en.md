@@ -1,112 +1,131 @@
 # Weft · 云栈
 
-A desktop client for [Headscale](https://github.com/juanfont/headscale). The tsnet node runs inside the app process, so you do **not** install the Tailscale client. Once connected, Weft takes over the system network and ordinary tools reach your tailnet directly: `ssh`, `mysql`, `psql`, `redis-cli` all work against `100.x` and your subnet routes.
-
-macOS (Apple silicon and Intel in one package), Windows (x64 / ARM64) and Linux (x64 / ARM64, deb / rpm) installers are published on the [releases page](https://github.com/boothua-cloud/Weft-Desk/releases).
-
 [中文说明](README.md)
+
+A desktop client for [Headscale](https://github.com/juanfont/headscale) on Windows, macOS and Linux. It embeds a tsnet node in the app process, so no separate Tailscale client is needed. Once connected, it takes over the system network and tools like `ssh`, `mysql`, `psql` and `redis-cli` can reach `100.x` addresses and subnet routes directly.
 
 ![Overview](docs/screenshots/demo.gif)
 
-27 seconds: overview, apps, port forwarding, config transfer, file transfer, terminal, then device management, ACL policy and audit log in Settings.
-
-## Why another Headscale UI
-
-[Headplane](https://github.com/tale/headplane) and similar projects are web UIs that run **on the server**. They are good at what they do, but they do not answer the other half of the question: how does *this* machine get onto the tailnet, and how do you actually use it once it is there.
-
-Weft is the client side. It joins the network as a node and manages the server from the same window:
-
-- No separate `tailscale` binary, no `tailscaled` service, no account at Tailscale Inc.
-- Subnet routes and exit nodes handled by the app, so `ssh 10.1.2.3` works without thinking about it
-- A built-in SSH terminal, port forwarding and app bookmarks that already know the tailnet
-- One window for devices, users, routes, ACLs and keys instead of a separate web admin
-
 ## Features
 
-| Page | What it does |
-|---|---|
-| Overview | Connect / disconnect, local 100.x address, online peers, subnet routes, uptime, admin key, throughput graph, recent events |
-| Devices | Search and filter, register, approve pending nodes, add node, fill IP, rename, tag, expiry, bulk actions |
-| Subnet routes | Every advertised prefix, pending first, approve or revoke one by one or in bulk, exit nodes marked |
-| Users | Create, rename, delete, jump to a user's devices, bulk delete |
-| Pre-auth keys | Create, revoke, delete, bulk |
-| API keys | Create, revoke, delete, bulk, with prefix and last-used time |
-| ACL policy | Groups and tags, rule builder, permission matrix, source editor, validation, templates |
-| Apps | Bookmarks for internal web services, open in an in-app window or the system browser |
-| SSH terminal | Multi-tab, collapsible sidebar, remote file panel, jump host (`ssh -J` equivalent), host key changes blocked |
-| Port forwarding | Local port mapping and SOCKS5, listen scope, traffic counters, chains through a jump host |
-| Diagnostics | Self-check, per-peer link and port tests, latency graph, export a diagnostic bundle |
-| Audit log | Every write operation with time, target, result and the original error |
-
-The sidebar only keeps daily pages; diagnostics, audit and settings live in the window behind the gear icon. Closing the window hides it to the tray, the tunnel stays up.
+- **Overview**: connect / disconnect, local `100.x` address, online devices, subnet routes, live throughput, key expiry alerts
+- **Terminal**: multi-tab SSH, SFTP file panel, jump hosts, serial console, session recording
+- **Port forwarding**: local port mapping and SOCKS5
+- **File transfer**: send files between devices on the same account
+- **Apps**: bookmarks for internal web services, opened in an app window or the system browser
+- **Server management**: devices, users, subnet routes, pre-auth keys, API keys, ACL policy (form, permission matrix, source editor, templates, history)
+- **Diagnostics**: self-check, link and port tests, latency graph, audit log, redacted diagnostic bundle
+- **Settings**: multiple servers, custom CA, system proxy, tray, global shortcuts, Chinese / English UI
 
 ## Install
 
+Download the installer for your platform from [Releases](https://github.com/boothua-cloud/Weft-Desk/releases):
+
 | Platform | File |
 |---|---|
-| macOS (Apple silicon / Intel) | `weft-<version>-macos-universal.dmg` |
-| Windows x64 / ARM64 | `weft-<version>-windows-setup.exe` (installs per-user, no admin needed) |
-| Linux x64 / ARM64 | `weft_<version>-1_all.deb` (Ubuntu 24.04+) or `weft-<version>-linux-universal.rpm` |
+| macOS (Apple silicon / Intel) | `weft-<version>-macos-universal.dmg` or `.pkg` |
+| Windows (x64 / ARM64) | `weft-<version>-windows-setup.exe` |
+| Linux (x64 / ARM64) | `weft-<version>-linux-universal.run`, `.deb` or `.rpm` |
 
-One installer per platform, dual-architecture inside. Files named `*-update.zip` are intermediate artifacts for the built-in updater; ignore them when installing by hand.
-
-**The macOS build is not notarized** (no Apple Developer certificate yet). On first launch macOS will refuse to open it; right-click the app and choose *Open*, or run `xattr -dr com.apple.quarantine /Applications/云栈.app`. Windows shows a SmartScreen warning for the same reason.
-
-Windows needs one UAC prompt at first start, because creating the virtual adapter requires elevation. Install the kernel helper once in *Settings → Connection* and later starts go through a scheduled task at high privilege.
+- Each installer contains both architectures and picks the right one at install time.
+- Installing or auto-updating stops the running instance first, replaces the files, and reopens the app after an in-app update.
+- On Windows, the app installs per-user to `%LOCALAPPDATA%\Programs\Weft` without UAC. Install the kernel helper once under **Settings → Connection**; after that a scheduled task starts it elevated at login.
+- Files named `*-update.zip` are intermediate artifacts for the built-in updater; ignore them for manual installs.
 
 ## Quick start
 
-A three-step wizard appears on first launch: server address, two keys, test. All steps can be skipped; reopen it later with `⌘K` → "setup wizard".
+The first launch shows a three-step wizard: server address, two keys, connection test. It can be skipped and reopened later with `⌘K` → setup wizard.
 
-Manually:
+Manual setup:
 
-1. *Settings → Connection*, edit the server entry, enter the address
-2. Paste a pre-auth key, or leave it empty and authorise through the browser
-3. Paste an API key for the management pages
-4. Back on Overview, press *Connect*
+1. Open **Settings → Connection**, add or edit a server and enter the Headscale address
+2. Enter an Auth Key, or leave it empty to authorize through the browser
+3. Enter an API Key to enable server management
+4. Go back to Overview and click **Connect**
 
-The two keys are different:
+The two keys have different purposes:
 
 ```bash
-headscale preauthkeys create --user 1   # this machine joins the tailnet
-headscale apikeys create                # manage devices / users / routes
+# Join this machine to the tailnet
+headscale preauthkeys create --user 1
+
+# Manage devices, users, routes and ACLs
+headscale apikeys create
 ```
 
-## Status
+The full guide is in the app under **Settings → About → Help**.
 
-macOS and Windows have been tested end to end on real hardware. The Linux packages are verified against **Ubuntu 24.04 desktop** only: they link `webkit2gtk-4.1`, which is not in 22.04, so the `.deb` will complain about dependencies there.
+## Troubleshooting
 
-Builds are unsigned. Auto-update works inside the app; the update package is only checked against the published `SHA256SUMS`.
+- **Cannot connect**: check "last startup error" on the Overview status card. Usually the address is wrong or the Auth Key expired.
+- **Management pages missing**: the API Key is invalid or missing. Create one with `headscale apikeys create` and update it in **Settings → Connection**.
+- **ACL cannot be saved**: the server uses `policy.mode: file`, which is read-only. Switch it to `database` and restart Headscale.
+- **Blank in-app window**: the site uses a self-signed HTTPS certificate. Open it in the system browser, or trust your internal CA.
+- **Node logs**: run `weft --diag` in a terminal; lines starting with `[system]` come from tsnet.
 
-The interface is available in Chinese and English and follows the system language. Screenshots below are from the Chinese UI.
+## Platform support
 
-## Screenshots
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Architecture | arm64 + x86_64 | x64 + ARM64 | x64 + ARM64 |
+| Installer | dmg / pkg | setup.exe | .run / deb / rpm |
+| TUN device | `utunN` | WinTun | `/dev/net/tun` |
+| Elevation | `osascript` | UAC | `pkexec` / `sudo` |
+| Passwordless helper | LaunchDaemon | Scheduled task | systemd unit |
 
-| | |
-|---|---|
-| ![Devices](docs/screenshots/manage.png) | ![Routes](docs/screenshots/routes.png) |
-| ![ACL](docs/screenshots/acl-policy.png) | ![Apps](docs/screenshots/apps.png) |
-| ![Port forwarding](docs/screenshots/forwards.png) | ![Diagnostics](docs/screenshots/diagnose.png) |
+macOS and Windows have been tested end to end. The Linux deb / rpm packages target Ubuntu 24.04 (`webkit2gtk-4.1`); 22.04 will report missing dependencies. The ARM64 build is produced in CI and packaged together with x64.
 
 ## Build
 
-Go 1.24+, Node 20+, and [Wails v3](https://v3alpha.wails.io/).
+Requires Go 1.24+, Node 20+ and [Wails v3](https://v3alpha.wails.io/).
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-# macOS: build both architectures, lipo into a universal app, then dmg + zip
+# macOS: universal build, then dmg / pkg / update zip
 ./scripts/build-mac-universal.sh
 VERSION=<version> ./scripts/make-dmg.sh
+VERSION=<version> ./scripts/make-pkg.sh
 
-# Windows (wintun.dll must sit next to the exe, architecture must match)
+# Windows
 bash scripts/fetch-wintun.sh amd64
 wails3 build GOARCH=amd64 -tags devtools
 
-# Linux: deb + rpm
+# Linux (gtk3 required)
 bash scripts/build-linux.sh
+VERSION=<version> bash scripts/make-linux-installer.sh dist/weft_*_all.deb dist/weft-<version>-linux-universal.rpm
 ```
+
+- Windows builds take `GOARCH=amd64` or `GOARCH=arm64`; `wintun.dll` must sit next to the exe.
+- Linux builds require the `gtk3` tag and GTK3 + WebKitGTK 4.1.
+- CI is defined in `.github/workflows/build.yml` and runs on tags or manually.
+
+## Project layout
+
+```
+main.go               process entry: single instance, elevation, --diag
+assets.go             embedded frontend and icons
+internal/desktop      desktop shell, tray, WeftService bound to the frontend
+internal/engine       tunnel (WinTun / utun / TUN), kernel helper, routes
+internal/controlplane Headscale API client and offline cache
+internal/store        SQLite: config, bookmarks, forwards, policy history, audit
+internal/appsync      config sync between devices
+internal/sshterm      SSH terminal and SFTP
+internal/netio        port forwarding and SOCKS5
+internal/update       auto-update
+frontend/             Vue 3 + TypeScript UI
+```
+
+Packages depend only on `model`; runtime state is passed in through constructors. Platform-specific code uses `_windows.go`, `_darwin.go` and `_linux.go`. More detail is in [docs/notes.md](docs/notes.md).
+
+## Limitations
+
+- Headscale only; the Tailscale API and Taildrop are not supported
+- Does not take over DNS or provide MagicDNS resolution
+- Subnet routes must be approved on the server
+- In-app windows use the system WebView and cannot load browser extensions; use the system browser when you need them
+- On Windows, elevation applies to the whole process
 
 ## License
 
-MIT. Third-party notices in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[MIT](LICENSE). Third-party licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -17,6 +17,7 @@ import (
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/filexfer"
+	"github.com/boothua/weft/internal/firewall"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -65,7 +66,7 @@ func (s *WeftService) GetFileXfer() (string, error) {
 		st.Listening, st.Error = srv.State()
 	}
 	if st.Enabled {
-		st.Firewall = ensureInbound(st.Port)
+		st.Firewall = firewall.EnsureInbound(st.Port)
 	}
 	if eng != nil {
 		_, st.Self, _ = eng.Status()
@@ -252,7 +253,7 @@ func (s *WeftService) startXferServer() {
 		return
 	}
 	// 文件互传是另一个端口，规则也得单独放行；不开这个开关就不用加
-	ensureInbound(filexfer.Port)
+	firewall.EnsureInbound(filexfer.Port)
 	srv.Start(filexfer.Port)
 }
 

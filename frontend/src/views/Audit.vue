@@ -214,10 +214,7 @@ async function exportCSV() {
       </svg>
       <div class="chain-text">
         <b>{{ verify.ok ? t('校验通过，{n} 条记录首尾相接', { n: verify.total }) : t('链断在第 {n} 条', { n: verify.brokenAt }) }}</b>
-        <small v-if="verify.ok">
-          {{ t('每条都带着上一条的摘要，改动或删除任意一行都会在这里暴露') }}
-        </small>
-        <small v-else>
+        <small v-if="!verify.ok">
           {{ verify.reason }}
           <template v-if="verify.brokenTime"> · {{ fmtWhen(verify.brokenTime) }}</template>
         </small>
@@ -238,7 +235,7 @@ async function exportCSV() {
           <button class="btn primary sm" @click="saveRetention">{{ t('保存') }}</button>
         </div>
       </div>
-      <div class="ret-hint">{{ t('裁掉之前会把那条的摘要留下，链不会因此断开。改成更小的值以后立刻生效，只影响更早的记录。') }}</div>
+      <div class="ret-hint">{{ t('清理前的摘要会保留，链不会断；只影响更早的记录。') }}</div>
     </div>
 
     <div class="spread" style="margin-bottom:10px;flex-shrink:0;margin-top:12px">
@@ -376,7 +373,7 @@ async function exportCSV() {
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="1.4" stroke-linecap="round"><path d="M4 5h16M4 10h16M4 15h10M4 20h6"/></svg>
                 <b>{{ items.length ? t('没有符合条件的记录') : t('还没有操作记录') }}</b>
-                <span>{{ items.length ? t('换个关键字或时间范围试试') : t('改配置、动设备、存策略、问助手这些操作都会被记下来') }}</span>
+                <span v-if="items.length">{{ t('换个关键字或时间范围试试') }}</span>
               </div>
             </td>
           </tr>

@@ -174,7 +174,7 @@ onUnmounted(() => {
   <div class="fx-page">
     <header class="fx-head">
       <p class="fx-sub">
-        {{ t('走 tailnet 直连，不经过公网。只接收同一个账号的设备发来的文件。') }}
+        {{ t('只接收同一账号设备发来的文件，数据走 tailnet 直连。') }}
       </p>
       <div class="fx-head-actions">
         <button class="btn sm ghost" @click="openInbox">{{ t('打开收件目录') }}</button>
@@ -200,7 +200,7 @@ onUnmounted(() => {
           <span v-if="!p.same" class="fx-badge">{{ t('其他账号') }}</span>
         </button>
         <div v-if="!loading && !peers.length" class="fx-empty">
-          {{ t('隧道连上之后，这里会列出 tailnet 里的设备') }}
+          {{ t('隧道连上后这里会列出设备') }}
         </div>
       </aside>
 
@@ -242,7 +242,7 @@ onUnmounted(() => {
             <button v-if="items.length" class="btn sm ghost" @click="clearLog">{{ t('清空记录') }}</button>
           </div>
           <div v-if="!items.length" class="fx-empty pad">
-            {{ t('还没有传过文件。选中左边的设备，点「选文件发送」。') }}
+            {{ t('还没有传过文件') }}
           </div>
           <div v-else class="fx-rows">
             <div v-for="it in items" :key="it.id" class="fx-row" :class="{ bad: !it.ok }">
@@ -274,10 +274,10 @@ onUnmounted(() => {
             {{ t('隧道连上之后才会开始接收。') }}
           </template>
           <template v-else-if="!state?.enabled">
-            {{ t('当前不接收。别人发过来会直接失败，你自己发出去不受影响。') }}
+            {{ t('当前不接收文件；仍可向外发送。') }}
           </template>
           <template v-else>
-            {{ t('收件落在 {dir}，同名文件自动加序号，半截的传输不会出现在这里。', { dir: state?.inbox }) }}
+            {{ t('收件目录：{dir}；同名文件自动加序号。', { dir: state?.inbox }) }}
           </template>
         </p>
       </section>

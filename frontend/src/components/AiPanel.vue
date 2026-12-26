@@ -393,7 +393,7 @@ function close() {
           <span v-else class="ai-dot off"></span>
         </p>
         <p class="ai-p">
-          {{ t('填一把 DeepSeek 的 API Key。它只存在本机钥匙串，配置同步不会带走它，导出配置也看不到。') }}
+          {{ t('DeepSeek API Key，仅保存在本机钥匙串。') }}
         </p>
         <label class="ai-label">{{ t('API Key') }}</label>
         <input v-model="keyInput" class="ai-input" type="password" spellcheck="false"
@@ -411,13 +411,13 @@ function close() {
           <span>{{ t('允许助手动手') }}</span>
         </label>
         <p class="ai-tip">
-          {{ t('打开后它能执行命令，也能改应用书签、端口转发、终端主机和 ACL 策略。每一次动手都会先弹一张卡片，写着要做什么、有什么风险，你点了才生效。关掉就只读不改。') }}
+          {{ t('开启后可执行命令，或修改书签、转发、终端主机和 ACL；每次动手前都会先确认。') }}
         </p>
         <details class="ai-adv">
           <summary>{{ t('接口地址') }}</summary>
           <input v-model="baseInput" class="ai-input" spellcheck="false"
                  :placeholder="status?.baseUrl || 'https://api.deepseek.com'" />
-          <p class="ai-tip">{{ t('用中转或本地模型时改这里，要能走 OpenAI 兼容的 /chat/completions。') }}</p>
+          <p class="ai-tip">{{ t('OpenAI 兼容接口地址（/chat/completions）') }}</p>
         </details>
         <div class="ai-row">
           <button class="ai-btn primary" :disabled="saving" @click="saveSetup()">
@@ -433,9 +433,9 @@ function close() {
         <p v-if="testMsg" class="ai-tip strong">{{ testMsg }}</p>
         <div class="ai-note">
           <b>{{ t('数据怎么出去') }}</b>
-          <p>{{ t('只有你点发送时才会把问题发出去。查到的设备、策略、端口结果会先在本机去掉凭据再发，私钥、密码、token 一律拦下。') }}</p>
-          <p>{{ t('为你检查端口时，它会真的向那台设备发起一次 TCP 连接，和你在诊断页点一次检查一样。执行命令时，命令原文和它的输出都会记进审计日志。') }}</p>
-          <p>{{ t('对话只存在本机，不上传，也不用来训练。') }}</p>
+          <p>{{ t('只有点发送才会联网，外发前会移除凭据、私钥、密码和 token。') }}</p>
+          <p>{{ t('端口检查会真实发起一次 TCP 连接；命令执行记录会写入审计日志。') }}</p>
+          <p>{{ t('对话只保存在本机。') }}</p>
         </div>
       </div>
 
@@ -456,7 +456,7 @@ function close() {
       <!-- 空态 -->
       <div v-else-if="!messages.length" class="ai-empty">
         <p class="ai-lead">{{ t('问这台设备、这条规则、这次失败。') }}</p>
-        <p class="ai-sub">{{ t('它会自己去查设备、端口和策略，答完给出依据。需要跑命令时先问你，你点了才执行。') }}</p>
+        <p class="ai-sub">{{ t('会自行查询设备、端口和策略；执行命令前会先征得同意。') }}</p>
         <div class="ai-suggest">
           <button v-for="q in suggestions" :key="q" @click="send(q)">{{ q }}</button>
         </div>
@@ -524,7 +524,7 @@ function close() {
           <button v-if="lastAsked" class="ai-btn" @click="retry">{{ t('重试') }}</button>
         </div>
 
-        <p v-if="truncated" class="ai-tip">{{ t('回答到长度上限被截断了。可以追问「接着说」。') }}</p>
+        <p v-if="truncated" class="ai-tip">{{ t('回答超出长度上限，可追问「接着说」。') }}</p>
       </template>
     </div>
 

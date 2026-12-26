@@ -162,7 +162,7 @@ function fmtBytes(n?: number): string {
 <template>
   <div>
     <div class="spread" style="margin-bottom:14px">
-      <div class="faint" style="font-size:11.5px">{{ t('把本地端口映射到 tailnet 目标，外部工具连本机端口即可') }}</div>
+      <div class="faint" style="font-size:11.5px">{{ t('把本地端口映射到 tailnet 目标') }}</div>
       <div class="row">
         <button class="btn" :disabled="loading" @click="load">
           <span v-if="loading" class="spinner"></span>{{ loading ? t('刷新中…') : t('刷新') }}
@@ -178,7 +178,7 @@ function fmtBytes(n?: number): string {
         <span class="faint">|</span>
         <span style="font-size:11.5px">SOCKS5</span>
         <button class="switch" :class="{ on: view?.socksEnabled }" :disabled="view?.bind === '0.0.0.0'"
-                :title="view?.bind === '0.0.0.0' ? t('监听范围为「同网段可达」时不可开启：代理没有认证，同网段内任何人都能使用') : ''"
+                :title="view?.bind === '0.0.0.0' ? t('开放到同网段时不能开启 SOCKS：代理没有认证') : ''"
                 @click="setOptions({ socksEnabled: !view?.socksEnabled })"></button>
         <input class="input" type="number" style="width:90px" :value="view?.socksPort" @change="(e: any) => setOptions({ socksPort: Number(e.target.value) || 1080 })" />
         <span class="faint">|</span>
@@ -190,8 +190,8 @@ function fmtBytes(n?: number): string {
           <span style="font-size:11.5px">{{ t('监听范围') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
             {{ view?.bind === '0.0.0.0'
-              ? t('同网段的其他设备可以用本机 IP + 端口连进来；注意内网里谁都能访问')
-              : t('只有本机能连；想让同网段的设备访问就切到「同网段可达」') }}
+              ? t('监听所有网卡，同网段内均可访问')
+              : t('仅监听 127.0.0.1') }}
           </div>
         </div>
         <div class="row" style="gap:6px">
@@ -204,7 +204,7 @@ function fmtBytes(n?: number): string {
     </div>
 
     <div v-if="view && view.bind !== '0.0.0.0'" class="notice info" style="margin-bottom:14px">
-      {{ t('现在只在 {local} 上监听，只有本机能连。要让同网段的其他设备通过 {lan} 访问，把上面的「监听范围」切到「同网段可达」。', { local: '127.0.0.1', lan: t('本机IP:端口') }) }}
+      {{ t('当前仅监听 {local}。要让同网段访问，请切换到「同网段可达」。', { local: '127.0.0.1', lan: t('本机IP:端口') }) }}
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">
@@ -262,8 +262,8 @@ function fmtBytes(n?: number): string {
           <Pick v-model="viaModel" :options="viaOptions" />
           <div class="faint" style="font-size:10.5px;margin-top:5px">
             {{ form.viaHostId
-              ? t('目标地址由这台机器去连，填它内网里看到的地址就行')
-              : t('直连 tailnet：目标要能在 tailnet 上访问到') }}
+              ? t('由跳板机去连，填写它内网里的地址')
+              : t('直连 tailnet 目标') }}
           </div>
         </div>
         <div class="field"><label class="field-label">{{ t('目标地址') }}</label><input class="input mono" v-model="form.target" :placeholder="form.viaHostId ? '10.1.2.3' : '100.64.0.3'" /></div>

@@ -150,7 +150,7 @@ function approvePicked() {
   const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.list) })).join('\n')
   askConfirm({
     title: t('批准选中的 {n} 条路由？', { n }),
-    desc: t('{rows}\n\n只改服务端记录，路由器本机还要真的转发。', { rows: rowsText }),
+    desc: t('{rows}\n\n只修改服务端记录。', { rows: rowsText }),
     ok: t('批准'),
     tone: 'primary',
     action: async () => {
@@ -185,7 +185,7 @@ function revokePicked() {
   const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.drop) })).join('\n')
   askConfirm({
     title: t('撤销选中的 {n} 条路由？', { n }),
-    desc: t('{rows}\n\n撤销后这些网段从服务端路由表里移除，下次下发后客户端就访问不到了。', { rows: rowsText }),
+    desc: t('{rows}\n\n撤销后客户端将无法再访问这些网段。', { rows: rowsText }),
     ok: t('撤销'),
     tone: 'danger',
     action: async () => {
@@ -218,7 +218,7 @@ function approveAll() {
   const rowsText = [...byDev.values()].map((v) => t('{name}：{list}', { name: v.d.name, list: joinList(v.list) })).join('\n')
   askConfirm({
     title: t('批准 {n} 条子网路由？', { n }),
-    desc: t('{rows}\n\n批准后这些网段进入 tailnet 路由表，被 ACL 放行的人就能访问。只改服务端记录，路由器本机还要真的转发。', { rows: rowsText }),
+    desc: t('{rows}\n\n批准后，ACL 放行的设备即可访问这些网段。', { rows: rowsText }),
     ok: t('全部批准'),
     tone: 'primary',
     action: async () => {
@@ -258,7 +258,7 @@ async function copyRemoveCmd() {
 <template>
   <div>
     <div class="faint" style="font-size:11.5px;margin-bottom:12px;line-height:1.8">
-      {{ t('这张表管的是服务端记录：哪些设备通告的路由被批准了。本机自己用哪台设备当出口、本机要发布哪些网段，在「设置 → 连接」里改，那里不需要管理 API Key。') }}
+      {{ t('服务端批准的子网路由。本机出口和发布网段在「设置 → 连接」里改。') }}
     </div>
 
     <div class="spread" style="margin-bottom:14px">
@@ -291,7 +291,7 @@ async function copyRemoveCmd() {
 
     <div v-if="skippedRoutes.length" class="notice info" style="margin-bottom:14px">
       <div style="font-weight:600">
-        {{ t('本机有 {n} 段路由没装上，这些网段会走本地直连。', { n: skippedRoutes.length }) }}
+        {{ t('本机有 {n} 段路由未安装，将走本地直连。', { n: skippedRoutes.length }) }}
       </div>
       <div v-for="s in shownSkipped" :key="s" class="mono" style="margin-top:5px">{{ s }}</div>
       <button v-if="skippedRoutes.length > 3" class="link-btn" style="margin-top:5px"
@@ -299,7 +299,7 @@ async function copyRemoveCmd() {
         {{ showAllSkipped ? t('收起') : t('展开全部 {n} 条', { n: skippedRoutes.length }) }}
       </button>
       <div style="margin-top:6px">
-        {{ t('这些网段本机自己就能直达，隧道里再装一份会把原有路由顶掉，所以跳过了。确实要走隧道，就让通告方换一段不重叠的网段。') }}
+        {{ t('与本机已有路由冲突，已跳过；要走隧道需换不重叠的网段。') }}
       </div>
     </div>
 
@@ -358,7 +358,7 @@ async function copyRemoveCmd() {
           </tr>
           <tr v-if="!rows.length">
             <td colspan="6" class="empty">
-              {{ t('没有设备通告子网路由。在路由器上跑一次 {cmd}，这里就会出现。', { cmd: 'tailscale up --advertise-routes=192.168.1.0/24' }) }}
+              {{ t('没有设备通告子网路由。路由器上执行 {cmd} 后出现。', { cmd: 'tailscale up --advertise-routes=192.168.1.0/24' }) }}
             </td>
           </tr>
         </tbody>
@@ -366,10 +366,10 @@ async function copyRemoveCmd() {
     </div>
 
     <div class="faint" style="font-size:10.5px;margin-top:10px;line-height:1.8">
-      {{ t('出口节点是 {cidr} 那条，批准之后别的设备才能拿它当出口。这里只改服务端记录，路由器有没有真的转发、本机有没有接受，去「连接诊断」看。', { cidr: '0.0.0.0/0' }) }}
+      {{ t('出口节点是 {cidr} 那条，批准后其他设备才能用它出口。是否生效看「连接诊断」。', { cidr: '0.0.0.0/0' }) }}
     </div>
     <div class="faint" style="font-size:10.5px;margin-top:4px;line-height:1.8">
-      {{ t('同一网段有多台设备通告时，服务端只让其中一台主用，其余标为备用，不会分担流量。') }}
+      {{ t('同网段多台设备通告时，只有主用那台转发流量。') }}
     </div>
 
     <!-- 待批准行右侧「说明」打开的提示。不能删除是服务端的模型决定的，
@@ -382,7 +382,7 @@ async function copyRemoveCmd() {
           <span class="mono">{{ helpFor.prefix }}</span> · {{ helpFor.dev.name }}
         </div>
         <p class="help-p">
-          {{ t('服务端只记录批准了哪些网段，网段本身由设备通告。设备还在通告，这一行就会一直留在这张表里；撤销只会把状态退回待批准。') }}
+          {{ t('服务端只记录批准状态，网段由设备通告。设备仍在通告时这行会保留；撤销只把状态退回待批准。') }}
         </p>
         <p class="help-p">{{ t('要让这一行消失，需要在这台设备上停止通告这一段：') }}</p>
         <div class="cmd-box">
@@ -390,7 +390,7 @@ async function copyRemoveCmd() {
           <button class="link-btn" @click="copyRemoveCmd">{{ t('复制') }}</button>
         </div>
         <p class="help-note">
-          {{ t('要停掉全部通告用 weft routes set --clear。设备上装的是 tailscale 时用 tailscale set --advertise-routes=。改完等节点下次上报，这张表自动更新。') }}
+          {{ t('停掉全部通告：weft routes set --clear（tailscale：tailscale set --advertise-routes=）') }}
         </p>
         <div class="row" style="justify-content:flex-end;margin-top:18px">
           <button class="btn" @click="helpFor = null">{{ t('关闭') }}</button>

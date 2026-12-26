@@ -35,8 +35,12 @@ rm -f "$ZIP"
 ( cd release && ditto -c -k --norsrc --keepParent "${APP}.app" "$(basename "$ZIP")" )
 echo "已生成 $ZIP"
 
+# 背景图按 Finder 里图标的位置画（两个图标中心 y=164，箭头在它们之间），
+# 挂载出来的安装盘和 .dmg 文件本身也换成品牌图标，不再是系统默认的白色磁盘。
 wails3 tool package --format dmg --name "$APP" --out release \
   --background build/darwin/dmg-background.png \
+  --volume-icon build/darwin/icon.icns \
+  --file-icon build/darwin/dmg-file-icon.icns \
   --window-width 540 --window-height 380
 mv "release/${APP}.dmg" "$SRC"
 rm -rf "release/${APP}.app"

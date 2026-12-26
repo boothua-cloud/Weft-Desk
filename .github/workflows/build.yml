@@ -6,7 +6,7 @@ name: build
 #   windows → windows-latest 一个 job 编两个架构，出通用的 setup.exe
 #   macos   → macos-15（arm64），两个架构分别编译再用 lipo 合成 universal 包
 #
-# 发布页只放安装包：dmg、setup.exe、deb、rpm。便携 zip、AppImage、tar.gz
+# 发布页只放安装包：dmg、pkg、setup.exe、run、deb、rpm。便携 zip、AppImage、tar.gz
 # 这类解压即用的形态一律不出，用户不用在七八个文件里挑。唯一的例外是
 # 自动更新用的中间产物（Windows 的 *-update.zip、macOS 的 *.zip），
 # 框架替换文件时只认它们，尺寸也小，说明里标了「手动安装不用管」。
@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.2.1
+  APP_VERSION: 1.2.2
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
@@ -174,12 +174,19 @@ jobs:
               *) mv "$f" "dist/weft-${VER}-linux-universal.rpm" ;;
             esac
           done
-          ls -la dist/
+
+          # 品牌化的终端自解压安装程序（自动停旧版、选 deb/rpm、装完拉起新版）
+          mkdir -p release
+          VERSION="$VER" bash scripts/make-linux-installer.sh \
+            dist/weft_*_all.deb "dist/weft-${VER}-linux-universal.rpm"
+          ls -la dist/ release/
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux-package
-          path: dist/*
+          path: |
+            dist/*
+            release/*.run
           if-no-files-found: error
 
   windows:
@@ -291,7 +298,8 @@ jobs:
       - name: 打通用安装包
         # 两个架构的 exe 和 wintun.dll 都塞进同一个安装程序，运行时按
         # 本机原生架构挑一份装（wails_tools.nsh 的 IsNativeAMD64/ARM64）。
-        # 装到 %LOCALAPPDATA%\Programs\Weft，per-user 免 UAC；
+        # 装到 %LOCALAPPDATA%\Programs\Weft（per-user）；安装程序本身要求管理员
+        # 授权一次，在安装阶段注册登录自启任务，之后打开不再弹 UAC。
         # NSIS 的 VIProductVersion 只认 x.y.z 四段数字，预览版 tag 带连字符
         # 就不注入版本，用 project.nsi 里的默认值。
         shell: pwsh
@@ -301,8 +309,7 @@ jobs:
             "/DARG_WAILS_ARM64_BINARY=$PWD\bin\weft-arm64.exe",
             "/DWINTUN_AMD64_DLL=$PWD\bin\wintun-amd64.dll",
             "/DWINTUN_ARM64_DLL=$PWD\bin\wintun-arm64.dll",
-            "/DWAILS_INSTALL_SCOPE=user",
-            "/DREQUEST_EXECUTION_LEVEL=user"
+            "/DWAILS_INSTALL_SCOPE=user"
           )
           if ($env:VER -match '^\d+\.\d+\.\d+$') { $defines += "/DINFO_PRODUCTVERSION=$env:VER" }
           Push-Location build\windows\nsis
@@ -360,6 +367,9 @@ jobs:
           ./scripts/build-mac-universal.sh
 
           VERSION="$VER" ./scripts/make-dmg.sh
+          # 带品牌欢迎页 / 完成页的 .pkg：preinstall 自动结束运行中的旧版，
+          # 应用内更新也优先用它（装完自动重新拉起）
+          VERSION="$VER" bash scripts/make-pkg.sh
 
       - uses: actions/upload-artifact@v4
         with:
@@ -368,6 +378,7 @@ jobs:
           # 自动更新只认那个（框架不会挂载 dmg），漏了它 mac 就没法更新。
           path: |
             release/*.dmg
+            release/*.pkg
             release/*-macos-universal.zip
           if-no-files-found: error
 
@@ -430,17 +441,21 @@ jobs:
 
           | 平台 | 文件 |
           |---|---|
-          | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg` |
+          | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg`（拖进「应用程序」）<br>`weft-*-macos-universal.pkg`（双击安装，自动替换旧版） |
           | Windows（x64 与 ARM64 同一个） | `weft-*-windows-setup.exe` |
-          | Linux 桌面（x64 与 ARM64 同一个） | `weft_*_all.deb`<br>`weft-*-linux-universal.rpm` |
+          | Linux 桌面（x64 与 ARM64 同一个） | `weft-*-linux-universal.run`（自解压安装程序）<br>`weft_*_all.deb`<br>`weft-*-linux-universal.rpm` |
           | 服务器 / 容器（x64 与 ARM64 同一个） | `weft-node_*_all.deb`<br>`weft-node-*-linux-universal.rpm` |
 
           每个平台只有一个安装包，都是「通用包」：里面同时有 x64 和 ARM64 两份二进制，
           装的时候按机器自动挑，不用先查自己是什么架构。代价是体积大一点。
 
+          macOS 的 `.pkg` 和 Linux 的 `.run` 安装前会自动关闭正在运行的旧版云栈，再替换成新版；
+          Windows 安装包在安装 / 卸载段也会先停掉旧实例。用 `.dmg` 手动拖拽时建议先退出云栈。
+
           桌面版装完从菜单启动，装好之后应用会自己检查更新，在「设置 → 关于」里
-          下载新版即可。发布里的 `*-update.zip` / `*-macos-universal.zip` 是自动更新
-          专用的中间产物，手动安装不用管它们。
+          下载新版即可：下载并校验完安装包后会自动关闭云栈、安装新版并重新打开，
+          不需要手动退出或拖拽。发布里的 `*-update.zip` / `*-macos-universal.zip` 是
+          自动更新专用的中间产物，手动安装不用管它们。
 
           ## 服务器版
 

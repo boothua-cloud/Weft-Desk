@@ -1,13 +1,13 @@
 //go:build windows
 
-package desktop
+package firewall
 
 // Windows 的防火墙默认把「没有放行规则的入站端口」整包丢掉，且不回 RST。
 // 从对端看就是一直超时：和「那台设备没开同步」的症状一模一样，可本机界面
 // 上明明写着「正在监听」。云栈在 Windows 上本来就以管理员权限运行（建虚拟
 // 网卡要），所以这里直接替用户把规则加好，不用他再去防火墙界面里翻。
 //
-// 只放行云栈自己监听的那两个端口，不按程序放行全部：规则按端口写，
+// 只放行云栈自己监听的那几个端口，不按程序放行全部：规则按端口写，
 // 升级换了安装位置也照样有效，不像 program= 那条路径一改就失效。
 
 import (
@@ -35,9 +35,44 @@ var fwPortState = struct {
 	note map[int]string
 }{done: map[int]bool{}, note: map[int]string{}}
 
-// ensureInbound 确保 port 有入站放行规则，返回给界面看的说明（空表示没问题）。
-// 非 Windows 上永远返回空串，所以调用方不用分平台。
-func ensureInbound(port int) string {
+// fwICMPRuleName 放行入站 ICMPv4 Echo Request。Windows 防火墙默认拦截
+// 别人 ping 本机（入站回显请求），表现为本机能 ping 通外面对端，对端
+// ping 本机却超时。命名同样带 WeftInbound- 前缀，卸载清理时按前缀一并删掉。
+const fwICMPRuleName = "WeftInbound-ICMPv4"
+
+var fwICMPState struct {
+	sync.Once
+	note string
+}
+
+// EnsureICMPInbound 确保 Windows 防火墙放行入站 ping。只尝试一次。
+func EnsureICMPInbound() string {
+	fwICMPState.Do(func() {
+		if _, err := netsh("advfirewall", "firewall", "show", "rule", "name="+fwICMPRuleName); err == nil {
+			return
+		}
+		out, err := netsh("advfirewall", "firewall", "add", "rule",
+			"name="+fwICMPRuleName, "dir=in", "action=allow", "protocol=icmpv4:8,any",
+			"profile=any", "enable=yes")
+		if err == nil {
+			log.Printf("[fw] 已在 Windows 防火墙上放行 ICMPv4 Echo Request（允许其它设备 ping 本机）")
+			return
+		}
+		if strings.Contains(out, "需要提升") || strings.Contains(strings.ToLower(out), "elevat") {
+			fwICMPState.note = lang.F("Windows 防火墙没放行 ICMP：当前不是管理员，其它设备 ping 不通本机")
+		} else {
+			if out == "" {
+				out = err.Error()
+			}
+			fwICMPState.note = lang.F("Windows 防火墙没放行 ICMP：%s", out)
+		}
+		log.Printf("[fw] 放行 ICMP 失败: %s", fwICMPState.note)
+	})
+	return fwICMPState.note
+}
+
+// EnsureInbound 确保 port 有入站放行规则，返回给界面看的说明（空表示没问题）。
+func EnsureInbound(port int) string {
 	if port <= 0 {
 		return ""
 	}
@@ -59,6 +94,13 @@ func ensureInbound(port int) string {
 	fwPortState.Unlock()
 	return note
 }
+
+// EnsureInboundElevated 在 Windows 上等同于 EnsureInbound：程序本身就是
+// 管理员（登录任务拉起），改端口时同步调用即可。
+func EnsureInboundElevated(port int) string { return EnsureInbound(port) }
+
+// RunPrivilegedAction 在 Windows 上没有隐藏提权参数（提权走登录任务那一套）。
+func RunPrivilegedAction() (bool, int) { return false, 0 }
 
 func allowInbound(port int) string {
 	if hasFirewallRule(port) {

@@ -29,9 +29,9 @@ const connecting = ref(false)
 
 const titles = [t('服务端地址'), t('两把钥匙'), t('连通检查')]
 const leads = [
-  t('填 Headscale 的地址，通常长这样：https://headscale.公司.com 。不知道就问管理员。'),
-  t('都可以先跳过。管理 Key 决定能不能看到设备、人员和策略；注册 Key 只影响本机怎么入网。'),
-  t('先确认这个地址真的连得上。连不上也不用重来，可以在左下角的设置里改。'),
+  t('填 Headscale 的服务地址'),
+  t('两把钥匙都可留空：管理 Key 用于服务端管理，注册 Key 用于本机入网'),
+  t('确认地址能连上'),
 ]
 
 const plainHTTP = computed(() => /^http:\/\//i.test(baseURL.value.trim()))
@@ -141,7 +141,7 @@ async function connect() {
                  placeholder="https://headscale.example.com"
                  @keyup.enter="next" />
           <p v-if="plainHTTP" class="wiz-hint warn">
-            {{ t('明文 http：管理 Key 会以请求头的形式在网络上直传，只在完全可信的内网里这么填。') }}
+            {{ t('明文 http：管理 Key 会以请求头明文传输，仅限可信内网') }}
           </p>
         </div>
 
@@ -153,7 +153,7 @@ async function connect() {
         <div class="wiz-row">
           <div style="min-width:0">
             <span class="wiz-switch-title">{{ t('服务端用自签证书') }}</span>
-            <p class="wiz-hint">{{ t('先跳过校验。有 CA 的话保存后去「连接设置」里贴，只认那一份') }}</p>
+            <p class="wiz-hint">{{ t('跳过证书校验；有 CA 可保存后到「连接设置」填写') }}</p>
           </div>
           <button class="switch" :class="{ on: selfSigned }" @click="selfSigned = !selfSigned"></button>
         </div>
@@ -164,7 +164,7 @@ async function connect() {
           <label class="field-label">{{ t('管理 API Key') }} <span class="wiz-en">{{ t('可选') }}</span></label>
           <input class="input mono" v-model="apiKey" placeholder="hskey-api-…" @keyup.enter="next" />
           <p class="wiz-hint">
-            {{ t('服务端上执行 {cmd} 生成，{prefix} 开头。填了才会出现设备管理、人员管理、授权 Key 和 ACL 策略', { cmd: 'headscale apikeys create', prefix: 'hskey-' }) }}
+            {{ t('服务端执行 {cmd} 生成，{prefix} 开头；留空则没有管理功能', { cmd: 'headscale apikeys create', prefix: 'hskey-' }) }}
           </p>
         </div>
 
@@ -172,7 +172,7 @@ async function connect() {
           <label class="field-label">{{ t('节点注册密钥') }} <span class="wiz-en">{{ t('Auth Key · 可选') }}</span></label>
           <input class="input mono" v-model="authKey" :placeholder="t('留空就走浏览器授权')" @keyup.enter="next" />
           <p class="wiz-hint">
-            {{ t('留空也能用：总览页会给一个登录链接，在浏览器里点确认就完成入网。 服务端如果关掉了网页登录，再来这里填') }} <code>headscale preauthkeys create</code> {{ t('生成的 Key') }}
+            {{ t('留空则走浏览器授权') }}
           </p>
         </div>
       </section>
@@ -184,10 +184,7 @@ async function connect() {
             <b>{{ testing ? t('正在测试服务端…') : testOk ? t('服务端可达') : t('连不上这个地址') }}</b>
             <button class="btn sm" style="margin-left:auto" :disabled="testing" @click="test">{{ t('重测') }}</button>
           </div>
-          <p class="wiz-check-text">{{ testText || (testing ? t('稍等，正在握手…') : '') }}</p>
-          <p v-if="!testing && !testOk" class="wiz-hint">
-            {{ t('地址写错、证书不对、或者服务端没起来，都会卡在这里。可以先跳过，去左下角的设置里慢慢改。') }}
-          </p>
+          <p class="wiz-check-text">{{ testText || (testing ? t('正在握手…') : '') }}</p>
         </div>
 
         <div class="wiz-summary">
