@@ -1,8 +1,7 @@
 package cli
 
-// 自建更新源（官网 / RustFS 公共桶）的静态清单：服务器版 `weft upgrade`
-// 先读它，读不到再回落 GitHub。清单格式和桌面版一致，见
-// scripts/gen-update-manifest.py。
+// 自建更新源的静态清单：服务器版 `weft upgrade` 先读它，读不到再回落
+// GitHub。清单格式和桌面版一致，见 scripts/gen-update-manifest.py。
 
 import (
 	"context"

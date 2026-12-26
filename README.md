@@ -19,7 +19,7 @@ Headscale 的桌面客户端，支持 Windows、macOS 和 Linux。内置 tsnet �
 
 ## 安装
 
-从 [Releases](https://github.com/boothua-cloud/Weft-Desk/releases) 下载对应平台的安装包：
+从 [官网](https://boothua.cn/weft/) 或 [Releases](https://github.com/boothua-cloud/Weft-Desk/releases) 下载对应平台的安装包：
 
 | 平台 | 文件 |
 |---|---|

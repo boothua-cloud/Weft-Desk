@@ -74,10 +74,11 @@ Windows 注意点：
 
 ## 更新源与同步
 
-- GitHub Actions 的 `release` job 发完 Release 后，`sync-rustfs` job 把附件传到 RustFS 的 `releases/<版本>/`，并生成 `latest.json`（正式版）和 `preview.json`（含预览版）；清单格式见 `scripts/gen-update-manifest.py`
-- 清单里的 `url` 用 `vars.WEFT_PUBLIC_BASE`（默认 `RUSTFS_ENDPOINT/桶名`）拼出，附件按版本目录不可变，清单最后上传
-- RustFS 相关配置放在仓库的 Variables / Secrets：`RUSTFS_ENDPOINT`、`RUSTFS_BUCKET`、`WEFT_PUBLIC_BASE`（可选）、`WEFT_SITE_URL`（可选）、`RUSTFS_ACCESS_KEY_ID`、`RUSTFS_SECRET_ACCESS_KEY`；没配齐时同步 job 跳过，不影响发版
-- 客户端更新优先读 `appinfo.UpdateBaseURL` 指向的自建清单，读不到再回退 GitHub；本地可用 `WEFT_UPDATE_MIRROR` 覆盖地址联调
+- 发布数据由 S3 兼容对象存储提供：`releases/<版本>/` 放安装包和 `SHA256SUMS`，根目录放 `latest.json`、`preview.json`、`CHANGELOG.md.gz`；官网是独立部署的静态站，只按相对路径读取这几项，不在本仓库
+- GitHub Actions 的 `release` job 发完 Release 后，`sync-rustfs` job 把附件传到 `releases/<版本>/`，并生成 `latest.json`（正式版）和 `preview.json`（含预览版）；清单格式见 `scripts/gen-update-manifest.py`，上传统一走 `scripts/upload-rustfs.py`
+- 清单里的 `url` 用 `WEFT_PUBLIC_BASE` 拼出，`releaseUrl` 指向 `<站点>/changelog.html#v<版本>`；附件按版本目录不可变，清单最后上传
+- 仓库不写死端点、桶名和站点地址：CI 从 Variables `RUSTFS_ENDPOINT`、`RUSTFS_BUCKET`、`WEFT_PUBLIC_BASE`、`WEFT_SITE_URL` 读取，密钥只放 Secrets `RUSTFS_ACCESS_KEY_ID`、`RUSTFS_SECRET_ACCESS_KEY`；没配齐时同步 job 跳过，不影响发版
+- 客户端更新优先读 `appinfo.UpdateBaseURL`，读不到再回退 GitHub；本地可用 `WEFT_UPDATE_MIRROR` 覆盖地址联调
 - 桌面版和服务器版 `weft upgrade` 都优先读清单；清单里每个附件带 sha256，下载后校验通过才安装
 
 ## 构建注意

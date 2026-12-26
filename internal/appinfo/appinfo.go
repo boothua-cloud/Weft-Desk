@@ -49,7 +49,7 @@ const UpdateRepo = "boothua-cloud/Weft-Desk"
 // UpdateBaseURL 是自建发布源（官网 / RustFS 公共桶）的根地址，末尾不带 /。
 // 清单位于 <base>/latest.json、<base>/preview.json，安装包位于
 // <base>/releases/<版本>/<文件名>。留空表示只用 GitHub。
-const UpdateBaseURL = ""
+const UpdateBaseURL = "https://boothua.cn/weft"
 
 // UpdateMirror 返回本次运行实际使用的自建源根地址：环境变量
 // WEFT_UPDATE_MIRROR 可在本地联调时覆盖编译进二进制的 UpdateBaseURL。
