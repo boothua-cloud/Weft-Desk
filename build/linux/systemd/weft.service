@@ -1,6 +1,6 @@
 [Unit]
 Description=云栈 无界面节点
-Documentation=https://github.com/boothua-cloud/Weft-Desk
+Documentation=https://boothua.cn/weft/
 After=network-online.target
 Wants=network-online.target
 

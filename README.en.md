@@ -19,7 +19,7 @@ A desktop client for [Headscale](https://github.com/juanfont/headscale) on Windo
 
 ## Install
 
-Download the installer for your platform from the [official site](https://boothua.cn/weft/) or [Releases](https://github.com/boothua-cloud/Weft-Desk/releases):
+Download the installer for your platform from the [official site](https://boothua.cn/weft/); if it is unreachable, use [GitHub Releases](https://github.com/boothua-cloud/Weft-Desk/releases) as a fallback:
 
 | Platform | File |
 |---|---|

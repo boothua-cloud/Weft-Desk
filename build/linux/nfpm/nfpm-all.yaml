@@ -20,7 +20,7 @@ description: |-
   云栈 —— 桌面客户端（amd64 + arm64 通用包）。
   节点跑在应用进程内，接管系统网络后 ssh / mysql / psql 等外部工具可直接访问内网与远端设备。
 vendor: "Joey"
-homepage: "https://github.com/boothua-cloud/Weft-Desk"
+homepage: "https://boothua.cn/weft/"
 release: "1"
 
 contents:

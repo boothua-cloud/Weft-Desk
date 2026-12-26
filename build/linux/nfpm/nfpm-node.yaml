@@ -19,7 +19,7 @@ description: |-
   不带界面、不依赖 GTK / WebKit，解压即可运行；装包后已配好 systemd 服务。
   weft serve 在后台维护隧道，status / forward / send 等命令通过本机控制接口操作。
 vendor: "Joey"
-homepage: "https://github.com/boothua-cloud/Weft-Desk"
+homepage: "https://boothua.cn/weft/"
 release: "1"
 
 # 桌面版已经占了这个名字，两者不能共存：都会接管 TUN，互相踩路由

@@ -18,6 +18,7 @@ func TestLatestFromMirror(t *testing.T) {
 			"tag":        "v1.3.0",
 			"version":    "1.3.0",
 			"prerelease": false,
+			"releaseUrl": "https://weft.example.com/changelog.html#v1.3.0",
 			"assets": []map[string]any{
 				{"name": "weft-node_1.3.0-1_all.deb", "url": "http://dl.example.com/weft-node_1.3.0-1_all.deb", "size": 1234, "sha256": strings.Repeat("ab", 32)},
 				{"name": "weft-node-1.3.0-linux-universal.rpm", "url": "http://dl.example.com/weft-node-1.3.0-linux-universal.rpm", "size": 2345, "sha256": "bad"},
@@ -36,6 +37,9 @@ func TestLatestFromMirror(t *testing.T) {
 	}
 	if rel.Tag != "v1.3.0" || len(rel.Assets) != 2 {
 		t.Fatalf("转换结果不对：%+v", rel)
+	}
+	if rel.HTMLURL != "https://weft.example.com/changelog.html#v1.3.0" {
+		t.Fatalf("发布页地址没带上：%q", rel.HTMLURL)
 	}
 	if rel.Assets[0].URL != "http://dl.example.com/weft-node_1.3.0-1_all.deb" || rel.Assets[0].Digest != "sha256:"+strings.Repeat("ab", 32) {
 		t.Fatalf("附件字段不对：%+v", rel.Assets[0])

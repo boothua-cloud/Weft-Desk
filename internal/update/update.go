@@ -454,8 +454,16 @@ func (m *Manager) statusSnapshot() UpdateStatus {
 	return st
 }
 
-// OpenReleasePage 用系统浏览器打开发布页。
+// OpenReleasePage 用系统浏览器打开发布页：优先官网的更新记录，并按当前
+// （或刚查到的新版）版本定位到对应小节；没配官网时才退回 GitHub。
 func (m *Manager) OpenReleasePage() error {
+	if site := strings.TrimRight(appinfo.WebsiteURL, "/"); site != "" {
+		ver := strings.TrimPrefix(appinfo.Version, "v")
+		if rel := m.releaseSnapshot(); rel != nil && rel.Version != "" {
+			ver = strings.TrimPrefix(rel.Version, "v")
+		}
+		return openURL(site + "/changelog.html#v" + ver)
+	}
 	url := "https://github.com/" + appinfo.UpdateRepo + "/releases/latest"
 	if rel := m.releaseSnapshot(); rel != nil {
 		if u := releaseHTMLURL(rel); u != "" {

@@ -94,10 +94,14 @@ func fetchManifest(ctx context.Context, base string, preview bool) (*mirrorManif
 	return &m, nil
 }
 
-// manifestReleaseURL 取发布页地址：清单没写时退回到 GitHub 对应 tag 的页面。
+// manifestReleaseURL 取发布页地址：清单没写时退回官网更新记录对应小节，
+// 官网也没配才退回 GitHub。
 func manifestReleaseURL(m *mirrorManifest) string {
 	if strings.TrimSpace(m.ReleaseURL) != "" {
 		return m.ReleaseURL
+	}
+	if site := strings.TrimRight(appinfo.WebsiteURL, "/"); site != "" {
+		return site + "/changelog.html#" + m.Tag
 	}
 	return "https://github.com/" + appinfo.UpdateRepo + "/releases/tag/" + m.Tag
 }

@@ -12,12 +12,15 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/boothua/weft/internal/appinfo"
 )
 
 type mirrorManifest struct {
 	Tag        string        `json:"tag"`
 	Version    string        `json:"version"`
 	Prerelease bool          `json:"prerelease"`
+	ReleaseURL string        `json:"releaseUrl"`
 	Assets     []mirrorAsset `json:"assets"`
 }
 
@@ -66,7 +69,12 @@ func latestFromMirror(base string, includePre bool) (ghRelease, error) {
 	if len(m.Assets) == 0 {
 		return ghRelease{}, fmt.Errorf("这次发布没有附件：%s", m.Tag)
 	}
-	r := ghRelease{Tag: m.Tag, Prerelease: m.Prerelease}
+	r := ghRelease{Tag: m.Tag, Prerelease: m.Prerelease, HTMLURL: strings.TrimSpace(m.ReleaseURL)}
+	if r.HTMLURL == "" {
+		if site := strings.TrimRight(appinfo.WebsiteURL, "/"); site != "" {
+			r.HTMLURL = site + "/changelog.html#" + m.Tag
+		}
+	}
 	for _, a := range m.Assets {
 		asset := ghAsset{Name: a.Name, Size: a.Size, URL: a.URL}
 		if raw, err := hex.DecodeString(strings.ToLower(strings.TrimSpace(a.SHA256))); err == nil && len(raw) == 32 {

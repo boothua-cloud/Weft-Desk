@@ -81,6 +81,8 @@ Windows 注意点：
 - 仓库不写死端点、桶名和站点地址：CI 从 Variables `RUSTFS_ENDPOINT`、`RUSTFS_BUCKET` 读取必填项，可选 `WEFT_PUBLIC_BASE`、`WEFT_SITE_URL`；密钥只放 Secrets `RUSTFS_ACCESS_KEY_ID`、`RUSTFS_SECRET_ACCESS_KEY`；缺必填项时跳过同步并在日志里列出缺哪几项，不影响发版
 - 客户端更新优先读 `appinfo.UpdateBaseURL`，读不到再回退 GitHub；本地可用 `WEFT_UPDATE_MIRROR` 覆盖地址联调
 - 桌面版和服务器版 `weft upgrade` 都优先读清单；清单里每个附件带 sha256，下载后校验通过才安装
+- 发布页入口统一走 `appinfo.WebsiteURL` 的 `changelog.html#v<版本>`：桌面端关于页的「版本发布」、更新弹窗的「发布页」、服务器版 `weft upgrade` 输出的更新记录都指向官网，按当前或刚查到的新版本定位小节；`WebsiteURL` 为空才退回 GitHub
+- deb / rpm 包的 `homepage` 与 systemd 的 `Documentation` 也填官网地址
 
 ## 构建注意
 

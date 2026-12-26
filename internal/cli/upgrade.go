@@ -52,6 +52,7 @@ type ghRelease struct {
 	Tag        string    `json:"tag_name"`
 	Prerelease bool      `json:"prerelease"`
 	Draft      bool      `json:"draft"`
+	HTMLURL    string    `json:"html_url"`
 	Assets     []ghAsset `json:"assets"`
 }
 
@@ -102,6 +103,9 @@ func cmdUpgrade(args []string) error {
 	}
 
 	fmt.Fprintf(out, "当前 %s，最新 %s\n", appinfo.Version, strings.TrimPrefix(rel.Tag, "v"))
+	if rel.HTMLURL != "" {
+		fmt.Fprintf(out, "更新记录：%s\n", rel.HTMLURL)
+	}
 	if cur.ok && want.cmp(cur) <= 0 && !force {
 		fmt.Fprintln(out, "已经是最新，不用装。想重装加 --force")
 		return nil
@@ -123,7 +127,11 @@ func cmdUpgrade(args []string) error {
 	a, ok := pickAsset(rel.Assets, want, runtimeArch(), kind)
 	if !ok {
 		if kind == kindBinary {
-			return fmt.Errorf("这一版起只发 deb / rpm 了，裸装的没有包可换。按发布页的 weft-node 包重装一次，之后 `weft upgrade` 就能用")
+			site := "https://github.com/" + appinfo.UpdateRepo + "/releases"
+			if u := strings.TrimRight(appinfo.WebsiteURL, "/"); u != "" {
+				site = u + "/"
+			}
+			return fmt.Errorf("这一版起只发 deb / rpm 了，裸装的没有包可换。到 %s 下载 weft-node 包重装一次，之后 `weft upgrade` 就能用", site)
 		}
 		return fmt.Errorf("这次发布里没有适配 %s/%s 的包（%s）", runtimeArch(), kindName(kind), rel.Tag)
 	}

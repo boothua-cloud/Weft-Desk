@@ -46,10 +46,14 @@ const DefaultSyncPort = 4160
 // UpdateRepo 是 GitHub 发布源，"owner/repo" 形式。自建源不可用时回落到这里。
 const UpdateRepo = "boothua-cloud/Weft-Desk"
 
-// UpdateBaseURL 是自建发布源（官网 / RustFS 公共桶）的根地址，末尾不带 /。
+// WebsiteURL 是官网根地址：下载页、更新记录都在这里，关于页的「版本发布」
+// 也打开它。
+const WebsiteURL = "https://boothua.cn/weft"
+
+// UpdateBaseURL 是自建发布源（官网 / 对象存储公共桶）的根地址，末尾不带 /。
 // 清单位于 <base>/latest.json、<base>/preview.json，安装包位于
 // <base>/releases/<版本>/<文件名>。留空表示只用 GitHub。
-const UpdateBaseURL = "https://boothua.cn/weft"
+const UpdateBaseURL = WebsiteURL
 
 // UpdateMirror 返回本次运行实际使用的自建源根地址：环境变量
 // WEFT_UPDATE_MIRROR 可在本地联调时覆盖编译进二进制的 UpdateBaseURL。
