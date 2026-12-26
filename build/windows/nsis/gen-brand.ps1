@@ -1,9 +1,9 @@
 ﻿# Generates the branded bitmaps for the Windows installer wizard:
 #   brand\welcome.bmp  164x314  (welcome / finish page sidebar)
 #   brand\header.bmp   150x57   (page header strip)
-# Run from anywhere:  powershell -File build\windows\nsis\gen-brand.ps1 -Version 1.2.2
+# Run from anywhere:  powershell -File build\windows\nsis\gen-brand.ps1 -Version 1.2.3
 param(
-    [string]$Version = "1.2.2"
+    [string]$Version = "1.2.3"
 )
 
 Add-Type -AssemblyName System.Drawing

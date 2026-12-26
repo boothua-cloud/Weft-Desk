@@ -137,26 +137,34 @@ def main():
 
     fs = RustFS(args.endpoint, args.bucket, ak, sk)
     count = 0
+    failed = []
+    targets = []
     if args.assets_dir:
         prefix = args.assets_prefix.strip("/")
         if not prefix:
             sys.exit("--assets-prefix 不能为空")
         for path in sorted(Path(args.assets_dir).iterdir()):
-            if not path.is_file():
-                continue
-            key = f"{prefix}/{path.name}"
-            fs.upload(key, path, content_type_for(path.name))
-            print(f"200 {key} ({path.stat().st_size} bytes)")
-            count += 1
+            if path.is_file():
+                targets.append((f"{prefix}/{path.name}", path))
     for item in args.put:
         path = Path(item)
         if not path.is_file():
             print(f"跳过不存在的文件 {item}")
             continue
-        fs.upload(path.name, path, content_type_for(path.name))
-        print(f"200 {path.name} ({path.stat().st_size} bytes)")
+        targets.append((path.name, path))
+    for key, path in targets:
+        try:
+            fs.upload(key, path, content_type_for(path.name))
+        except Exception as exc:  # 单个文件失败不中断，清单仍要更新
+            detail = exc.read()[:300].decode("utf-8", "replace") if isinstance(exc, urllib.error.HTTPError) else str(exc)
+            print(f"FAIL {key}: {type(exc).__name__} {detail}")
+            failed.append(key)
+            continue
+        print(f"200 {key} ({path.stat().st_size} bytes)")
         count += 1
     print(f"已上传 {count} 个文件到 {args.bucket} ({args.endpoint})")
+    if failed:
+        sys.exit(f"{len(failed)} 个文件上传失败：{', '.join(failed)}")
 
 
 if __name__ == "__main__":
