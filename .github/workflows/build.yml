@@ -541,12 +541,12 @@ jobs:
 
   # 发布完成后把附件同步到自建对象存储（S3 兼容），并生成客户端读的
   # 静态清单：latest.json 指最新正式版，preview.json 指最新版（含预览版）。
-  # 端点和桶名不写进代码，全部由仓库 Variables / Secrets 提供：
-  #   vars.RUSTFS_ENDPOINT         S3 端点，必填，如 https://s3.example.com
-  #   vars.RUSTFS_BUCKET           桶名，必填（公共读）
-  #   vars.WEFT_PUBLIC_BASE        对外下载根地址，缺省用 端点/桶名
-  #   vars.WEFT_SITE_URL           站点地址，缺省同 WEFT_PUBLIC_BASE
-  #   secrets.RUSTFS_ACCESS_KEY_ID / secrets.RUSTFS_SECRET_ACCESS_KEY
+  # 端点和桶名不写进代码，全部由仓库 Variables（或 Secrets，两处都读）提供：
+  #   RUSTFS_ENDPOINT         S3 端点，必填，如 https://s3.example.com
+  #   RUSTFS_BUCKET           桶名，必填（公共读）
+  #   WEFT_PUBLIC_BASE        对外下载根地址，缺省用 端点/桶名
+  #   WEFT_SITE_URL           站点地址，缺省同 WEFT_PUBLIC_BASE
+  #   RUSTFS_ACCESS_KEY_ID / RUSTFS_SECRET_ACCESS_KEY   放 Secrets
   # 必填项缺失时跳过并给出配置清单，附件仍留在 GitHub Release，不影响发版。
   # 补传旧版本或验证配置用 .github/workflows/sync-release.yml 手动触发。
   sync-rustfs:
@@ -560,26 +560,26 @@ jobs:
       - name: 检查同步配置
         id: cfg
         env:
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
-          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
-          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: |
           missing=""
           check() { [ -n "$2" ] || missing="$missing $1"; }
-          check "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
-          check "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+          check "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
+          check "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
           check "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
           check "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
           mark() { if [ -n "$2" ]; then echo "- $1：已配置"; else echo "- $1：未配置"; fi; }
           {
             echo "### 对象存储同步配置"
-            mark "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
-            mark "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
-            mark "Variables/WEFT_PUBLIC_BASE（可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
-            mark "Variables/WEFT_SITE_URL（可选）" "$WEFT_SITE_URL"
+            mark "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
+            mark "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
+            mark "WEFT_PUBLIC_BASE（Variables/Secrets，可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
+            mark "WEFT_SITE_URL（Variables/Secrets，可选）" "$WEFT_SITE_URL"
             mark "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
             mark "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -596,10 +596,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
-          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
-          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: bash scripts/sync-release.sh

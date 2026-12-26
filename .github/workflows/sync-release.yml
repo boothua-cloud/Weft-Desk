@@ -23,26 +23,26 @@ jobs:
       - name: 检查同步配置
         id: cfg
         env:
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
-          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
-          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: |
           missing=""
           check() { [ -n "$2" ] || missing="$missing $1"; }
-          check "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
-          check "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
+          check "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
+          check "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
           check "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
           check "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
           mark() { if [ -n "$2" ]; then echo "- $1：已配置"; else echo "- $1：未配置"; fi; }
           {
             echo "### 对象存储同步配置"
-            mark "Variables/RUSTFS_ENDPOINT" "$RUSTFS_ENDPOINT"
-            mark "Variables/RUSTFS_BUCKET" "$RUSTFS_BUCKET"
-            mark "Variables/WEFT_PUBLIC_BASE（可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
-            mark "Variables/WEFT_SITE_URL（可选）" "$WEFT_SITE_URL"
+            mark "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
+            mark "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
+            mark "WEFT_PUBLIC_BASE（Variables/Secrets，可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
+            mark "WEFT_SITE_URL（Variables/Secrets，可选）" "$WEFT_SITE_URL"
             mark "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
             mark "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -56,10 +56,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ inputs.tag }}
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
-          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
-          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
           RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
           RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: bash scripts/sync-release.sh
