@@ -159,7 +159,7 @@ func (m *Manager) Init() {
 type channelProvider struct {
 	stable  *github.Provider
 	preview *github.Provider
-	// mirror 是自建更新源根地址（官网 / RustFS 公共桶），为空时只用 GitHub。
+	// mirror 是自建更新源根地址（官网），为空时只用 GitHub。
 	mirror string
 	want   func() bool
 }

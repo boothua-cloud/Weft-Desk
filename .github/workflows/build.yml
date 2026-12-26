@@ -539,18 +539,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${GITHUB_REF_NAME}" --notes-file release-body.md
 
-  # 发布完成后把附件同步到自建对象存储（S3 兼容），并生成客户端读的
-  # 静态清单：latest.json 指最新正式版，preview.json 指最新版（含预览版）。
-  # 端点和桶名不写进代码，全部由仓库 Variables（或 Secrets，两处都读）提供：
-  #   RUSTFS_ENDPOINT         S3 端点，必填，如 https://s3.example.com
-  #   RUSTFS_BUCKET           桶名，必填（公共读）
-  #   WEFT_PUBLIC_BASE        对外下载根地址，缺省用 端点/桶名
-  #   WEFT_SITE_URL           站点地址，缺省同 WEFT_PUBLIC_BASE
-  #   RUSTFS_ACCESS_KEY_ID / RUSTFS_SECRET_ACCESS_KEY   放 Secrets
+  # 发布完成后把附件和更新清单同步到 CNB 公开仓库的 Release 附件。
+  # 端点和桶名不写进代码，仓库 Variables / Secrets 提供：
+  #   CNB_REPO                   CNB 仓库，owner/repo，必填（公开仓库）
+  #   CNB_TOKEN                  CNB 访问令牌，必填，放 Secrets（需 repo-release:rw）
+  #   WEFT_PUBLIC_BASE           官网下载根地址，可选，用于拼更新记录链接
+  #   WEFT_SITE_URL              官网地址，可选，默认同 WEFT_PUBLIC_BASE
   # 必填项缺失时跳过并给出配置清单，附件仍留在 GitHub Release，不影响发版。
   # 补传旧版本或验证配置用 .github/workflows/sync-release.yml 手动触发。
-  sync-rustfs:
-    name: sync-rustfs
+  sync-cnb:
+    name: sync-cnb
     needs: [release]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
@@ -560,32 +558,26 @@ jobs:
       - name: 检查同步配置
         id: cfg
         env:
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          CNB_REPO: ${{ vars.CNB_REPO || secrets.CNB_REPO }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
           WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
-          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
-          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: |
           missing=""
           check() { [ -n "$2" ] || missing="$missing $1"; }
-          check "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
-          check "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
-          check "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
-          check "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
+          check "CNB_REPO（Variables/Secrets）" "$CNB_REPO"
+          check "CNB_TOKEN（Secrets）" "$CNB_TOKEN"
           mark() { if [ -n "$2" ]; then echo "- $1：已配置"; else echo "- $1：未配置"; fi; }
           {
-            echo "### 对象存储同步配置"
-            mark "RUSTFS_ENDPOINT（Variables/Secrets）" "$RUSTFS_ENDPOINT"
-            mark "RUSTFS_BUCKET（Variables/Secrets）" "$RUSTFS_BUCKET"
-            mark "WEFT_PUBLIC_BASE（Variables/Secrets，可选，缺省用端点+桶名）" "$WEFT_PUBLIC_BASE"
+            echo "### CNB 同步配置"
+            mark "CNB_REPO（Variables/Secrets）" "$CNB_REPO"
+            mark "CNB_TOKEN（Secrets）" "$CNB_TOKEN"
+            mark "WEFT_PUBLIC_BASE（Variables/Secrets，可选）" "$WEFT_PUBLIC_BASE"
             mark "WEFT_SITE_URL（Variables/Secrets，可选）" "$WEFT_SITE_URL"
-            mark "Secrets/RUSTFS_ACCESS_KEY_ID" "$RUSTFS_ACCESS_KEY_ID"
-            mark "Secrets/RUSTFS_SECRET_ACCESS_KEY" "$RUSTFS_SECRET_ACCESS_KEY"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$missing" ]; then
             echo "缺少配置：$missing，跳过同步（附件仍在 GitHub Release 上）"
-            echo "::warning title=跳过对象存储同步::缺少配置：$missing"
+            echo "::warning title=跳过 CNB 同步::缺少配置：$missing"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -596,10 +588,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT || secrets.RUSTFS_ENDPOINT }}
-          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET || secrets.RUSTFS_BUCKET }}
+          CNB_REPO: ${{ vars.CNB_REPO || secrets.CNB_REPO }}
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
           WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL || secrets.WEFT_SITE_URL }}
-          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
-          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
         run: bash scripts/sync-release.sh

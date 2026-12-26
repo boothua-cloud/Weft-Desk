@@ -50,7 +50,7 @@ const UpdateRepo = "boothua-cloud/Weft-Desk"
 // 也打开它。
 const WebsiteURL = "https://boothua.cn/weft"
 
-// UpdateBaseURL 是自建发布源（官网 / 对象存储公共桶）的根地址，末尾不带 /。
+// UpdateBaseURL 是自建发布源（官网）的根地址，末尾不带 /。
 // 清单位于 <base>/latest.json、<base>/preview.json，安装包位于
 // <base>/releases/<版本>/<文件名>。留空表示只用 GitHub。
 const UpdateBaseURL = WebsiteURL

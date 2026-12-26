@@ -74,11 +74,12 @@ Windows 注意点：
 
 ## 更新源与同步
 
-- 发布数据由 S3 兼容对象存储提供：`releases/<版本>/` 放安装包和 `SHA256SUMS`，根目录放 `latest.json`、`preview.json`、`CHANGELOG.md.gz`；官网是独立部署的静态站，只按相对路径读取这几项，不在本仓库
-- GitHub Actions 的 `release` job 发完 Release 后，`sync-rustfs` job 调用 `scripts/sync-release.sh`：把附件传到 `releases/<版本>/`，生成 `latest.json`（正式版）和 `preview.json`（含预览版）；清单格式见 `scripts/gen-update-manifest.py`，上传统一走 `scripts/upload-rustfs.py`
-- 补传旧版本或验证配置用 `.github/workflows/sync-release.yml` 手动触发（填 tag）；`sync-rustfs` 的配置检查会把每一项是否已配置写进 Actions 的 job summary
-- 清单里的 `url` 用 `WEFT_PUBLIC_BASE` 拼出（缺省用 `RUSTFS_ENDPOINT`/`RUSTFS_BUCKET`），`releaseUrl` 指向 `<站点>/changelog.html#v<版本>`（站点也未配时指向 GitHub Release）；附件按版本目录不可变，清单最后上传
-- 仓库不写死端点、桶名和站点地址：CI 从 `RUSTFS_ENDPOINT`、`RUSTFS_BUCKET` 读取必填项，可选 `WEFT_PUBLIC_BASE`、`WEFT_SITE_URL`；这四项 Variables 和 Secrets 两处都读（`vars.X || secrets.X`），密钥只放 Secrets 的 `RUSTFS_ACCESS_KEY_ID`、`RUSTFS_SECRET_ACCESS_KEY`；缺必填项时跳过同步并在日志里列出缺哪几项，不影响发版
+- 发布文件托管在 CNB 公开仓库的 Release 附件：每个版本 tag（如 `v1.2.5`）的 Release 存安装包和 `SHA256SUMS`，固定 tag `manifests` 的 Release 覆盖存放 `latest.json`、`preview.json`、`CHANGELOG.md.gz`；附件可匿名下载，地址形如 `https://cnb.cool/<org>/<repo>/-/releases/download/<tag>/<文件名>`；官网是独立部署的静态站，只按相对路径读取清单，不在本仓库
+- GitHub Actions 的 `release` job 发完 Release 后，`sync-cnb` job 调用 `scripts/sync-release.sh`：先传版本 Release 的全部附件，再生成 `latest.json`（正式版）和 `preview.json`（含预览版）并覆盖 `manifests` Release；清单格式见 `scripts/gen-update-manifest.py`（`--url-template` 拼 CNB 附件地址），上传由 `scripts/sync-cnb.py` 走 CNB OpenAPI（`repo-release:rw` 权限令牌）
+- 补传旧版本或验证配置用 `.github/workflows/sync-release.yml` 手动触发（填 tag）；`sync-cnb` 的配置检查会把每一项是否已配置写进 Actions 的 job summary
+- 清单里的 `url` 指向 CNB 版本的 Release 附件（`https://cnb.cool/<CNB_REPO>/-/releases/download/<tag>/<文件名>`），`releaseUrl` 指向 `<站点>/changelog.html#v<版本>`（站点未配时指向 GitHub Release）
+- 仓库不写死仓库名、令牌和站点地址：CI 从 `CNB_REPO`、`CNB_TOKEN` 读取必填项，可选 `WEFT_PUBLIC_BASE`、`WEFT_SITE_URL`；这四项 Variables 和 Secrets 两处都读（`vars.X || secrets.X`），令牌只放 Secrets 的 `CNB_TOKEN`；缺必填项时跳过同步并在日志里列出缺哪几项，不影响发版
+- CNB Release 附件下载依赖仓库是公开的；仓库为空时无法创建 Release，先建一个带初始提交的公开仓库
 - 客户端更新优先读 `appinfo.UpdateBaseURL`，读不到再回退 GitHub；本地可用 `WEFT_UPDATE_MIRROR` 覆盖地址联调
 - 桌面版和服务器版 `weft upgrade` 都优先读清单；清单里每个附件带 sha256，下载后校验通过才安装
 - 发布页入口统一走 `appinfo.WebsiteURL` 的 `changelog.html#v<版本>`：桌面端关于页的「版本发布」、更新弹窗的「发布页」、服务器版 `weft upgrade` 输出的更新记录都指向官网，按当前或刚查到的新版本定位小节；`WebsiteURL` 为空才退回 GitHub

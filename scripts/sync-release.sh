@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # 把指定 tag 的 Release 附件和更新清单（latest.json / preview.json / CHANGELOG.md.gz）
-# 同步到 S3 兼容对象存储。CI 发版后由 sync-rustfs job 调用，也可以手动执行：
-#   TAG=v1.2.3 GH_TOKEN=... RUSTFS_ENDPOINT=... RUSTFS_BUCKET=... \
-#   RUSTFS_ACCESS_KEY_ID=... RUSTFS_SECRET_ACCESS_KEY=... \
-#   [WEFT_PUBLIC_BASE=...] [WEFT_SITE_URL=...] bash scripts/sync-release.sh
+# 同步到 CNB 公开仓库的 Release 附件。CI 发版后由 sync-cnb job 调用，也可以手动执行：
+#   TAG=v1.2.5 GH_TOKEN=... CNB_REPO=owner/repo CNB_TOKEN=... \
+#   [WEFT_PUBLIC_BASE=https://example.com/weft] [WEFT_SITE_URL=...] \
+#   bash scripts/sync-release.sh
 set -euo pipefail
 
 : "${TAG:?缺少 TAG}"
 : "${GH_TOKEN:?缺少 GH_TOKEN}"
-: "${RUSTFS_ENDPOINT:?缺少 RUSTFS_ENDPOINT}"
-: "${RUSTFS_BUCKET:?缺少 RUSTFS_BUCKET}"
-: "${RUSTFS_ACCESS_KEY_ID:?缺少 RUSTFS_ACCESS_KEY_ID}"
-: "${RUSTFS_SECRET_ACCESS_KEY:?缺少 RUSTFS_SECRET_ACCESS_KEY}"
+: "${CNB_REPO:?缺少 CNB_REPO}"
+: "${CNB_TOKEN:?缺少 CNB_TOKEN}"
 
 VER="${TAG#v}"
 WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/assets"
 
 gh release download "$TAG" --dir "$WORK/assets"
@@ -30,11 +29,6 @@ if [ -f CHANGELOG.md ]; then
 fi
 
 PUBLISHED="$(gh release view "$TAG" --json publishedAt -q .publishedAt)"
-BASE="${WEFT_PUBLIC_BASE:-}"
-if [ -z "$BASE" ]; then
-  BASE="${RUSTFS_ENDPOINT%/}/${RUSTFS_BUCKET}"
-fi
-BASE="${BASE%/}"
 if [ -n "${WEFT_SITE_URL:-}" ]; then
   RELEASE_URL="${WEFT_SITE_URL%/}/changelog.html#$TAG"
 elif [ -n "${WEFT_PUBLIC_BASE:-}" ]; then
@@ -45,10 +39,12 @@ fi
 
 PRERELEASE=false
 case "$TAG" in *-*) PRERELEASE=true ;; esac
+URL_TEMPLATE="https://cnb.cool/${CNB_REPO}/-/releases/download/{tag}/{name}"
 
 python3 scripts/gen-update-manifest.py \
   --assets-dir "$WORK/assets" --tag "$TAG" --version "$VER" \
-  --base-url "$BASE" --published-at "$PUBLISHED" \
+  --base-url "${WEFT_PUBLIC_BASE:-https://cnb.cool/$CNB_REPO}" \
+  --url-template "$URL_TEMPLATE" --published-at "$PUBLISHED" \
   --notes-file "$WORK/notes.md" --release-url "$RELEASE_URL" \
   --prerelease "$PRERELEASE" --out "$WORK/manifest.json"
 cat "$WORK/manifest.json"
@@ -64,10 +60,9 @@ fi
 
 gzip -9 -c CHANGELOG.md > "$WORK/CHANGELOG.md.gz" 2>/dev/null || : > "$WORK/CHANGELOG.md.gz"
 
-# 附件按版本放独立目录，先传完文件再传清单，客户端不会读到半套文件。
-python3 scripts/upload-rustfs.py \
-  --endpoint "$RUSTFS_ENDPOINT" --bucket "$RUSTFS_BUCKET" \
-  --assets-dir "$WORK/assets" --assets-prefix "releases/$VER" \
+python3 scripts/sync-cnb.py \
+  --repo "$CNB_REPO" --token "$CNB_TOKEN" --tag "$TAG" \
+  --prerelease "$PRERELEASE" --notes-file "$WORK/notes.md" \
+  --assets-dir "$WORK/assets" \
   --put "$WORK/CHANGELOG.md.gz" --put "$WORK/latest.json" --put "$WORK/preview.json"
-echo "已同步 $TAG 和更新记录到对象存储"
-rm -rf "$WORK"
+echo "已同步 $TAG 和更新记录到 CNB"

@@ -8,9 +8,12 @@
   python3 scripts/gen-update-manifest.py \
     --assets-dir assets --tag v1.2.2 --version 1.2.2 \
     --base-url https://weft.example.com/download \
+    --url-template 'https://cnb.cool/org/repo/-/releases/download/{tag}/{name}' \
     --published-at 2026-12-26T13:15:48Z \
     --notes-file notes.md --release-url https://weft.example.com/releases/v1.2.2 \
     --prerelease false --out latest.json
+
+不传 --url-template 时按旧格式 `<base-url>/releases/<version>/<文件名>` 拼。
 """
 
 import argparse
@@ -39,6 +42,7 @@ def main():
     ap.add_argument("--tag", required=True)
     ap.add_argument("--version", required=True)
     ap.add_argument("--base-url", required=True)
+    ap.add_argument("--url-template", default="", help="附件地址模板，支持 {tag} {version} {name}；不传按 base-url 拼")
     ap.add_argument("--published-at", default="")
     ap.add_argument("--notes-file", default="")
     ap.add_argument("--release-url", default="")
@@ -60,10 +64,18 @@ def main():
         path = os.path.join(args.assets_dir, name)
         if not os.path.isfile(path) or name == "SHA256SUMS":
             continue
+        if args.url_template:
+            url = (
+                args.url_template.replace("{tag}", args.tag)
+                .replace("{version}", args.version)
+                .replace("{name}", quote(name))
+            )
+        else:
+            url = f"{base}/releases/{args.version}/{quote(name)}"
         assets.append(
             {
                 "name": name,
-                "url": f"{base}/releases/{args.version}/{quote(name)}",
+                "url": url,
                 "size": os.path.getsize(path),
                 "sha256": sha256_of(path),
             }

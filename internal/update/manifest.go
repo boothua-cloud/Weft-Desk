@@ -1,6 +1,6 @@
 package update
 
-// 自建更新源：官网 / RustFS 公共桶上的静态清单。
+// 自建更新源：官网上的静态更新清单。
 //
 // 清单由 CI 在发布完成后生成：latest.json 指最新正式版，preview.json 指
 // 最新版（含预览版）。格式见 scripts/gen-update-manifest.py。客户端优先读它，
