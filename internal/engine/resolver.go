@@ -54,8 +54,8 @@ func InstallBoundResolver() {
 	net.DefaultResolver = &net.Resolver{
 		PreferGo:     true,
 		StrictErrors: false,
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialBoundDNS(ctx, network)
+		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+			return dialBoundDNS(ctx, network, address)
 		},
 	}
 	resolverInstalled = true
@@ -74,11 +74,22 @@ func RestoreResolver() {
 	resolverInstalled = false
 }
 
-// dialBoundDNS 按顺序试系统 DNS，每个都绑在物理网卡上发。
-func dialBoundDNS(ctx context.Context, network string) (net.Conn, error) {
+// dialBoundDNS 按顺序试 DNS，每个都绑在物理网卡上发。
+//
+// 先试解析器传进来的 address：Go 的 PreferGo 解析器会按 /etc/resolv.conf
+// 逐个服务器回调这里。之前忽略 address、永远从 dnsServers() 第一项开始，
+// Ubuntu 上第一项是 systemd-resolved 的 127.0.0.53，每个服务器回调都拿到
+// 同一个连不上的 stub 连接，整条解析链路全废（无界面节点一直卡在连接中，
+// 日志刷 bootstrapDNS ... err）。
+func dialBoundDNS(ctx context.Context, network, address string) (net.Conn, error) {
 	var lastErr error
-	for _, srv := range dnsServers() {
-		d := &net.Dialer{Timeout: 4 * time.Second, Control: bindToPhysical}
+	for _, srv := range dialTargets(address) {
+		d := &net.Dialer{Timeout: 4 * time.Second}
+		// 本机回环上的 stub（systemd-resolved / dnsmasq）走 loopback，
+		// 绑到物理网卡反而到不了，交给内核正常路由。
+		if !isLoopbackAddr(srv) {
+			d.Control = bindToPhysical
+		}
 		conn, err := d.DialContext(ctx, network, srv)
 		if err == nil {
 			return conn, nil
@@ -89,6 +100,29 @@ func dialBoundDNS(ctx context.Context, network string) (net.Conn, error) {
 		lastErr = errNoDNSServer
 	}
 	return nil, lastErr
+}
+
+// dialTargets 返回本次要尝试的 DNS 列表：请求的地址排第一，其余按 dnsServers 顺序补全。
+func dialTargets(address string) []string {
+	list := make([]string, 0, 8)
+	seen := make(map[string]bool, 8)
+	for _, srv := range append([]string{address}, dnsServers()...) {
+		if srv == "" || seen[srv] {
+			continue
+		}
+		seen[srv] = true
+		list = append(list, srv)
+	}
+	return list
+}
+
+func isLoopbackAddr(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = strings.Trim(hostport, "[]")
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // dnsServers 返回系统当前配置的 DNS，带 TTL 缓存，末尾补公共 DNS 兜底。

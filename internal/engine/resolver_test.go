@@ -38,3 +38,53 @@ func TestBoundResolverInstallAndRestore(t *testing.T) {
 	}
 	RestoreResolver() // 多调一次不该崩
 }
+
+func TestDialTargetsKeepsRequestedFirstAndDedupes(t *testing.T) {
+	req := "192.0.2.53:53"
+	got := dialTargets(req)
+	if len(got) < 2 {
+		t.Fatalf("至少要包含请求地址和兜底 DNS，实际 %v", got)
+	}
+	if got[0] != req {
+		t.Fatalf("请求地址没排第一：%v", got)
+	}
+	seen := map[string]bool{}
+	for _, s := range got {
+		if seen[s] {
+			t.Fatalf("列表里有重复地址 %q：%v", s, got)
+		}
+		seen[s] = true
+	}
+	// 请求地址本来就在兜底列表里时不能出现两次，且仍排第一
+	dup := dialTargets("223.5.5.5:53")
+	if dup[0] != "223.5.5.5:53" {
+		t.Fatalf("请求地址没排第一：%v", dup)
+	}
+	n := 0
+	for _, s := range dup {
+		if s == "223.5.5.5:53" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("223.5.5.5:53 出现了 %d 次：%v", n, dup)
+	}
+}
+
+func TestIsLoopbackAddr(t *testing.T) {
+	cases := map[string]bool{
+		"127.0.0.53:53": true,
+		"127.0.0.1:53":  true,
+		"[::1]:53":      true,
+		"223.5.5.5:53":  false,
+		"8.8.8.8:53":    false,
+		"[fe80::1]:53":  false,
+		"localhost:53":  false,
+		"":              false,
+	}
+	for addr, want := range cases {
+		if got := isLoopbackAddr(addr); got != want {
+			t.Errorf("isLoopbackAddr(%q) = %v，应为 %v", addr, got, want)
+		}
+	}
+}
