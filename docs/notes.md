@@ -72,6 +72,14 @@ Windows 注意点：
 
 相关代码在 `internal/firewall`。
 
+## 更新源与同步
+
+- GitHub Actions 的 `release` job 发完 Release 后，`sync-rustfs` job 把附件传到 RustFS 的 `releases/<版本>/`，并生成 `latest.json`（正式版）和 `preview.json`（含预览版）；清单格式见 `scripts/gen-update-manifest.py`
+- 清单里的 `url` 用 `vars.WEFT_PUBLIC_BASE`（默认 `RUSTFS_ENDPOINT/桶名`）拼出，附件按版本目录不可变，清单最后上传
+- RustFS 相关配置放在仓库的 Variables / Secrets：`RUSTFS_ENDPOINT`、`RUSTFS_BUCKET`、`WEFT_PUBLIC_BASE`（可选）、`WEFT_SITE_URL`（可选）、`RUSTFS_ACCESS_KEY_ID`、`RUSTFS_SECRET_ACCESS_KEY`；没配齐时同步 job 跳过，不影响发版
+- 客户端更新优先读 `appinfo.UpdateBaseURL` 指向的自建清单，读不到再回退 GitHub；本地可用 `WEFT_UPDATE_MIRROR` 覆盖地址联调
+- 桌面版和服务器版 `weft upgrade` 都优先读清单；清单里每个附件带 sha256，下载后校验通过才安装
+
 ## 构建注意
 
 - Linux 必须带 `gtk3` 标签，链接 GTK3 和 WebKitGTK 4.1；默认的 GTK4 / WebKitGTK 6.0 在多数发行版仓库中没有

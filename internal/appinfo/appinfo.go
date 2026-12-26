@@ -43,8 +43,22 @@ func InUpdateHelper() bool { return os.Getenv(UpdateHelperEnv) == "1" }
 // DefaultSyncPort 是应用书签同步服务的默认端口。
 const DefaultSyncPort = 4160
 
-// UpdateRepo 是发布源，"owner/repo" 形式。
+// UpdateRepo 是 GitHub 发布源，"owner/repo" 形式。自建源不可用时回落到这里。
 const UpdateRepo = "boothua-cloud/Weft-Desk"
+
+// UpdateBaseURL 是自建发布源（官网 / RustFS 公共桶）的根地址，末尾不带 /。
+// 清单位于 <base>/latest.json、<base>/preview.json，安装包位于
+// <base>/releases/<版本>/<文件名>。留空表示只用 GitHub。
+const UpdateBaseURL = ""
+
+// UpdateMirror 返回本次运行实际使用的自建源根地址：环境变量
+// WEFT_UPDATE_MIRROR 可在本地联调时覆盖编译进二进制的 UpdateBaseURL。
+func UpdateMirror() string {
+	if v := strings.TrimSpace(os.Getenv("WEFT_UPDATE_MIRROR")); v != "" {
+		return strings.TrimRight(v, "/")
+	}
+	return strings.TrimRight(UpdateBaseURL, "/")
+}
 
 // DataDir 是配置、数据库、节点身份实际存放的目录。
 func DataDir() string {

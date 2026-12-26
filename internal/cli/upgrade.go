@@ -341,6 +341,14 @@ func copyFile(src, dst string) error {
 // ---------- 发布源 ----------
 
 func latestRelease(includePre bool) (ghRelease, error) {
+	// 优先读自建更新源的静态清单；读不到再走 GitHub，老版本或自建源故障不受影响。
+	if base := appinfo.UpdateMirror(); base != "" {
+		if rel, err := latestFromMirror(base, includePre); err == nil {
+			return rel, nil
+		} else {
+			fmt.Fprintf(os.Stderr, "自建更新源不可用，改用 GitHub：%v\n", err)
+		}
+	}
 	if includePre {
 		var list []ghRelease
 		if err := getJSON(apiURL("/repos/"+appinfo.UpdateRepo+"/releases?per_page=30"), &list); err != nil {

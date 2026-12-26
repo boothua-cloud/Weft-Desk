@@ -529,3 +529,117 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${GITHUB_REF_NAME}" --notes-file release-body.md
+
+  # 发布完成后把附件同步到自建对象存储（RustFS，S3 兼容），并生成客户端读的
+  # 静态清单：latest.json 指最新正式版，preview.json 指最新版（含预览版）。
+  # 要配置的变量 / 密钥：
+  #   vars.RUSTFS_ENDPOINT         S3 端点，如 https://s3.example.com
+  #   vars.RUSTFS_BUCKET           桶名（公共读）
+  #   vars.WEFT_PUBLIC_BASE        可选，下载地址前缀（默认 endpoint/桶名）
+  #   vars.WEFT_SITE_URL           可选，官网站点地址（清单里的发布页链接）
+  #   secrets.RUSTFS_ACCESS_KEY_ID / secrets.RUSTFS_SECRET_ACCESS_KEY
+  # 没配齐时跳过，附件仍留在 GitHub Release，不影响发版。
+  sync-rustfs:
+    name: sync-rustfs
+    needs: [release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查 RustFS 配置
+        id: cfg
+        env:
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
+          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "$RUSTFS_ENDPOINT" ] || [ -z "$RUSTFS_BUCKET" ] || [ -z "$RUSTFS_ACCESS_KEY_ID" ] || [ -z "$RUSTFS_SECRET_ACCESS_KEY" ]; then
+            echo "RustFS 变量或密钥还没配置，跳过同步（附件仍在 GitHub Release 上）"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 取 Release 附件
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p assets
+          gh release download "${GITHUB_REF_NAME}" --dir assets
+          ls -la assets
+
+      - name: 生成更新清单
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE }}
+          WEFT_SITE_URL: ${{ vars.WEFT_SITE_URL }}
+        run: |
+          VER="${TAG#v}"
+          : > notes.md
+          if [ -f CHANGELOG.md ]; then
+            awk -v v="$VER" '
+              index($0, "## [" v "]") == 1 { on = 1; next }
+              on && index($0, "## [") == 1 { exit }
+              on { print }
+            ' CHANGELOG.md > notes.md
+          fi
+          PUBLISHED="$(gh release view "$TAG" --json publishedAt -q .publishedAt)"
+          GH_URL="$(gh release view "$TAG" --json url -q .url)"
+          RELEASE_URL=""
+          if [ -n "$WEFT_SITE_URL" ]; then
+            RELEASE_URL="${WEFT_SITE_URL%/}/releases/$TAG"
+          fi
+          RELEASE_URL="${RELEASE_URL:-$GH_URL}"
+          BASE="${WEFT_PUBLIC_BASE:-${RUSTFS_ENDPOINT%/}/$RUSTFS_BUCKET}"
+          BASE="${BASE%/}"
+          PRERELEASE=false
+          case "$TAG" in *-*) PRERELEASE=true ;; esac
+          python3 scripts/gen-update-manifest.py \
+            --assets-dir assets --tag "$TAG" --version "$VER" \
+            --base-url "$BASE" --published-at "$PUBLISHED" \
+            --notes-file notes.md --release-url "$RELEASE_URL" \
+            --prerelease "$PRERELEASE" --out manifest.json
+          # 预览版只更新 preview；正式版同时更新 latest 和 preview，
+          # 免得开着预览通道的机器还停在旧 rc 上。
+          if [ "$PRERELEASE" = "true" ]; then
+            cp manifest.json preview.json
+          else
+            cp manifest.json latest.json
+            cp manifest.json preview.json
+          fi
+          cat manifest.json
+
+      - name: 上传附件和清单到 RustFS
+        if: steps.cfg.outputs.ready == 'true'
+        env:
+          RUSTFS_ENDPOINT: ${{ vars.RUSTFS_ENDPOINT }}
+          RUSTFS_BUCKET: ${{ vars.RUSTFS_BUCKET }}
+          RUSTFS_ACCESS_KEY_ID: ${{ secrets.RUSTFS_ACCESS_KEY_ID }}
+          RUSTFS_SECRET_ACCESS_KEY: ${{ secrets.RUSTFS_SECRET_ACCESS_KEY }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rclone
+          export RCLONE_CONFIG_RUSTFS_TYPE=s3
+          export RCLONE_CONFIG_RUSTFS_PROVIDER=Other
+          export RCLONE_CONFIG_RUSTFS_ACCESS_KEY_ID="$RUSTFS_ACCESS_KEY_ID"
+          export RCLONE_CONFIG_RUSTFS_SECRET_ACCESS_KEY="$RUSTFS_SECRET_ACCESS_KEY"
+          export RCLONE_CONFIG_RUSTFS_ENDPOINT="$RUSTFS_ENDPOINT"
+          export RCLONE_CONFIG_RUSTFS_REGION=us-east-1
+          export RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true
+          VER="${GITHUB_REF_NAME#v}"
+          # 附件按版本放独立目录，先传完文件再传清单，客户端不会读到半套文件
+          rclone copy assets "rustfs:$RUSTFS_BUCKET/releases/$VER" \
+            --transfers 4 --retries 5 --low-level-retries 10 --checksum
+          for m in latest.json preview.json; do
+            if [ -f "$m" ]; then
+              rclone copyto "$m" "rustfs:$RUSTFS_BUCKET/$m"
+            fi
+          done
+          echo "已同步 $VER 到 RustFS"

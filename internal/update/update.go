@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"hash"
 	"io"
 	"log"
@@ -124,7 +123,7 @@ func (m *Manager) Init() {
 	}
 	err = app.Updater.Init(updater.Config{
 		CurrentVersion: appinfo.Version,
-		Providers:      []updater.Provider{&channelProvider{stable: stable, preview: preview, want: m.PreviewEnabled}},
+		Providers:      []updater.Provider{&channelProvider{stable: stable, preview: preview, mirror: appinfo.UpdateMirror(), want: m.PreviewEnabled}},
 		Window:         updater.WindowNone,
 	})
 	if err != nil {
@@ -152,21 +151,36 @@ func (m *Manager) Init() {
 	log.Printf("[update] 更新器就绪，当前 v%s", appinfo.Version)
 }
 
-// channelProvider 按「接收预览版本」开关在两个发布源之间挑一个。
+// channelProvider 按「接收预览版本」开关在正式 / 预览两个发布源之间挑一个。
+// 配了自建更新源（mirror）时先读静态清单，失败再退回 GitHub。
 //
 // 不用两套 Updater：框架的 Init 只允许跑一次，而开关是随时会拨的。
-// Download 统一走正式源——它只读 Release.Metadata 里的附件地址，
-// 跟是哪个源查出来的无关。
+// Download 先看 Release.Metadata 里有没有清单地址，没有就交回 GitHub。
 type channelProvider struct {
 	stable  *github.Provider
 	preview *github.Provider
-	want    func() bool
+	// mirror 是自建更新源根地址（官网 / RustFS 公共桶），为空时只用 GitHub。
+	mirror string
+	want   func() bool
 }
 
-func (p *channelProvider) Name() string { return "github" }
+func (p *channelProvider) Name() string {
+	if p.mirror != "" {
+		return "weft"
+	}
+	return "github"
+}
 
 func (p *channelProvider) Check(ctx context.Context, req updater.CheckRequest) (*updater.Release, error) {
 	preview := p.want()
+	// 先读自建更新源的静态清单，读不到（没发布文件、地址临时不可用）再退回 GitHub。
+	if p.mirror != "" {
+		rel, err := checkMirror(ctx, p.mirror, req, preview)
+		if err == nil {
+			return rel, nil
+		}
+		log.Printf("[update] 自建更新源不可用，改用 GitHub：%v", err)
+	}
 	prov := p.stable
 	if preview {
 		prov = p.preview
@@ -191,6 +205,12 @@ func (p *channelProvider) Check(ctx context.Context, req updater.CheckRequest) (
 }
 
 func (p *channelProvider) Download(ctx context.Context, rel *updater.Release, dst io.Writer, onProgress func(written, total int64)) error {
+	// 自建源检查出来的发行带清单里的下载地址，直接按它下；否则交回 GitHub。
+	if rel != nil && rel.Metadata != nil {
+		if u, _ := rel.Metadata[manifestAssetURLKey].(string); u != "" {
+			return downloadMirror(ctx, rel, dst, onProgress)
+		}
+	}
 	return p.stable.Download(ctx, rel, dst, onProgress)
 }
 
@@ -338,9 +358,7 @@ func (m *Manager) checkUpdate() UpdateStatus {
 	st.PublishedAt = rel.PublishedAt.Format("2006-01-02")
 	st.AssetName = rel.Artifact.Filename
 	st.AssetSize = rel.Artifact.Size
-	if v, ok := rel.Metadata["github.release.htmlURL"].(string); ok {
-		st.ReleaseURL = v
-	}
+	st.ReleaseURL = releaseHTMLURL(rel)
 	return st
 }
 
@@ -379,7 +397,7 @@ func downloadErr(err error) error {
 		"tls handshake", "unexpected eof", "broken pipe"}
 	for _, k := range netish {
 		if strings.Contains(s, k) {
-			return lang.Errf("下载被网络中断了（%s）。多半是代理或网络拦了 GitHub 的下载地址，换个节点再试，或者到发布页手动下载", err.Error())
+			return lang.Errf("下载被网络中断了（%s）。检查网络或代理后重试，也可以到发布页手动下载", err.Error())
 		}
 	}
 	return err
@@ -429,9 +447,7 @@ func (m *Manager) statusSnapshot() UpdateStatus {
 	st.PublishedAt = rel.PublishedAt.Format("2006-01-02")
 	st.AssetName = rel.Artifact.Filename
 	st.AssetSize = rel.Artifact.Size
-	if v, ok := rel.Metadata["github.release.htmlURL"].(string); ok {
-		st.ReleaseURL = v
-	}
+	st.ReleaseURL = releaseHTMLURL(rel)
 	if ready {
 		st.State = "ready"
 	}
@@ -442,8 +458,8 @@ func (m *Manager) statusSnapshot() UpdateStatus {
 func (m *Manager) OpenReleasePage() error {
 	url := "https://github.com/" + appinfo.UpdateRepo + "/releases/latest"
 	if rel := m.releaseSnapshot(); rel != nil {
-		if v, ok := rel.Metadata["github.release.htmlURL"].(string); ok && v != "" {
-			url = v
+		if u := releaseHTMLURL(rel); u != "" {
+			url = u
 		}
 	}
 	return openURL(url)
@@ -687,6 +703,14 @@ func fetchLatestRelease(ctx context.Context) (*ghRelease, error) {
 // fetchLatest 查最新一条发布。API 被限流时读发布页，跟 Check 走同一套兜底：
 // 「回到正式版」「下载安装包」这两条路不该因为共用出口 IP 就断掉。
 func fetchLatest(ctx context.Context, preview bool) (*ghRelease, error) {
+	// 优先读自建更新源的清单；读不到再走 GitHub API / 发布页，保持老行为。
+	if base := appinfo.UpdateMirror(); base != "" {
+		if m, err := fetchManifest(ctx, base, preview); err == nil {
+			return manifestToGH(m), nil
+		} else {
+			log.Printf("[update] 自建更新源不可用，改用 GitHub：%v", err)
+		}
+	}
 	rel, err := fetchLatestReleaseAPI(ctx)
 	if err == nil {
 		return rel, nil
@@ -967,24 +991,10 @@ func jsonString(v any) string {
 	return string(b)
 }
 
-// isNewer 只用于兜底路径的版本比较：拆成数字段比大小，容忍 v 前缀和
-// 段数不一致（0.1.4 vs 0.1.4.1）。
+// isNewer 判断 tag 是否比 current 新：拆成数字段与预发布后缀按语义化版本比，
+// 正式版大于同号预览版，预览后缀里 rc10 > rc9。
 func isNewer(tag, current string) bool {
-	a := strings.Split(strings.TrimPrefix(strings.TrimPrefix(tag, "v"), "V"), ".")
-	b := strings.Split(strings.TrimPrefix(strings.TrimPrefix(current, "v"), "V"), ".")
-	for i := 0; i < len(a) || i < len(b); i++ {
-		var x, y int
-		if i < len(a) {
-			fmt.Sscanf(a[i], "%d", &x)
-		}
-		if i < len(b) {
-			fmt.Sscanf(b[i], "%d", &y)
-		}
-		if x != y {
-			return x > y
-		}
-	}
-	return false
+	return compareVersion(tag, current) > 0
 }
 
 // New 建一个管理器。app 传 nil 时只读状态，不初始化框架更新器。
