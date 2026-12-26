@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/netip"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -39,6 +40,11 @@ var (
 const dnsTTL = 5 * time.Minute
 
 var errNoDNSServer = errors.New("没有可用的 DNS 服务器")
+
+var (
+	tailscaleMagicDNSv4 = netip.MustParseAddr("100.100.100.100")
+	tailscaleMagicDNSv6 = netip.MustParseAddr("fd7a:115c:a1e0::53")
+)
 
 // InstallBoundResolver 让本进程的解析走物理网卡。连接前调用。
 func InstallBoundResolver() {
@@ -103,17 +109,34 @@ func dialBoundDNS(ctx context.Context, network, address string) (net.Conn, error
 }
 
 // dialTargets 返回本次要尝试的 DNS 列表：请求的地址排第一，其余按 dnsServers 顺序补全。
+// Tailscale MagicDNS 的地址要剔掉：它是 tailnet 内的虚拟 DNS，绑到物理网卡根本到不了。
 func dialTargets(address string) []string {
 	list := make([]string, 0, 8)
 	seen := make(map[string]bool, 8)
 	for _, srv := range append([]string{address}, dnsServers()...) {
-		if srv == "" || seen[srv] {
+		if srv == "" || seen[srv] || isTailscaleMagicDNS(srv) {
 			continue
 		}
 		seen[srv] = true
 		list = append(list, srv)
 	}
 	return list
+}
+
+// isTailscaleMagicDNS 判断是不是 Tailscale / headscale 的 MagicDNS 地址
+// （100.100.100.100 与 fd7a:115c:a1e0::53）。
+// /etc/resolv.conf 被官方 tailscale 接管过就会只剩这两个 nameserver，
+// 它们只在 tailscale 自己的通道里有效，绑物理网卡发出去是黑洞。
+func isTailscaleMagicDNS(hostport string) bool {
+	host, _, err := net.SplitHostPort(hostport)
+	if err != nil {
+		host = strings.Trim(hostport, "[]")
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return ip == tailscaleMagicDNSv4 || ip == tailscaleMagicDNSv6
 }
 
 func isLoopbackAddr(hostport string) bool {
@@ -138,6 +161,10 @@ func dnsServers() []string {
 	add := func(host string) {
 		host = strings.TrimSpace(host)
 		if host == "" || seen[host] {
+			return
+		}
+		// 先判断原始 host：MagicDNS 地址绑物理网卡到不了，换公共 DNS 兜底
+		if isTailscaleMagicDNS(host) {
 			return
 		}
 		seen[host] = true

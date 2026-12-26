@@ -88,3 +88,31 @@ func TestIsLoopbackAddr(t *testing.T) {
 		}
 	}
 }
+
+func TestTailscaleMagicDNSFiltered(t *testing.T) {
+	for _, addr := range []string{"100.100.100.100:53", "[fd7a:115c:a1e0::53]:53", "100.100.100.100", "fd7a:115c:a1e0::53"} {
+		if !isTailscaleMagicDNS(addr) {
+			t.Errorf("isTailscaleMagicDNS(%q) 应为 true", addr)
+		}
+	}
+	for _, addr := range []string{"127.0.0.53:53", "223.5.5.5:53", "100.100.2.136:53", "[fe80::1]:53"} {
+		if isTailscaleMagicDNS(addr) {
+			t.Errorf("isTailscaleMagicDNS(%q) 应为 false", addr)
+		}
+	}
+	// resolv.conf 只剩 MagicDNS 时，请求地址被剔除后必须回退到公共 DNS
+	for _, req := range []string{"100.100.100.100:53", "[fd7a:115c:a1e0::53]:53"} {
+		got := dialTargets(req)
+		if len(got) == 0 {
+			t.Fatalf("request=%s 没有任何可用 DNS 兜底", req)
+		}
+		for _, s := range got {
+			if isTailscaleMagicDNS(s) {
+				t.Fatalf("结果里还有 MagicDNS 地址 %q：%v", s, got)
+			}
+		}
+		if got[0] != "223.5.5.5:53" && len(got) < 2 {
+			t.Fatalf("应落到公共 DNS 兜底：%v", got)
+		}
+	}
+}
