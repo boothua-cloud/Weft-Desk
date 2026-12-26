@@ -3,28 +3,42 @@
 <head>
 <meta charset="utf-8">
 <!--
-  macOS 安装盘（DMG）背景源文件，尺寸 540x352（= Finder 窗口内容区）。
+  macOS 安装盘（DMG）背景源文件。
+  Finder 画背景图是 1:1 点对点贴在窗口左上角，窗口拉大不会缩放或居中，
+  所以画布做到 1920x1200，把主视觉（图标、箭头、提示）留在左上 540x352 的窗口区，
+  四周用同一套渐变与弧线延展出去，窗口拉大后不会露白底。
   gen-dmg-brand.sh 会把 __VERSION__ 换成版本号，用无头 Chrome 渲染 1x / 2x，
   再写入 72 / 144 DPI。不要直接把网页另存成图片，DPI 不对会被 Finder 缩到 75%。
 -->
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: 540px; height: 352px; overflow: hidden; }
+  html, body { width: 1920px; height: 1200px; overflow: hidden; }
   body {
     position: relative;
     font-family: "PingFang SC", -apple-system, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    background: #E9EFF9;
+  }
+  .bg { position: absolute; left: 0; top: 0; }
+  /* 柔光层必须压在底色 SVG 之上（body 背景在子元素下面，会被不透明 SVG 盖住） */
+  .glow {
+    position: absolute; left: 0; top: 0; width: 1920px; height: 1200px;
     background:
       radial-gradient(260px 220px at 460px -30px, rgba(74, 112, 220, 0.16), rgba(74, 112, 220, 0) 70%),
       radial-gradient(300px 240px at 40px 390px, rgba(74, 112, 220, 0.12), rgba(74, 112, 220, 0) 72%),
-      linear-gradient(155deg, #FBFCFE 0%, #F3F6FC 52%, #E9EFF9 100%);
-    -webkit-font-smoothing: antialiased;
+      radial-gradient(520px 420px at 1560px 1040px, rgba(74, 112, 220, 0.08), rgba(74, 112, 220, 0) 72%);
   }
-  /* 极淡的弧线，给浅色底一点层次 */
+  /* 极淡的弧线，给浅色底一点层次；r1-r3 与 540x352 版完全一致，r4-r6 延伸到外围 */
   .ring { position: absolute; border-radius: 50%; border: 1.2px solid rgba(58, 96, 190, 0.10); }
   .r1 { width: 360px; height: 360px; left: 340px; top: -170px; }
   .r2 { width: 240px; height: 240px; left: 400px; top: -110px; border-color: rgba(58, 96, 190, 0.07); }
   .r3 { width: 300px; height: 300px; left: -150px; top: 210px; border-color: rgba(58, 96, 190, 0.07); }
+  .r4 { width: 760px; height: 760px; left: 1180px; top: -300px; border-color: rgba(58, 96, 190, 0.06); }
+  .r5 { width: 560px; height: 560px; left: 760px; top: -250px; border-color: rgba(58, 96, 190, 0.045); }
+  .r6 { width: 640px; height: 640px; left: 1360px; top: 640px; border-color: rgba(58, 96, 190, 0.05); }
+  .r7 { width: 420px; height: 420px; left: -170px; top: 800px; border-color: rgba(58, 96, 190, 0.045); }
 
+  /* 以下主视觉全部落在左上 540x352 内（Finder 默认窗口内容区），不要改坐标 */
   /* 顶部品牌区 */
   .brand { position: absolute; top: 22px; left: 0; width: 540px; display: flex; justify-content: center; }
   .brand-inner { display: flex; align-items: center; gap: 11px; }
@@ -57,9 +71,31 @@
 </style>
 </head>
 <body>
+  <!--
+    底色渐变用 SVG 的 userSpaceOnUse 坐标，起点与原 540x352 的 linear-gradient(155deg, #FBFCFE 0%, #F3F6FC 52%, #E9EFF9 100%)
+    逐像素一致（x1=154.36 y1=-71.98，线长 547.23，52% 在 284.56px），多出来的部分继续向 #E1E9F6 过渡。
+    这样画布放大后，默认窗口里的配色不变，拉大窗口时是同一张渐变在延伸。
+  -->
+  <svg class="bg" width="1920" height="1200" viewBox="0 0 1920 1200" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="baseGrad" gradientUnits="userSpaceOnUse" x1="154.3644" y1="-71.9813" x2="956.9150" y2="1649.0939">
+        <stop offset="0" stop-color="#FBFCFE"/>
+        <stop offset="0.149849" stop-color="#F3F6FC"/>
+        <stop offset="0.288170" stop-color="#E9EFF9"/>
+        <stop offset="1" stop-color="#E1E9F6"/>
+      </linearGradient>
+    </defs>
+    <rect width="1920" height="1200" fill="url(#baseGrad)"/>
+  </svg>
+  <div class="glow"></div>
+
   <div class="ring r1"></div>
   <div class="ring r2"></div>
   <div class="ring r3"></div>
+  <div class="ring r4"></div>
+  <div class="ring r5"></div>
+  <div class="ring r6"></div>
+  <div class="ring r7"></div>
 
   <div class="brand">
     <div class="brand-inner">

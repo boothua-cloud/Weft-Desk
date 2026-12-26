@@ -1,7 +1,9 @@
 #!/bin/bash
 # 打包 macOS 安装盘（.dmg）。
 #
-# 背景图尺寸是窗口内容区 540x352（WindowBounds 540x380 里含 28pt 标题栏），
+# 默认窗口内容区是 540x352（WindowBounds 540x380 里含 28pt 标题栏），
+# 但背景图画布做成 1920x1200：Finder 按点 1:1 从左上角贴背景，不会随窗口缩放，
+# 画布够大才能在用户拉大窗口时继续铺满；主视觉仍在左上 540x352 内。
 # 并且必须用多分辨率 TIFF（tiffutil 把 1x / 2x 合进同一张）：
 # Finder 不认额外塞进来的 .background@2x.png，只会拿 1x 图放大，Retina 上文字发糊；
 # 上一版背景是 PowerShell 写成 96 DPI，Finder 按点数换算后整张缩到 75%，图标和文案全错位。
