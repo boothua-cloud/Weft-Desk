@@ -84,6 +84,8 @@ Windows 注意点：
 
 ## 构建注意
 
+- 安装包界面里的版本号是画在位图/背景图里的，不是变量：Windows 的 `build/windows/nsis/brand/*.bmp` 由 `gen-brand.ps1 -Version <版本>` 生成，macOS 的 `build/darwin/dmg-background*.png` 由 `gen-dmg-brand.sh <版本>` 生成（要 Chrome）；CI 两个 job 构建前都会按 tag 重画，本地手工出包前也要先跑一遍
+
 - Linux 必须带 `gtk3` 标签，链接 GTK3 和 WebKitGTK 4.1；默认的 GTK4 / WebKitGTK 6.0 在多数发行版仓库中没有
 - Windows 需要 `wintun.dll` 与 exe 同目录；NSIS 脚本找不到 DLL 会直接报错
 - 在 Linux 上运行 `makensis` 时，传给 `File` 的路径必须是绝对路径（POSIX 版处理相对路径会崩溃）

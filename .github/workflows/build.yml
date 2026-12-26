@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_VERSION: 1.2.3
+  APP_VERSION: 1.2.4
   WAILS_VERSION: v3.0.0
   GOTOOLCHAIN: local
 
@@ -295,6 +295,11 @@ jobs:
         shell: pwsh
         run: wails3 generate webview2bootstrapper -dir build/windows/nsis
 
+      - name: 生成安装器界面位图
+        # 位图里画着版本号，仓库里提交的那份会过期，按本次版本重画
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File build\windows\nsis\gen-brand.ps1 -Version $env:VER
+
       - name: 打通用安装包
         # 两个架构的 exe 和 wintun.dll 都塞进同一个安装程序，运行时按
         # 本机原生架构挑一份装（wails_tools.nsh 的 IsNativeAMD64/ARM64）。
@@ -356,6 +361,10 @@ jobs:
           sed -i.bak 's|^var Version = ".*"|var Version = "'"$V"'"|' internal/appinfo/appinfo.go
           rm -f internal/appinfo/appinfo.go.bak
           grep -m1 '^var Version' internal/appinfo/appinfo.go
+
+      - name: 重新生成安装盘背景
+        # 背景图里印着版本号，仓库里提交的旧图会过期，按本次版本重画
+        run: bash build/darwin/gen-dmg-brand.sh "$VER"
 
       - name: 构建并合成 universal 包
         # 两种芯片各编一份再 lipo 合起来，用户不用挑架构，自动更新也只管一个包。

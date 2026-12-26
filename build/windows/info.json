@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "1.2.3"
+		"file_version": "1.2.4"
 	},
 	"info": {
 		"0409": {
-			"ProductVersion": "1.2.3",
+			"ProductVersion": "1.2.4",
 			"CompanyName": "Joey",
 			"FileDescription": "云栈",
 			"LegalCopyright": "(c) 2026 Joey",
