@@ -46,7 +46,6 @@ var iconClient = &http.Client{
 		TLSClientConfig: &tls.Config{
 			// 图标只用于展示，不参与信任判断：内网自签证书站点很常见，跳过校验才拿得到图标。
 			// 真正的证书校验在打开应用窗口时由 tlsProbe 单独做。
-			// codeql[go/disabled-certificate-check]
 			InsecureSkipVerify: true,
 		},
 	},

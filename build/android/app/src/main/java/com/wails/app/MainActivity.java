@@ -657,7 +657,6 @@ public class MainActivity extends AppCompatActivity {
             File out = new File(dir, "document" + ext);
             // URI 来自系统相机/文件选择器的结果 Intent（file picker 已用 isFileChooserUriSafe 限定 content://），
             // 这里只把它复制到应用私有缓存，不解析任意外部输入。
-            // codeql[java/android/unsafe-content-uri-resolution]
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream os = new FileOutputStream(out)) {
                 if (in == null) {
