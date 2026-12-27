@@ -195,7 +195,7 @@ async function save() {
           <p v-if="clearApi" class="pf-hint warn">{{ t('保存后删除该 Key，管理功能将不可用') }}</p>
           <p v-else-if="revealErr.api" class="pf-hint warn">{{ revealErr.api }}</p>
           <p v-else-if="keyHint === 'auth'" class="pf-hint warn">
-            {{ t('这是节点注册用的 Auth Key，管理接口不接受；请填 {cmd} 生成的 Key', { cmd: 'headscale apikeys create' }) }}
+            {{ t('这是节点注册用的 Auth Key，管理接口不接受；管理 Key 用 {cmd} 生成，0.29 及以前用 {old}', { cmd: 'headscale api keys create', old: 'headscale apikeys create' }) }}
           </p>
           <p v-else-if="keyHint === 'shape'" class="pf-hint warn">
             {{ t('格式不正确：headscale 的管理 Key 以 {prefix} 开头，保存后会被服务端拒绝', { prefix: 'hskey-' }) }}

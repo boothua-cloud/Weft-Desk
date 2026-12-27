@@ -174,32 +174,78 @@ func Short(raw []byte) string {
 	return s
 }
 
+// retryAfter 解析 Retry-After 头里的等待时间；解析不了返回 0。
+// 最多等 10 秒：headscale 的限流窗口就是这个量级，再久不该让一次点击干等。
+func retryAfter(h string) time.Duration {
+	h = strings.TrimSpace(h)
+	if h == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(h); err == nil && n > 0 {
+		if n > 10 {
+			n = 10
+		}
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(h); err == nil {
+		if d := time.Until(t); d > 0 {
+			if d > 10*time.Second {
+				d = 10 * time.Second
+			}
+			return d
+		}
+	}
+	return 0
+}
+
 // DoJSON 统一处理请求、错误解释与解包。
-// Headscale 新版基于 gRPC-gateway，错误体是 {"code":..,"message":".."}，
-// 直接把 message 提出来，避免用户只看到一串 JSON。
+// 错误体兼容 headscale 0.29 及以前的 {"code":..,"message":".."} 与
+// 新版 RFC 7807 的 {"title":..,"detail":..}；headscale 0.30 的 401 是纯文本
+// "Unauthorized"，也直接带出来，避免用户只看到一串 JSON 或空串。
+// headscale 0.30 给管理接口加了限流（默认约 10 秒 100 次），收到 429 且带
+// Retry-After 时等一会儿重试，最多三次；批量操作不至于卡在限流上直接失败。
 func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, error) {
-	var reader io.Reader
+	var payload []byte
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
-		reader = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequest(method, endpoint, reader)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Accept", "application/json")
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := ClientFor().Do(req)
-	if err != nil {
-		return nil, err
+	const maxAttempts = 3
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		var reader io.Reader
+		if payload != nil {
+			reader = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequest(method, endpoint, reader)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", "application/json")
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err = ClientFor().Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || attempt >= maxAttempts-1 {
+			break
+		}
+		wait := retryAfter(resp.Header.Get("Retry-After"))
+		if wait <= 0 {
+			// 没有 Retry-After 就不再重发，拿这次响应去报错，免得白等
+			break
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		time.Sleep(wait)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
@@ -208,20 +254,39 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var e struct {
-			Code    int    `json:"code"`
 			Message string `json:"message"`
+			Title   string `json:"title"`
+			Detail  string `json:"detail"`
+		}
+		msg := ""
+		if json.Unmarshal(raw, &e) == nil {
+			switch {
+			case e.Message != "":
+				msg = e.Message
+			case e.Detail != "":
+				msg = e.Detail
+			case e.Title != "":
+				msg = e.Title
+			}
+		}
+		if msg == "" {
+			// 401 这类纯文本错误（headscale 0.30 返回 "Unauthorized"）
+			if s := strings.TrimSpace(string(raw)); s != "" && len(s) <= 200 &&
+				!strings.HasPrefix(s, "{") && !strings.HasPrefix(s, "[") && !strings.HasPrefix(s, "<") {
+				msg = s
+			}
 		}
 		var text string
-		if json.Unmarshal(raw, &e) == nil && e.Message != "" {
+		if msg != "" {
 			switch resp.StatusCode {
 			case http.StatusUnauthorized:
-				text = lang.F(
-					"401 未授权：管理 API 需要 `headscale apikeys create` 生成的 API Key（不是节点 Auth Key）。"+
-						"服务端响应：%s", e.Message)
+				text = lang.F("401 未授权：管理 API 需要 `headscale api keys create` 生成的 API Key（0.29 及以前用 `headscale apikeys create`，不是节点 Auth Key）。服务端响应：%s", msg)
 			case http.StatusNotFound:
-				text = lang.F("404 资源不存在：%s", e.Message)
+				text = lang.F("404 资源不存在：%s", msg)
+			case http.StatusTooManyRequests:
+				text = lang.F("请求太频繁，服务端限流了，稍后再试：%s", msg)
 			default:
-				text = fmt.Sprintf("%s %s -> %d: %s", method, endpoint, resp.StatusCode, e.Message)
+				text = fmt.Sprintf("%s %s -> %d: %s", method, endpoint, resp.StatusCode, msg)
 			}
 		} else {
 			text = fmt.Sprintf("%s %s -> %d: %s", method, endpoint, resp.StatusCode, Short(raw))
@@ -305,7 +370,9 @@ func (n hsNode) registerLabel() string {
 
 func registerName(s string) string {
 	switch strings.ToUpper(strings.TrimPrefix(s, "REGISTER_METHOD_")) {
-	case "CLI", "AUTHKEY", "AUTH_KEY":
+	case "CLI":
+		return "CLI"
+	case "AUTHKEY", "AUTH_KEY":
 		return "Auth Key"
 	case "OIDC":
 		return "OIDC"
@@ -498,11 +565,10 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 	}
 	key := c.bearer()
 	if key == "" {
-		return cap, lang.Errf("未配置管理 API Key：在服务器上运行 `headscale apikeys create`，" +
-			"把结果填到「管理 API Key」（不是节点注册用的 Auth Key）")
+		return cap, lang.Errf("未配置管理 API Key：在服务器上运行 `headscale api keys create`（0.29 及以前用 `headscale apikeys create`），把结果填到「管理 API Key」（不是节点注册用的 Auth Key）")
 	}
 	if IsAuthKey(key) {
-		return cap, lang.Errf("这是节点注册用的 Auth Key，不能用于管理 API。请用 `headscale apikeys create` 生成")
+		return cap, lang.Errf("这是节点注册用的 Auth Key，不能用于管理 API。管理 Key 用 `headscale api keys create` 生成，0.29 及以前用 `headscale apikeys create`")
 	}
 	if _, err := DoJSON("GET", c.url("/api/v1/node"), key, nil, &v); err != nil {
 		return cap, lang.Errf("API Key 校验失败：%w", err)
@@ -579,6 +645,10 @@ func (c *HeadscaleCP) SetDeviceTags(id string, tags []string) error {
 	}
 	_, err := DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/tags"),
 		c.bearer(), map[string]any{"tags": tags}, nil)
+	if err != nil && strings.Contains(err.Error(), "cannot remove all tags") {
+		// headscale 0.30 起标签就是设备身份，至少要留一个；旧版允许清空
+		return lang.E("headscale 0.30 起标签是设备身份，不能把设备的标签全部去掉，至少保留一个")
+	}
 	return err
 }
 
@@ -921,21 +991,40 @@ func (c *HeadscaleCP) RegisterAuth(user, authID string) (model.Device, error) {
 	_, err := DoJSON("POST", c.url("/api/v1/auth/register"), c.bearer(),
 		map[string]any{"user": user, "authId": authID}, &v)
 	if err != nil {
-		return model.Device{}, err
+		return model.Device{}, authErr(err)
 	}
 	return v.Node.toDevice(), nil
+}
+
+// authErr 把 headscale 0.30 在认证接口上改过的错误翻成人话。
+// 0.30 起 /auth/approve 只放行 SSH 检查，节点登录请求要带成员走 /auth/register；
+// 处理完或超时的 Auth ID 回 404。原文留在冒号后面排查用。
+func authErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	s := err.Error()
+	switch {
+	case strings.Contains(s, "not an SSH check"):
+		return lang.Errf("这是节点登录请求，要选好成员点「注册」；只有 SSH 检查能用「批准」：%w", err)
+	case strings.Contains(s, "no pending auth session"),
+		strings.Contains(s, "registration ID not found"),
+		strings.Contains(s, "not found in registration cache"):
+		return lang.Errf("这个 Auth ID 不存在、已处理或已过期，让设备重新发起登录：%w", err)
+	}
+	return err
 }
 
 func (c *HeadscaleCP) ApproveAuth(authID string) error {
 	_, err := DoJSON("POST", c.url("/api/v1/auth/approve"), c.bearer(),
 		map[string]any{"authId": authID}, nil)
-	return err
+	return authErr(err)
 }
 
 func (c *HeadscaleCP) RejectAuth(authID string) error {
 	_, err := DoJSON("POST", c.url("/api/v1/auth/reject"), c.bearer(),
 		map[string]any{"authId": authID}, nil)
-	return err
+	return authErr(err)
 }
 
 // ---- 小工具 ----

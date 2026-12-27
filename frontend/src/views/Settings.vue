@@ -174,7 +174,7 @@ onUnmounted(() => {
 async function save() {
   const k = secret.value.trim()
   if (k.startsWith('hskey-auth-') || k.startsWith('tskey-auth-')) {
-    emit('notify', t('这是节点注册的 Auth Key。管理接口要用 headscale apikeys create 生成的 Key'))
+    emit('notify', t('这是节点注册的 Auth Key。管理接口要用 headscale api keys create 生成的 Key，0.29 及以前用 headscale apikeys create'))
     return
   }
   busy.value = true
@@ -326,7 +326,7 @@ async function uninstallHelper() {
     </div>
 
     <div class="note-line" style="margin-bottom:14px">
-      {{ t('凭证仅保存在系统钥匙串，不写入配置。', { cmd: 'headscale apikeys create' }) }}
+      {{ t('凭证仅保存在系统钥匙串，不写入配置。') }}
     </div>
 
     <!-- 本机出口与子网发布：只动本机，不需要管理 API Key，

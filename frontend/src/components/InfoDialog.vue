@@ -118,8 +118,8 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               </figure>
               <p style="margin-top:10px"> {{ t('两把 Key 分工不同，别填反：') }} </p>
               <ul>
-                <li><span class="hl">{{ t('节点注册密钥 Auth Key') }}</span>{{ t('：让这台机器加入 tailnet。在服务端跑') }} <span class="mono">headscale preauthkeys create --user 1</span> {{ t('生成；留空则点连接时走浏览器授权，总览页会给出登录链接。') }}</li>
-                <li><span class="hl">{{ t('管理密钥 API Key') }}</span>{{ t('：调管理接口用，设置里「服务端管理」的几页都依赖它。在服务端跑') }} <span class="mono">headscale apikeys create</span> {{ t('生成，格式是') }} <span class="mono">hskey-api-</span> {{ t('开头。') }}</li>
+                <li><span class="hl">{{ t('节点注册密钥 Auth Key') }}</span>{{ t('：让这台机器加入 tailnet。在服务端跑') }} <span class="mono">headscale auth keys create alice</span> {{ t('生成，0.29 及以前是 headscale preauthkeys create --user 1；留空则点连接时走浏览器授权，总览页会给出登录链接。') }}</li>
+                <li><span class="hl">{{ t('管理密钥 API Key') }}</span>{{ t('：调管理接口用，设置里「服务端管理」的几页都依赖它。在服务端跑') }} <span class="mono">headscale api keys create</span> {{ t('生成，0.29 及以前用 headscale apikeys create，格式是') }} <span class="mono">hskey-api-</span> {{ t('开头。') }}</li>
               </ul>
               <p style="margin-top:8px"> {{ t('填完点保存，回「总览」点') }}<span class="hl">{{ t('连接') }}</span>。
                 <template v-if="isWin"> {{ t('Windows 版启动时申请一次管理员权限（UAC），用来建虚拟网卡；不想每次弹窗，在连接设置里装一次「内核」。') }} </template>
@@ -183,7 +183,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
 
             <section class="help-sec" id="help-s5">
               <h4><span class="step">5</span>{{ t('授权 Key') }}</h4>
-              <p> {{ t('授权 Key 用来让设备加入 tailnet，等价于') }} <span class="mono">headscale preauthkeys</span>{{ t('。 列表显示 Key 前缀、归属成员、类型（一次性 / 可复用）、到期时间、创建时间和状态（有效 / 已使用 / 已过期）。') }} </p>
+              <p> {{ t('授权 Key 用来让设备加入 tailnet，等价于') }} <span class="mono">headscale auth keys create</span>{{ t('。 列表显示 Key 前缀、归属成员、类型（一次性 / 可复用）、到期时间、创建时间和状态（有效 / 已使用 / 已过期）。') }} </p>
               <figure class="shot">
                 <img src="/help/manage-keys.png" alt="授权 Key" />
                 <figcaption>{{ t('授权 Key：新建时选成员、有效期和标签') }}</figcaption>
@@ -363,7 +363,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               <ul>
                 <li>{{ t('起不来先看总览页大卡片：「上次启动失败：…」那句就是原因。') }}</li>
                 <li>{{ t('确认地址可达、两把 Key 没填反。API Key 用错成 Auth Key 时，管理页会直接提示。') }}</li>
-                <li>{{ t('管理页整体消失或提示未配置 Key：说明 API Key 无效或已过期，请在服务端') }} <span class="mono">headscale apikeys create</span> {{ t('换一把。') }}</li>
+                <li>{{ t('管理页整体消失或提示未配置 Key：说明 API Key 无效或已过期，请在服务端') }} <span class="mono">headscale api keys create</span> {{ t('换一把。') }}</li>
                 <li>{{ t('ACL 改完不生效：策略是整份替换，确认没覆盖掉别人的规则；保存前先点「校验」。文件模式的策略只能读，改服务器上的文件后执行') }} <span class="mono">systemctl reload headscale</span>。</li>
                 <li> {{ t('看详细日志：') }}<template v-if="isMac">{{ t('终端里跑') }} <span class="mono">{{ t('/Applications/云栈.app/Contents/MacOS/weft --diag') }}</span></template><template v-else>{{ t('在安装目录里用命令行启动') }} <span class="mono">weft.exe --diag</span></template>，<span class="mono">[system]</span> {{ t('开头的是节点日志，会打印每个对端的在线状态和 DERP。') }} </li>
                 <li>{{ t('应用内窗口显示空白且地址为 https：多半是证书不被信任。窗口里会显示一页说明和具体原因，点「在浏览器中打开」即可；想让窗口自己也能打开，就把站点根证书导入系统钥匙串并设为信任，再点「重新检测」。') }}</li>

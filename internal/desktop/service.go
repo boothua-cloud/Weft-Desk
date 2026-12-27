@@ -543,7 +543,7 @@ func (s *WeftService) manageErr() string {
 	c := s.cfg
 	s.mu.Unlock()
 	if !hasCredential(c) {
-		return lang.T("未配置管理 API Key（headscale apikeys create 生成，不是 Auth Key）")
+		return lang.T("未配置管理 API Key（用 headscale api keys create 生成，0.29 及以前用 headscale apikeys create，不是 Auth Key）")
 	}
 	return ""
 }

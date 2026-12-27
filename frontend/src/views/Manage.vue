@@ -330,8 +330,20 @@ function openAuth() {
 }
 async function approveAuth() {
   if (!auth.value.authID.trim()) { emit('notify', t('请填 Auth ID')); return }
+  const id = auth.value.authID.trim()
   await run(t('批准认证'), async () => {
-    await api.approveAuth(auth.value.authID.trim())
+    try {
+      await api.approveAuth(id)
+    } catch (err: any) {
+      const msg = String(err?.message ?? err)
+      // headscale 0.30 起「批准」只放行 SSH 检查，节点登录要带成员注册；
+      // 已经选好成员就直接改走注册，结果和旧版点「批准」一样
+      if (auth.value.user && /not an SSH check/i.test(msg)) {
+        await api.registerAuth(auth.value.user, id)
+      } else {
+        throw err
+      }
+    }
     close()
     await load()
   })
@@ -1202,11 +1214,11 @@ function splitList(v: string) {
         <!-- 认证请求 -->
         <template v-else-if="drawer === 'auth'">
           <div class="notice info" style="margin-bottom:14px">
-            {{ t('CLI / OIDC 登录后会产生一个 Auth ID，在这里批准或拒绝。') }}
+            {{ t('CLI / OIDC 登录会给出 Auth ID：节点入网选好成员点「注册」，SSH 检查请求点「批准」或「拒绝」。') }}
           </div>
           <div class="field">
             <label class="field-label">Auth ID</label>
-            <input class="input mono" v-model="auth.authID" :placeholder="t('用 headscale nodes list 查看')" />
+            <input class="input mono" v-model="auth.authID" placeholder="hskey-authreq-…" />
           </div>
           <div class="row" style="gap:8px">
             <button class="btn primary" style="flex:1" :disabled="locked" @click="approveAuth">{{ t('批准') }}</button>
@@ -1227,7 +1239,7 @@ function splitList(v: string) {
             <label class="field-label">{{ t('归属成员') }}</label>
             <Pick v-model="debugForm.user" :options="userOptions" :placeholder="t('请先创建成员')" />
           </div>
-          <div class="field"><label class="field-label">{{ t('预授权 Key') }}</label><input class="input mono" v-model="debugForm.key" /></div>
+          <div class="field"><label class="field-label">Auth ID</label><input class="input mono" v-model="debugForm.key" placeholder="hskey-authreq-…" /></div>
           <div class="field"><label class="field-label">{{ t('节点名') }}</label><input class="input" v-model="debugForm.name" /></div>
           <div class="field"><label class="field-label">{{ t('路由（逗号分隔，可空）') }}</label><input class="input mono" v-model="debugForm.routes" placeholder="10.0.0.0/24" /></div>
           <button class="btn primary" style="width:100%;height:38px" :disabled="locked" @click="doDebug">{{ t('创建') }}</button>

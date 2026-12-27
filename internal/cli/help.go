@@ -155,7 +155,8 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
   set 网段         整体重设，--clear 清空
   add 网段         加一段
   rm 网段          删一段
-改完服务端批准后对端才能用：headscale nodes approve-routes -i <节点ID> -r <网段>
+改完服务端批准后对端才能用：headscale nodes routes set <节点ID> <网段>
+0.29 及以前为 headscale nodes approve-routes -i <节点ID> -r <网段>
 `
 		}
 	case "send":

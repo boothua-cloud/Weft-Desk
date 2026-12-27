@@ -46,11 +46,11 @@ Headscale 的桌面客户端，支持 Windows、macOS 和 Linux。内置 tsnet �
 两种 Key 的用途不同：
 
 ```bash
-# 让本机加入 tailnet
-headscale preauthkeys create --user 1
+# 让本机加入 tailnet（0.30 起；旧版为 headscale preauthkeys create --user 1）
+headscale auth keys create alice
 
-# 调用管理接口：设备、成员、路由、ACL
-headscale apikeys create
+# 调用管理接口：设备、成员、路由、ACL（0.30 起；旧版为 headscale apikeys create）
+headscale api keys create
 ```
 
 详细操作见应用内「设置 → 关于 → 帮助手册」。
@@ -58,7 +58,7 @@ headscale apikeys create
 ## 排障
 
 - **连不上**：先看总览页状态卡里的「上次启动失败」，常见原因是地址错误或 Auth Key 过期。
-- **管理页面不显示**：API Key 失效或未填写，重新执行 `headscale apikeys create` 并在「设置 → 连接」中更新。
+- **管理页面不显示**：API Key 失效或未填写，重新执行 `headscale api keys create`（0.29 及以前为 `headscale apikeys create`）并在「设置 → 连接」中更新。
 - **ACL 无法保存**：服务端 `policy.mode` 为 `file` 时只能读取，需改为 `database` 并重启 Headscale。
 - **应用内窗口白屏**：站点使用自签 HTTPS 证书。可在窗口内改用系统浏览器打开，或把内网 CA 安装为系统信任。
 - **查看节点日志**：终端运行 `weft --diag`，`[system]` 开头的是 tsnet 日志。

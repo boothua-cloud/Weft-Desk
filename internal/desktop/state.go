@@ -104,14 +104,14 @@ func (s *WeftService) apiKeyStatus() (bool, string) {
 		return false, ""
 	}
 	if controlplane.IsAuthKey(key) {
-		return false, lang.T("这是节点注册的 Auth Key，管理接口不认。改用 `headscale apikeys create` 生成的 Key")
+		return false, lang.T("这是节点注册的 Auth Key，管理接口不认。管理 Key 用 `headscale api keys create` 生成，0.29 及以前用 `headscale apikeys create`")
 	}
 	s.mu.Lock()
 	p := s.keyProbe
 	s.mu.Unlock()
 	if p.key == key {
 		if p.bad {
-			return false, lang.F("服务端不认这把 Key（%s）。确认它由 `headscale apikeys create` 生成、没过期", p.msg)
+			return false, lang.F("服务端不认这把 Key（%s）。确认它由 `headscale api keys create` 生成、没过期，0.29 及以前用 `headscale apikeys create`", p.msg)
 		}
 		return true, ""
 	}

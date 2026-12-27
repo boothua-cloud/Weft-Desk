@@ -164,7 +164,7 @@ async function connect() {
           <label class="field-label">{{ t('管理 API Key') }} <span class="wiz-en">{{ t('可选') }}</span></label>
           <input class="input mono" v-model="apiKey" placeholder="hskey-api-…" @keyup.enter="next" />
           <p class="wiz-hint">
-            {{ t('服务端执行 {cmd} 生成，{prefix} 开头；留空则没有管理功能', { cmd: 'headscale apikeys create', prefix: 'hskey-' }) }}
+            {{ t('服务端执行 {cmd} 生成，{prefix} 开头；0.29 及以前用 {old}；留空则没有管理功能', { cmd: 'headscale api keys create', old: 'headscale apikeys create', prefix: 'hskey-' }) }}
           </p>
         </div>
 

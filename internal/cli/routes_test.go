@@ -138,7 +138,7 @@ func TestCmdRoutesEndToEnd(t *testing.T) {
 		return string(raw)
 	}
 
-	if got := run("set", "10.1.20.0/22,10.18.0.0/24"); !strings.Contains(got, "已通告") || !strings.Contains(got, "approve-routes") {
+	if got := run("set", "10.1.20.0/22,10.18.0.0/24"); !strings.Contains(got, "已通告") || !strings.Contains(got, "nodes routes set <节点ID> 10.1.20.0/22,10.18.0.0/24") || !strings.Contains(got, "approve-routes") {
 		t.Fatalf("set 的输出不对：%s", got)
 	}
 	if want := []string{"10.1.20.0/22", "10.18.0.0/24"}; !reflect.DeepEqual(served, want) {

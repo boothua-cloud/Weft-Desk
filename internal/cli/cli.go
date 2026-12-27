@@ -679,7 +679,7 @@ func cmdRoutes(args []string) error {
 			return nil
 		}
 		fmt.Fprintf(out, "通告 %d 段：%s\n", len(current), strings.Join(current, "、"))
-		fmt.Fprintln(out, "服务端批准后对端才能用。查批准状态：headscale nodes list-routes")
+		fmt.Fprintln(out, "服务端批准后对端才能用。查批准状态：headscale nodes routes list（0.29 及以前为 headscale nodes list-routes）")
 		return nil
 
 	case "set", "add", "rm":
@@ -700,8 +700,8 @@ func cmdRoutes(args []string) error {
 			return nil
 		}
 		fmt.Fprintf(out, "已通告：%s\n", strings.Join(list, "、"))
-		fmt.Fprintf(out, "服务端还没批准的话对端拿不到：headscale nodes approve-routes -i <节点ID> -r %s\n",
-			strings.Join(list, ","))
+		fmt.Fprintf(out, "服务端还没批准的话对端拿不到：headscale nodes routes set <节点ID> %s（0.29 及以前为 headscale nodes approve-routes -i <节点ID> -r %s）\n",
+			strings.Join(list, ","), strings.Join(list, ","))
 		return nil
 	}
 	return fmt.Errorf("不认识的动作：%s。用法：weft routes [list | set 网段 | add 网段 | rm 网段]", sub)

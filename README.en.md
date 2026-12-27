@@ -46,11 +46,11 @@ Manual setup:
 The two keys have different purposes:
 
 ```bash
-# Join this machine to the tailnet
-headscale preauthkeys create --user 1
+# Join this machine to the tailnet (0.30+; older servers: headscale preauthkeys create --user 1)
+headscale auth keys create alice
 
-# Manage devices, users, routes and ACLs
-headscale apikeys create
+# Manage devices, users, routes and ACLs (0.30+; older servers: headscale apikeys create)
+headscale api keys create
 ```
 
 The full guide is in the app under **Settings → About → Help**.
@@ -58,7 +58,7 @@ The full guide is in the app under **Settings → About → Help**.
 ## Troubleshooting
 
 - **Cannot connect**: check "last startup error" on the Overview status card. Usually the address is wrong or the Auth Key expired.
-- **Management pages missing**: the API Key is invalid or missing. Create one with `headscale apikeys create` and update it in **Settings → Connection**.
+- **Management pages missing**: the API Key is invalid or missing. Create one with `headscale api keys create` (0.29 and earlier: `headscale apikeys create`) and update it in **Settings → Connection**.
 - **ACL cannot be saved**: the server uses `policy.mode: file`, which is read-only. Switch it to `database` and restart Headscale.
 - **Blank in-app window**: the site uses a self-signed HTTPS certificate. Open it in the system browser, or trust your internal CA.
 - **Node logs**: run `weft --diag` in a terminal; lines starting with `[system]` come from tsnet.
