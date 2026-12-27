@@ -642,6 +642,10 @@ type PeerInfo struct {
 	TxBytes int64 `json:"txBytes"`
 	// HandshakeSec 是距上次握手的秒数，-1 表示还没握过手。
 	HandshakeSec int64 `json:"handshakeSec"`
+	// Protocol / LastProtocol 是当前 / 上一次 WireGuard 会话的握手方式，
+	// tailscale 的取值为 wg-v1（经典）或 wg-v1-ts-pqh-v1（后量子混合）。
+	Protocol     string `json:"protocol,omitempty"`
+	LastProtocol string `json:"lastProtocol,omitempty"`
 }
 
 // Cached 是列表接口的统一返回：真实数据 + 来源标记。

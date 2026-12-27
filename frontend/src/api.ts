@@ -44,6 +44,8 @@ export interface PeerInfo {
   exitNodeOption?: boolean; exitNode?: boolean
   // 对端累计收发字节与「距上次握手多少秒」，-1 表示还没握过手
   rxBytes?: number; txBytes?: number; handshakeSec?: number
+  // 当前 / 上一次 WireGuard 会话的握手方式，wg-v1-ts-pqh-v1 是后量子混合握手
+  protocol?: string; lastProtocol?: string
 }
 // DiagReport 是一次连通性检查的结果，字段和后端 model.go 对应。
 export interface DiagReport {
@@ -859,6 +861,8 @@ export const api = {
   setFileXfer: (on: boolean) => parse<FileXferState>(WeftService.SetFileXfer(on)),
   // 选文件并发出去。取消时回空串，否则是 {count}；进度走 weft:file-progress
   sendFiles: (ip: string) => WeftService.PickFilesAndSend(ip) as unknown as Promise<string>,
+  // 发一段文字或链接，对方收件箱收到一个 .txt；回 {name}
+  sendText: (ip: string, text: string) => WeftService.SendText(ip, text) as unknown as Promise<string>,
   clearFileXfers: () => WeftService.ClearFileXfers(),
   openInbox: () => WeftService.OpenInbox(),
   revealFile: (id: number) => WeftService.RevealFile(id),

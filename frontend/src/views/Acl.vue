@@ -213,6 +213,7 @@ const tagSuggestions = computed(() =>
 const grantIpSuggestions = ['*', 'tcp:22', 'tcp:80', 'tcp:443', 'udp:53', 'tcp:8000-8100']
 const capExample = '{"tailscale.com/cap/drive": [{"shares": ["docs"]}]}'
 const nodeAttrSuggestions = [
+  'cache-network-maps',
   'randomize-client-port',
   'drive:share',
   'drive:access',
@@ -1203,6 +1204,9 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             <button v-if="!readOnly" type="button" class="link-btn" @click="addNodeAttr">
               {{ t('+ 新建节点属性') }}
             </button>
+            <p class="card-hint">
+              {{ t('给设备加 cache-network-maps 后，重启时先用上次缓存的设备列表，控制面暂时连不上也能看到在线设备。') }}
+            </p>
           </template>
         </section>
       </div>

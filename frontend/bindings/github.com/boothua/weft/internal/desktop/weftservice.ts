@@ -807,6 +807,14 @@ export function SelfCheck(): $CancellablePromise<string> {
 }
 
 /**
+ * SendText 把一段文字或链接当作文本文件发给对端，走同一套文件互传通道。
+ * 对方收件箱里会多一个「文字-日期-时间.txt」，和收到的其他文件一起出现。
+ */
+export function SendText(ip: string, text: string): $CancellablePromise<string> {
+    return $Call.ByID(4207604220, ip, text);
+}
+
+/**
  * SerialOpen 打开一条串口会话。
  * 
  * 参数从界面按 JSON 传：波特率、数据位、校验、停止位都是自由输入，

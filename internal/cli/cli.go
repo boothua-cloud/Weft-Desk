@@ -42,7 +42,7 @@ func MaybeRun(args []string) (bool, int) {
 	cmd := args[1]
 	switch cmd {
 	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
-		"received", "service", "upgrade", "version", "help", "-h", "--help",
+		"received", "service", "upgrade", "wait", "ip", "version", "help", "-h", "--help",
 		// --version 是顺手写的习惯用法，不给它开个口子的话，
 		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
 		"-v", "--version":
@@ -119,6 +119,10 @@ func run(cmd string, args []string) error {
 		return cmdServe(args)
 	case "status":
 		return cmdStatus(args)
+	case "wait":
+		return cmdWait(args)
+	case "ip":
+		return cmdIP(args)
 	case "up":
 		return cmdUpDown(args, true)
 	case "down":
@@ -143,6 +147,8 @@ const usageBody = `用法：weft <命令> [参数]
 
   serve [--no-connect]  前台跑节点（systemd 用这个）
   status [--json]       看隧道、设备、转发
+  wait [--timeout 秒]   等隧道连上，脚本里代替 sleep
+  ip [--assert]         打印本机 tailnet 地址，--assert 时没连上就非零退出
   login --control URL   写配置：服务地址，可选 --authkey / --apikey / --hostname / --insecure
                         当子网网关再加 --advertise-routes 192.168.1.0/24
   routes                看当前通告了哪些子网
@@ -414,6 +420,129 @@ func cmdStatus(args []string) error {
 	return nil
 }
 
+// cmdWait 轮询控制接口直到隧道连上，给开机脚本用。
+// 只等「拿到 100.x 地址且没有报错」：serve 进程起来但控制面没连上不算就绪。
+func cmdWait(args []string) error {
+	g := parse(args)
+	timeout := 60 * time.Second
+	for i := 0; i < len(g.rest); i++ {
+		switch g.rest[i] {
+		case "--timeout", "-t":
+			if i+1 >= len(g.rest) {
+				return fmt.Errorf("--timeout 后面要跟时间，如 --timeout 30")
+			}
+			d, err := waitDur(g.rest[i+1])
+			if err != nil {
+				return err
+			}
+			timeout = d
+			i++
+		default:
+			return fmt.Errorf("不认识的参数：%s", g.rest[i])
+		}
+	}
+	deadline := time.Now().Add(timeout)
+	var last node.Status
+	var lastErr error
+	for {
+		raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
+		if err == nil {
+			var st node.Status
+			if json.Unmarshal(raw, &st) == nil {
+				last = st
+				lastErr = nil
+				if st.Running && st.SelfIP != "" && st.Error == "" {
+					if g.json {
+						fmt.Fprintln(out, string(raw))
+					} else {
+						fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+					}
+					return nil
+				}
+			}
+		} else {
+			lastErr = err
+			// 配置都没有，等多久都没用
+			if strings.Contains(err.Error(), "还没配置过") {
+				return err
+			}
+		}
+		if !time.Now().Before(deadline) {
+			why := "隧道未连接"
+			switch {
+			case lastErr != nil:
+				why = lastErr.Error()
+			case last.Error != "":
+				why = last.Error
+			case last.Running && last.SelfIP == "":
+				why = "还没从服务端拿到地址"
+			case !last.Running:
+				why = "serve 进程没在运行"
+			}
+			return fmt.Errorf("等了 %s 还没连上：%s", timeout, why)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// waitDur 接受纯数字（秒）或 30s / 2m 这种带单位写法。
+func waitDur(s string) (time.Duration, error) {
+	if n, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+		if n <= 0 {
+			return 0, fmt.Errorf("--timeout 要大于 0")
+		}
+		return time.Duration(n) * time.Second, nil
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(s))
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("看不懂的时长：%s，写成 30 或 30s", s)
+	}
+	return d, nil
+}
+
+// cmdIP 打印本机 tailnet 地址。--assert 时没拿到地址就非零退出，
+// 方便脚本里 `weft ip --assert || ...`。默认不报错，只打印「未连接」。
+func cmdIP(args []string) error {
+	g := parse(args)
+	assert := false
+	for _, a := range g.rest {
+		switch a {
+		case "--assert":
+			assert = true
+		default:
+			return fmt.Errorf("不认识的参数：%s", a)
+		}
+	}
+	raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+		return nil
+	}
+	var st node.Status
+	if err := json.Unmarshal(raw, &st); err != nil {
+		return err
+	}
+	ip := strings.TrimSpace(st.SelfIP)
+	if st.Running && ip != "" && st.Error == "" {
+		fmt.Fprintln(out, ip)
+		return nil
+	}
+	why := "还没连上，没有拿到 tailnet 地址"
+	if st.Error != "" {
+		why = st.Error
+	} else if !st.Running {
+		why = "serve 进程没在运行"
+	}
+	if assert {
+		return fmt.Errorf("%s", why)
+	}
+	fmt.Fprintln(out, "未连接")
+	return nil
+}
+
 func printStatus(st node.Status) {
 	// Running 只说明 serve 进程把引擎拉起来了，不代表隧道通了：
 	// 服务端连不上时引擎照样「在跑」，但拿不到 100.x 地址，
@@ -460,6 +589,14 @@ func printStatus(st node.Status) {
 		via := p.Direct
 		if via == "" && p.Relay != "" {
 			via = "中继 " + p.Relay
+		}
+		// 协议只给「后量子」这种需要知道的打标，经典握手不用占字
+		if p.Protocol == "wg-v1-ts-pqh-v1" {
+			if via != "" {
+				via += "  后量子"
+			} else {
+				via = "后量子握手"
+			}
 		}
 		if via != "" {
 			fmt.Fprintf(out, "          %-20s %-14s %s  %s\n", p.Name, p.IP, mark, via)

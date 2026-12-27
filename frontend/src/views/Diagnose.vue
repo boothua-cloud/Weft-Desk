@@ -5,6 +5,7 @@ import { reloadTick } from '../bus'
 import LatencyChart from '../components/LatencyChart.vue'
 import Topology from '../components/Topology.vue'
 import { t } from '../i18n'
+import { isPinned, togglePin } from '../pins'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify', 'navigate'])
@@ -34,8 +35,12 @@ const orderedPeers = computed(() => {
     const p = byIP.get(ip)
     if (p) out.push(p)
   }
-  return out
+  // 置顶的排最前，其余保持进入页面时定下的顺序
+  return out.slice().sort((a, b) => Number(isPinned('peers', b.ip)) - Number(isPinned('peers', a.ip)))
 })
+function togglePeerPin(ip: string) {
+  togglePin('peers', ip)
+}
 watch(
   peers,
   (list) => {
@@ -129,6 +134,22 @@ const summary = computed(() => {
 
 function pathOf(p: PeerInfo): string {
   return p.curAddr ? t('直连') : 'DERP'
+}
+
+// 握手方式：wg-v1-ts-pqh-v1 是后量子混合握手。当前会话没有时退回上次握手的方式，
+// 让用户知道这台设备是否已经支持后量子。
+function protoOf(p: PeerInfo): string {
+  return p.protocol || p.lastProtocol || ''
+}
+function protoText(p: PeerInfo): string {
+  const pq = protoOf(p) === 'wg-v1-ts-pqh-v1'
+  const label = pq ? t('后量子握手') : t('经典握手')
+  return p.protocol ? label : t('上次：{label}', { label })
+}
+function protoTitle(p: PeerInfo): string {
+  return p.protocol
+    ? t('当前会话的 WireGuard 握手方式')
+    : t('当前会话还没记录握手方式，这是上一次握手用的方式')
 }
 
 function portsFor(ip: string): PeerPort[] {
@@ -578,6 +599,8 @@ watch(reloadTick, () => {
               <span class="mono">↓ {{ fmtRate(rates[p.ip]?.rx) }}</span>
               <span class="mono" style="margin-left:10px">↑ {{ fmtRate(rates[p.ip]?.tx) }}</span>
               <span class="faint" style="margin-left:10px">{{ t('握手 {when}', { when: ago(p.handshakeSec) }) }}</span>
+              <span v-if="protoOf(p)" class="tag" :class="protoOf(p) === 'wg-v1-ts-pqh-v1' ? 'green' : ''"
+                    style="margin-left:8px" :title="protoTitle(p)">{{ protoText(p) }}</span>
             </div>
           </div>
           <div v-if="p.online" class="peer-path">
@@ -587,6 +610,11 @@ watch(reloadTick, () => {
           <div class="row" style="flex:none;gap:6px">
             <!-- 曲线是持续采样，跟「检查」分开：检查只回答现在通不通，
                  曲线回答「一直稳不稳」 -->
+            <button class="btn sm ghost" :class="{ primary: isPinned('peers', p.ip) }"
+                    :title="isPinned('peers', p.ip) ? t('取消置顶') : t('置顶这台设备')"
+                    @click="togglePeerPin(p.ip)">
+              {{ isPinned('peers', p.ip) ? t('已置顶') : t('置顶') }}
+            </button>
             <button class="btn sm" :class="{ primary: watchIP === p.ip }"
                     :disabled="!state?.connected || !p.online"
                     :title="p.online ? t('每 2 秒探测一次，观察延迟与丢包的变化') : t('设备离线，无法探测')"

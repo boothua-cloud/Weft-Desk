@@ -17,6 +17,8 @@ const pick = ref('')
 const busy = ref(false)
 const progress = ref<FileProgress | null>(null)
 const loading = ref(true)
+const note = ref('')
+const sendingText = ref(false)
 let offs: (() => void)[] = []
 let poll: number | undefined
 
@@ -82,6 +84,23 @@ async function send() {
     emit('notify', t('发送失败：') + (err?.message ?? err))
   } finally {
     busy.value = false
+  }
+}
+
+async function sendText() {
+  const text = note.value.trim()
+  if (!pick.value || !text) return
+  sendingText.value = true
+  try {
+    const raw = await api.sendText(pick.value, text)
+    if (!raw) return
+    const r = JSON.parse(raw)
+    note.value = ''
+    emit('notify', t('已发出文字：{name}', { name: r.name }))
+  } catch (err: any) {
+    emit('notify', t('发送文字失败：') + (err?.message ?? err))
+  } finally {
+    sendingText.value = false
   }
 }
 
@@ -217,6 +236,19 @@ onUnmounted(() => {
           </div>
           <button class="btn primary" :disabled="!pick || busy" @click="send">
             {{ t('选文件发送') }}
+          </button>
+        </div>
+
+        <div class="fx-textbar">
+          <textarea
+            v-model="note"
+            class="fx-text-input"
+            rows="2"
+            spellcheck="false"
+            :placeholder="t('写一段文字或链接，对方会收到一个 .txt 文件')"
+          ></textarea>
+          <button class="btn" :disabled="!pick || busy || sendingText || !note.trim()" @click="sendText">
+            {{ sendingText ? t('发送中…') : t('发送文字') }}
           </button>
         </div>
 
@@ -397,6 +429,32 @@ onUnmounted(() => {
 }
 .fx-send-who { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .fx-send-who b { color: var(--text); font-weight: 600; }
+
+.fx-textbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.fx-text-input {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  min-height: 40px;
+  max-height: 140px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.fx-text-input:focus { outline: none; border-color: var(--brand-line); }
 
 .fx-mono { font-family: var(--mono); font-size: 11px; color: var(--faint); }
 .fx-warn { color: var(--warn); font-size: 11px; }

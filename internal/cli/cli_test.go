@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/boothua/weft/internal/node"
 )
@@ -133,6 +134,48 @@ func TestPrintStatusDistinguishesConnecting(t *testing.T) {
 		r.Close()
 		if !strings.Contains(string(raw), c.want) {
 			t.Errorf("%+v 应显示 %q，实际：%s", c.st, c.want, raw)
+		}
+	}
+}
+
+func TestWaitDur(t *testing.T) {
+	for in, want := range map[string]time.Duration{
+		"30":  30 * time.Second,
+		"30s": 30 * time.Second,
+		"2m":  2 * time.Minute,
+	} {
+		got, err := waitDur(in)
+		if err != nil || got != want {
+			t.Errorf("waitDur(%q) = %v, %v；期望 %v", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"0", "-5", "abc", "1x"} {
+		if _, err := waitDur(bad); err == nil {
+			t.Errorf("waitDur(%q) 应该报错", bad)
+		}
+	}
+}
+
+func TestPrintStatusProtocol(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = w
+	printStatus(node.Status{Running: true, SelfIP: "100.64.0.7", Hostname: "a", Peers: []node.Peer{
+		{Name: "b", IP: "100.64.0.8", Online: true, Protocol: "wg-v1-ts-pqh-v1"},
+		{Name: "c", IP: "100.64.0.9", Online: true, Protocol: "wg-v1"},
+	}})
+	w.Close()
+	raw, _ := io.ReadAll(r)
+	r.Close()
+	text := string(raw)
+	if !strings.Contains(text, "后量子") {
+		t.Errorf("后量子对端应标出：%s", text)
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "100.64.0.9") && strings.Contains(line, "后量子") {
+			t.Errorf("经典握手不该标后量子：%s", text)
 		}
 	}
 }

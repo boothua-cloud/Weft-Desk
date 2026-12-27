@@ -17,7 +17,7 @@ func helpTarget(args []string) (string, bool) {
 	}
 	switch args[0] {
 	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
-		"received", "service", "upgrade", "version", "help":
+		"received", "service", "upgrade", "wait", "ip", "version", "help":
 		return args[0], true
 	}
 	return "", false
@@ -67,6 +67,22 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 看隧道状态、本机 100.x 地址、在线设备、端口转发、收文件情况。
   --json   输出原始 JSON，给脚本用
 需要 root。
+`
+	case "wait":
+		return `用法：weft wait [--timeout 秒] [--json] [--config 路径]
+
+轮询到隧道连上（拿到 100.x 地址且没有报错）才退出，适合开机脚本。
+  --timeout 秒   最多等多久，默认 60；也可以写 30s / 2m
+  --json         连上后输出一帧 status 原始 JSON
+没连上或超时会非零退出并说明原因。需要 root。
+`
+	case "ip":
+		return `用法：weft ip [--assert] [--json] [--config 路径]
+
+打印本机 tailnet 地址（100.x）。
+  --assert   没连上或没拿到地址时非零退出，脚本里可直接用
+  --json     输出 status 原始 JSON
+不带 --assert 时没连上会打印「未连接」并正常退出。需要 root。
 `
 	case "login":
 		return `用法：weft login --control <服务端地址> [参数]

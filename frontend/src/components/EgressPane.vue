@@ -8,6 +8,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type EgressView } from '../api'
 import { reloadTick } from '../bus'
 import { t } from '../i18n'
+import { isPinned, togglePin } from '../pins'
 
 const emit = defineEmits(['notify'])
 
@@ -50,7 +51,13 @@ watch(reloadTick, () => {
   load()
 })
 
-const candidates = computed(() => view.value?.candidates ?? [])
+const candidates = computed(() => {
+  const list = (view.value?.candidates ?? []).slice()
+  return list.sort((a, b) => Number(isPinned('exits', b.ip)) - Number(isPinned('exits', a.ip)))
+})
+function toggleExitPin(ip: string) {
+  togglePin('exits', ip)
+}
 const usingExit = computed(() => view.value?.exitNode || '')
 const exitName = computed(() => {
   const ip = usingExit.value
@@ -114,14 +121,21 @@ async function saveAdvertise() {
           {{ t('改回直连') }}
         </button>
       </div>
-      <div class="row" style="margin-top:10px;flex-wrap:wrap">
-        <button v-for="c in candidates" :key="c.ip" class="btn sm exit-pick"
-                :class="{ primary: c.ip === usingExit }" :disabled="busy"
-                :title="c.online ? '' : t('这台设备当前离线')" @click="pickExit(c.ip)">
-          {{ c.name || c.ip }}
-          <span class="faint mono exit-ip" style="margin-left:6px">{{ c.ip }}</span>
-          <span v-if="!c.online" class="tag amber" style="margin-left:6px">{{ t('离线') }}</span>
-        </button>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;align-items:center">
+        <div v-for="c in candidates" :key="c.ip" class="exit-item">
+          <button class="btn sm exit-pick"
+                  :class="{ primary: c.ip === usingExit }" :disabled="busy"
+                  :title="c.online ? '' : t('这台设备当前离线')" @click="pickExit(c.ip)">
+            {{ c.name || c.ip }}
+            <span class="faint mono exit-ip" style="margin-left:6px">{{ c.ip }}</span>
+            <span v-if="!c.online" class="tag amber" style="margin-left:6px">{{ t('离线') }}</span>
+          </button>
+          <button type="button" class="btn sm ghost exit-pin" :class="{ on: isPinned('exits', c.ip) }"
+                  :title="isPinned('exits', c.ip) ? t('取消置顶') : t('置顶这个出口节点')"
+                  @click="toggleExitPin(c.ip)">
+            {{ isPinned('exits', c.ip) ? t('已置顶') : t('置顶') }}
+          </button>
+        </div>
         <span v-if="!candidates.length" class="faint" style="font-size:11.5px">
           {{ t('没有可用的出口节点；需先有设备通告 0.0.0.0/0 并获批准。') }}
         </span>
@@ -161,4 +175,7 @@ async function saveAdvertise() {
 /* 选中的出口节点按钮底色是品牌色，里面那串 IP 用的是 .faint，
    在深底上几乎看不见。这里跟着按钮文字走。 */
 .exit-pick.primary .exit-ip { color: inherit; opacity: .8; }
+.exit-item { display: inline-flex; align-items: center; gap: 4px; }
+.exit-pin { opacity: .7; }
+.exit-pin.on { opacity: 1; color: var(--brand); }
 </style>

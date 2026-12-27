@@ -299,6 +299,7 @@ func readPeers(srv *tsnet.Server) ([]model.PeerInfo, error) {
 			Relay: RelayLabel(p.Relay), CurAddr: p.CurAddr,
 			ExitNodeOption: p.ExitNodeOption, ExitNode: p.ExitNode,
 			RxBytes: p.RxBytes, TxBytes: p.TxBytes, HandshakeSec: hs,
+			Protocol: p.Protocol, LastProtocol: p.LastProtocol,
 		})
 	}
 	// st.Peer 是 map，Go 的遍历顺序每次都不一样。界面每三秒刷一次状态，

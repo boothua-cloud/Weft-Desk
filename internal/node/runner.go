@@ -30,11 +30,12 @@ import (
 
 // Peer 是状态里的一台对端，只留命令行关心的字段。
 type Peer struct {
-	Name   string `json:"name"`
-	IP     string `json:"ip"`
-	Online bool   `json:"online"`
-	Relay  string `json:"relay,omitempty"`
-	Direct string `json:"direct,omitempty"`
+	Name     string `json:"name"`
+	IP       string `json:"ip"`
+	Online   bool   `json:"online"`
+	Relay    string `json:"relay,omitempty"`
+	Direct   string `json:"direct,omitempty"`
+	Protocol string `json:"protocol,omitempty"`
 }
 
 // Status 是 `weft status` 的全部数据。
@@ -305,9 +306,13 @@ func (r *Runner) Status() Status {
 			if !strings.HasPrefix(p.IP, "100.") {
 				continue
 			}
+			proto := p.Protocol
+			if proto == "" {
+				proto = p.LastProtocol
+			}
 			st.Peers = append(st.Peers, Peer{
 				Name: p.Name, IP: p.IP, Online: p.Online,
-				Relay: p.Relay, Direct: p.CurAddr,
+				Relay: p.Relay, Direct: p.CurAddr, Protocol: proto,
 			})
 		}
 		sort.Slice(st.Peers, func(i, j int) bool { return st.Peers[i].Name < st.Peers[j].Name })

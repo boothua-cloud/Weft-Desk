@@ -171,6 +171,56 @@ func (s *WeftService) PickFilesAndSend(ctx context.Context, ip string) (string, 
 	return toJSON(map[string]any{"count": len(paths)})
 }
 
+// SendText 把一段文字或链接当作文本文件发给对端，走同一套文件互传通道。
+// 对方收件箱里会多一个「文字-日期-时间.txt」，和收到的其他文件一起出现。
+func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	if ip == "" {
+		return "", lang.Errf("先选一台设备")
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "", lang.Errf("要发送的文字是空的")
+	}
+	if len(text) > maxTextBytes {
+		return "", lang.Errf("文字太长，超过 %d KB，请改用文件发送", maxTextBytes>>10)
+	}
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng == nil {
+		return "", lang.Errf("隧道还没起来")
+	}
+	host := ip
+	if h, _, ok := eng.TailnetPeer(ip); ok && h != "" {
+		host = h
+	}
+	dir, err := os.MkdirTemp("", "weft-text-*")
+	if err != nil {
+		return "", err
+	}
+	name := "文字-" + time.Now().Format("20060102-150405") + ".txt"
+	path := filepath.Join(dir, name)
+	if !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	dial := filexfer.DialFunc(eng.Dialer())
+	go func() {
+		defer os.RemoveAll(dir)
+		s.runSend(ip, host, dial, []string{path})
+	}()
+	return toJSON(map[string]any{"name": name})
+}
+
+// maxTextBytes 单条文字的上限：再长就该当文件发送，别把输入框当传输工具。
+const maxTextBytes = 256 << 10
+
 func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []string) {
 	for _, p := range paths {
 		id := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(p))
