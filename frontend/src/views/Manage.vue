@@ -104,6 +104,12 @@ function verLower(a: string, b: string): boolean {
   return false
 }
 const isV0 = computed(() => serverFeatures(props.state?.capabilities).v030)
+// 当前服务端版本，和设置 → 连接里的写法保持一致；读不到就不显示
+const serverVersion = computed(() => {
+  const v = (props.state?.capabilities?.version || '').trim()
+  if (!v || v === '未知版本') return ''
+  return v.startsWith('v') ? v : 'v' + v
+})
 const outdatedDevices = computed(() =>
   isV0.value ? devices.value.filter(d => d.clientVersion && verLower(d.clientVersion, '1.86.0')) : [],
 )
@@ -835,7 +841,9 @@ function splitList(v: string) {
       <button class="link-btn" :disabled="loading" @click="load">{{ t('重试') }}</button>
     </div>
     <div class="spread" style="margin-bottom:16px;flex-shrink:0">
-      <div class="faint" style="font-size:11.5px">{{ t('实时数据') }}</div>
+      <div class="faint" style="font-size:11.5px">
+        {{ t('实时数据') }}<template v-if="serverVersion"> · Headscale <span class="mono">{{ serverVersion }}</span></template>
+      </div>
       <div class="row">
         <button class="btn" :disabled="loading" @click="load">
           <span v-if="loading" class="spinner"></span>{{ loading ? t('刷新中…') : t('刷新') }}
