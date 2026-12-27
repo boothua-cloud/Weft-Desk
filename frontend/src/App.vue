@@ -50,6 +50,87 @@ function closeAI() {
   aiOpen.value = false
   markAISeen()
 }
+// 助手入口可以拖着走：不拖就在默认的右下角；拖过之后贴着哪就记在哪，下次打开还在原处
+const FAB_KEY = 'weft.ai.fab'
+const FAB_SIZE = 52
+type FabPos = { x: number; y: number }
+function clampFab(x: number, y: number): FabPos {
+  const pad = 8
+  const w = typeof window === 'undefined' ? 0 : window.innerWidth
+  const h = typeof window === 'undefined' ? 0 : window.innerHeight
+  return {
+    x: Math.min(Math.max(x, pad), Math.max(pad, w - FAB_SIZE - pad)),
+    y: Math.min(Math.max(y, pad), Math.max(pad, h - FAB_SIZE - pad)),
+  }
+}
+function readFab(): FabPos | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(FAB_KEY)
+    if (!raw) return null
+    const p = JSON.parse(raw)
+    if (typeof p?.x !== 'number' || typeof p?.y !== 'number' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null
+    return clampFab(p.x, p.y)
+  } catch { return null }
+}
+const fabPos = ref<FabPos | null>(readFab())
+const fabDrag = ref(false)
+const fabStyle = computed(() => {
+  const p = fabPos.value
+  if (!p) return undefined
+  return { left: `${p.x}px`, top: `${p.y}px`, right: 'auto', bottom: 'auto' }
+})
+// 按钮拖到靠左时气泡翻到右边，别飘出窗口
+const fabTipRight = computed(() => !!fabPos.value && fabPos.value.x < 150)
+let dragStart: { id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null
+let swallowClick = false
+function saveFab() {
+  try { localStorage.setItem(FAB_KEY, JSON.stringify(fabPos.value)) } catch { /* 隐私模式写不了 */ }
+}
+function fabDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  const el = e.currentTarget as HTMLElement
+  const r = el.getBoundingClientRect()
+  dragStart = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false }
+  try { el.setPointerCapture?.(e.pointerId) } catch { /* 合成事件没有活跃指针 */ }
+}
+function fabMove(e: PointerEvent) {
+  if (!dragStart || e.pointerId !== dragStart.id) return
+  const dx = e.clientX - dragStart.sx, dy = e.clientY - dragStart.sy
+  if (!dragStart.moved) {
+    if (Math.hypot(dx, dy) < 4) return
+    dragStart.moved = true
+    fabDrag.value = true
+  }
+  fabPos.value = clampFab(dragStart.ox + dx, dragStart.oy + dy)
+}
+function endFabDrag(e: PointerEvent, ok: boolean) {
+  if (!dragStart || e.pointerId !== dragStart.id) return
+  const moved = dragStart.moved
+  dragStart = null
+  fabDrag.value = false
+  try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId) } catch { /* 已释放 */ }
+  if (moved) saveFab()
+  // 拖过之后松手那一下的 click 不能再当成「点开助手」
+  if (moved || !ok) {
+    swallowClick = true
+    window.setTimeout(() => { swallowClick = false }, 0)
+  }
+}
+function fabUp(e: PointerEvent) { endFabDrag(e, true) }
+function fabCancel(e: PointerEvent) { endFabDrag(e, false) }
+function fabClick() {
+  if (swallowClick) { swallowClick = false; return }
+  toggleAI()
+}
+function onFabResize() {
+  if (!fabPos.value) return
+  const p = clampFab(fabPos.value.x, fabPos.value.y)
+  if (p.x !== fabPos.value.x || p.y !== fabPos.value.y) {
+    fabPos.value = p
+    saveFab()
+  }
+}
 // 依据 chip 的落点：ACL、诊断、操作记录都在设置里，其余是普通页面
 function aiNavigate(r: { page: string; target?: string }) {
   if (!r?.page) return
@@ -460,6 +541,7 @@ function dismissBoot() {
 }
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKey)
+  window.addEventListener('resize', onFabResize)
   // 刷新键得在系统层注册：⌘R 会被 WebView 当成重载吃掉，前端收不到。
   // 改了键就重新注册，其余快捷键前端自己处理，不用后端知道
   watch(() => bindings.refresh, (c) => {
@@ -567,6 +649,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKey)
+  window.removeEventListener('resize', onFabResize)
   try { offUpdate?.() } catch { /* 忽略 */ }
   try { offRefresh?.() } catch { /* 忽略 */ }
   try { offSyncAsk?.() } catch { /* 忽略 */ }
@@ -710,10 +793,13 @@ onUnmounted(() => {
       </div>
     </main>
 
-    <!-- 助手入口：右下角常驻。抽屉（45）比它高一层又贴右边，打开时自然把它盖住，
+    <!-- 助手入口：默认右下角，可拖动，位置记在本地；抽屉（45）比它高一层又贴右边，
          设置窗口和命令面板的遮罩（60）也压得住，所以不需要写显隐逻辑 -->
-    <button class="ai-fab" :class="{ on: aiOpen }"
-            :title="t('助手（{k}）', { k: formatChord(bindings.assistant) })" @click="toggleAI">
+    <button class="ai-fab" :class="{ on: aiOpen, dragging: fabDrag, 'tip-right': fabTipRight }"
+            :style="fabStyle"
+            :title="t('助手（{k}），可拖动', { k: formatChord(bindings.assistant) })"
+            @pointerdown="fabDown" @pointermove="fabMove" @pointerup="fabUp" @pointercancel="fabCancel"
+            @click="fabClick">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 3.2l1.8 5.1 5.1 1.8-5.1 1.8-1.8 5.1-1.8-5.1L5.1 10l5.1-1.8z" />

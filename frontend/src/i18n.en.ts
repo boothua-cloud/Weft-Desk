@@ -2344,6 +2344,7 @@ export const EN: Record<string, Translation> = {
   '每次提问都会写进审计日志，动作叫「AI 提问」，和人工操作并排能查。':
     'Every question is written to the audit log as "Ask the assistant", side by side with manual actions.',
   '助手（{k}）': 'Assistant ({k})',
+  '助手（{k}），可拖动': 'Assistant ({k}), drag to move',
   '问我点什么': 'Ask me anything',
   '新对话': 'New chat',
   '历史对话': 'History',
