@@ -794,55 +794,37 @@ table.tbl tr:last-child td { border-bottom: 0; }
    ------------------------------------------------------------------ */
 .ai-fab {
   position: fixed; right: 24px; bottom: 24px; z-index: 44;
-  width: 52px; height: 52px; border: 0; border-radius: 50%;
+  width: 36px; height: 36px; border: 0; border-radius: 50%;
   display: grid; place-items: center; cursor: grab;
   touch-action: none; user-select: none;
   background: var(--brand); color: var(--on-brand);
-  box-shadow: 0 10px 22px -8px rgba(58, 95, 208, .55), 0 2px 6px rgba(15, 23, 42, .16);
-  transition: left .28s cubic-bezier(.22, .8, .3, 1), top .2s ease,
-              width .22s ease, height .22s ease, border-radius .22s ease,
-              transform .16s ease, box-shadow .16s ease, opacity .16s ease,
-              background .16s ease, color .16s ease;
-}
-/* 收到侧边后缩成靠边的小圆：同款品牌色和星标，只是小一号、略淡，图标完整不裁切 */
-.ai-fab.docked {
-  width: 36px; height: 36px;
-  background: var(--brand);
-  color: var(--on-brand);
   box-shadow: 0 4px 12px -4px rgba(58, 95, 208, .45), 0 1px 3px rgba(15, 23, 42, .12);
   opacity: .86;
-  cursor: pointer;
+  transition: left .28s cubic-bezier(.22, .8, .3, 1), top .2s ease,
+              transform .16s ease, box-shadow .16s ease, opacity .16s ease;
 }
-.ai-fab.docked svg { width: 17px; height: 17px; }
-.ai-fab.docked:hover {
+.ai-fab svg { width: 17px; height: 17px; }
+.ai-fab:hover {
   transform: scale(1.06);
   opacity: 1;
   box-shadow: 0 8px 18px -6px rgba(58, 95, 208, .55), 0 2px 5px rgba(15, 23, 42, .16);
 }
-.ai-fab svg { width: 25px; height: 25px; }
-.ai-fab:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 16px 30px -10px rgba(58, 95, 208, .6), 0 3px 8px rgba(15, 23, 42, .2);
-}
-.ai-fab:active { transform: translateY(0) scale(.96); cursor: grabbing; }
+.ai-fab:active { transform: scale(.96); cursor: grabbing; }
 .ai-fab:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 3px; }
 .ai-fab.on { opacity: 0; pointer-events: none; }
 /* 拖动过程中别跟随 hover / active 抖动，也别做过渡 */
 .ai-fab.dragging, .ai-fab.dragging:hover, .ai-fab.dragging:active {
-  cursor: grabbing; transform: none; transition: none;
-  box-shadow: 0 16px 30px -10px rgba(58, 95, 208, .6), 0 3px 8px rgba(15, 23, 42, .2);
+  cursor: grabbing; transform: none; transition: none; opacity: 1;
+  box-shadow: 0 8px 18px -6px rgba(58, 95, 208, .55), 0 2px 5px rgba(15, 23, 42, .16);
 }
 
 html[data-theme="dark"] .ai-fab {
-  box-shadow: 0 12px 26px -10px rgba(107, 144, 240, .5), 0 2px 8px rgba(0, 0, 0, .55);
-}
-html[data-theme="dark"] .ai-fab.docked {
   box-shadow: 0 4px 14px -4px rgba(107, 144, 240, .45), 0 1px 4px rgba(0, 0, 0, .5);
 }
 
 /* 首次打开时的小气泡，8 秒后自己收，也可以点按钮关掉 */
 .ai-fab-tip {
-  position: absolute; right: 56px; top: 50%;
+  position: absolute; right: 44px; top: 50%;
   padding: 6px 11px; border-radius: 9px; white-space: nowrap;
   background: var(--surface); color: var(--text);
   border: 1px solid var(--line); box-shadow: var(--shadow-2);
@@ -860,7 +842,7 @@ html[data-theme="dark"] .ai-fab.docked {
   to { opacity: 1; transform: translate(0, -50%); }
 }
 /* 按钮被拖到靠左时，气泡翻到按钮右边，箭头也跟着换方向 */
-.ai-fab.tip-right .ai-fab-tip { right: auto; left: 56px; animation-name: fab-tip-in-right; }
+.ai-fab.tip-right .ai-fab-tip { right: auto; left: 44px; animation-name: fab-tip-in-right; }
 .ai-fab.tip-right .ai-fab-tip::after {
   right: auto; left: -5px;
   border-right: 0; border-top: 0;
