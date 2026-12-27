@@ -49,7 +49,6 @@ const keyNotes = ref<Record<string, string>>({})
 const noteKey = ref<AuthKey | null>(null)
 const noteText = ref('')
 const expiryDays = ref(30)
-const moveTo = ref('')
 const expiryChoices = computed(() => [7, 30, 90, 180, 365].map((d) => ({ value: d, label: d + t(' 天') })))
 
 const userOptions = computed(() => users.value.map((u) => ({ value: u.name, label: u.rawName || u.name })))
@@ -267,7 +266,6 @@ function openDevice(d: Device) {
     expiry: d.expiry,
   }
   checkedRoutes.value = new Set(splitList(d.approvedRoutes || ''))
-  moveTo.value = users.value.find(u => (u.rawName || u.name) === (d.user || ''))?.name ?? ''
   drawer.value = 'device'
 }
 
@@ -339,25 +337,6 @@ async function renewDev() {
   await run(t('续 30 天'), async () => {
     await api.setDeviceExpiry(sel.value!.id, 30)
     await refreshSel()
-  })
-}
-function moveDevice() {
-  if (!sel.value) return
-  const d = sel.value
-  const target = users.value.find(u => u.name === moveTo.value)
-  if (!target) return
-  askConfirm({
-    title: t('把设备迁移到 {user}？', { user: target.rawName || target.name }),
-    desc: t('{name}\n设备的归属会改到新成员名下，ACL 里按成员写的规则会跟着变。', { name: d.givenName || d.name || d.id }),
-    ok: t('迁移'),
-    action: async () => {
-      try {
-        await api.moveDevice(d.id, target.id)
-        emit('notify', t('已迁移'))
-        await refreshSel()
-        await load()
-      } catch (err: any) { emit('notify', t('迁移失败：') + (err?.message ?? err)) }
-    },
   })
 }
 async function updateClient() {
@@ -1311,13 +1290,6 @@ function splitList(v: string) {
             </div>
           </div>
 
-          <div class="field">
-            <label class="field-label">{{ t('所属成员') }}</label>
-            <div class="row">
-              <Pick v-model="moveTo" :options="userOptions" :placeholder="t('选择成员')" />
-              <button class="btn sm" :disabled="locked || !moveTo" @click="moveDevice">{{ t('迁移') }}</button>
-            </div>
-          </div>
 
           <div class="row" style="margin-top:18px;gap:8px;flex-wrap:wrap">
             <button class="btn sm" :disabled="locked" @click="expireDev">{{ t('立即到期') }}</button>

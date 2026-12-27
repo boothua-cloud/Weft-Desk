@@ -46,6 +46,9 @@ type WeftService struct {
 	started   time.Time
 	fw        *netio.Hub
 	forwardOn bool // 隧道起来后端口映射是否应该监听
+	// appForwards 是「停止转发」状态下被打开应用临时点起来的规则 id；
+	// 下次启动或停止转发时清空，不影响用户对总开关的选择。
+	appForwards map[string]bool
 	// prefsHook 在界面偏好（托盘开关等）变更后回调，用于即时生效，不重建引擎。
 	prefsHook func(model.Config)
 	// revealHook 把启动时隐藏的主窗口显示出来，由前端在启动画面画好后调用。
@@ -351,6 +354,7 @@ func (s *WeftService) reload() {
 	s.engine = engine.New(cfg)
 	eng := s.engine
 	s.forwardOn = false
+	s.appForwards = nil
 	s.mu.Unlock()
 	if fw != nil {
 		fw.SetDialer(eng.Dialer())
@@ -368,6 +372,7 @@ func (s *WeftService) shutdown() {
 	s.mu.Lock()
 	e, fw, ssh := s.engine, s.fw, s.sshMgr
 	s.forwardOn = false
+	s.appForwards = nil
 	s.mu.Unlock()
 	s.stopSyncServer()
 	s.stopXferServer()

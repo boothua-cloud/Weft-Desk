@@ -776,7 +776,6 @@ export const api = {
   expireDevice: (id: string) => WeftService.ExpireDevice(id),
   disableDeviceExpiry: (id: string) => WeftService.DisableDeviceExpiry(id),
   setDeviceExpiry: (id: string, days: number) => WeftService.SetDeviceExpiry(id, days),
-  moveDevice: (id: string, user: string) => WeftService.MoveDevice(id, user),
   approveRoutes: (id: string, name: string, routes: string) => WeftService.ApproveRoutes(id, name, routes),
   updateDeviceClient: (id: string) => parse<string>(WeftService.UpdateDeviceClient(id)),
   setDeviceApproval: (id: string, approved: boolean) => WeftService.SetDeviceApproval(id, approved),

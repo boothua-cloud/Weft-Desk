@@ -220,11 +220,29 @@ func (s *WeftService) ensureAPIKeyProbe() {
 // 那是隧道自己的地址，换 Wi-Fi 也不会变，算进去就判断不出网络切换。
 var tailnetCIDR = netip.MustParsePrefix("100.64.0.0/10")
 
+// virtualIfacePrefixes 是虚拟网卡的名字前缀：隧道、容器网桥、虚拟机网卡。
+// 它们启停或地址变化不代表系统换了网络，放进去会让「网络已切换」横幅误报。
+var virtualIfacePrefixes = []string{
+	"utun", "tun", "tap", "awdl", "llw", "bridge", "anpi", "ipsec", "gif", "stf",
+	"docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "vethernet", "vnic",
+	"dummy", "wg", "zt", "ppp", "tailscale", "lxcbr", "cni", "flannel", "cali",
+}
+
+func isVirtualIface(name string) bool {
+	n := strings.ToLower(name)
+	for _, p := range virtualIfacePrefixes {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // localIPv4s 列本机真实网卡上的 IPv4，界面拿两次结果比对就知道系统网络换了没有。
 //
 // 这个函数每次 GetState 都会跑（界面 3 秒一轮），所以只做一次接口枚举，
-// 不发任何请求。回环、链路本地（169.254）和 100.64/10 都排除掉，
-// Docker、虚拟机那些虚拟网卡只要地址不变就不会影响结论。
+// 不发任何请求。回环、链路本地（169.254）、100.64/10 和虚拟网卡都排除掉，
+// 否则开关一次 Clash TUN 或 docker 就会被当成换了网络。
 func localIPv4s() []string {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -233,6 +251,9 @@ func localIPv4s() []string {
 	out := make([]string, 0, 4)
 	for _, ifi := range ifaces {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		if isVirtualIface(ifi.Name) {
 			continue
 		}
 		addrs, err := ifi.Addrs()

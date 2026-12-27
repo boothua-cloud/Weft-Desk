@@ -286,7 +286,13 @@ func (s *WeftService) startAppForward(a model.AppBookmark) {
 			}
 		}
 		s.mu.Lock()
-		s.forwardOn = true
+		if !s.forwardOn {
+			// 用户手动按过「停止转发」：只临时拉起这一条，不翻他的总开关
+			if s.appForwards == nil {
+				s.appForwards = map[string]bool{}
+			}
+			s.appForwards[r.ID] = true
+		}
 		s.mu.Unlock()
 		if err := s.syncForwards(); err != nil {
 			log.Printf("[app] 启动绑定转发失败: %v", err)

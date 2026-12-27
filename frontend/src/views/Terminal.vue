@@ -1070,6 +1070,10 @@ watch(() => props.state?.connected, (now, before) => {
     netRetryTimer = window.setTimeout(() => startAutoReconnect(), 900)
   }
 })
+// 手动关掉所有等着自动重连的标签后，顶部状态条也该收起
+watch(() => tabs.value.filter((t) => t.auto).length, (n) => {
+  if (n === 0 && netWaiting.value) netWaiting.value = false
+})
 
 // 密码/口令提交后重连。错的密码不写进钥匙串——只有登成功才存。
 async function submitAuth(value: string) {

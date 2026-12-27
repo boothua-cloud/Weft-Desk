@@ -33,7 +33,8 @@ func TestDownloadResumesFromPartFile(t *testing.T) {
 	dir := t.TempDir()
 	dst := filepath.Join(dir, "pkg.bin")
 	half := len(body) / 2
-	if err := os.WriteFile(dst+".part", body[:half], 0o644); err != nil {
+	part := partPath(dst, digestOf(body))
+	if err := os.WriteFile(part, body[:half], 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var lastWritten, lastTotal int64
@@ -52,8 +53,8 @@ func TestDownloadResumesFromPartFile(t *testing.T) {
 	if string(got) != string(body) {
 		t.Fatalf("拼出来的文件和源不一致：%d / %d 字节", len(got), len(body))
 	}
-	if _, err := os.Stat(dst + ".part"); !os.IsNotExist(err) {
-		t.Fatal("完成后应把 .part 改名掉")
+	if _, err := os.Stat(part); !os.IsNotExist(err) {
+		t.Fatal("完成后应把残包改名掉")
 	}
 	if lastWritten != int64(len(body)) || (lastTotal != 0 && lastTotal != int64(len(body))) {
 		t.Fatalf("进度应从头算总量：written=%d total=%d", lastWritten, lastTotal)
@@ -71,7 +72,8 @@ func TestDownloadFallsBackWhenRangeIgnored(t *testing.T) {
 
 	dir := t.TempDir()
 	dst := filepath.Join(dir, "pkg.bin")
-	if err := os.WriteFile(dst+".part", []byte("stale"), 0o644); err != nil {
+	part := partPath(dst, digestOf(body))
+	if err := os.WriteFile(part, []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := downloadFile(context.Background(), srv.URL, dst, int64(len(body)), digestOf(body), nil); err != nil {
@@ -97,9 +99,40 @@ func TestDownloadDigestMismatchDropsPart(t *testing.T) {
 	if err == nil {
 		t.Fatal("摘要不对时应当报错")
 	}
-	for _, p := range []string{dst, dst + ".part"} {
+	for _, p := range []string{dst, partPath(dst, digestOf([]byte("other")))} {
 		if _, serr := os.Stat(p); !os.IsNotExist(serr) {
 			t.Fatalf("%s 应当被删掉", p)
 		}
+	}
+}
+
+// 换了版本的残包（摘要不同）不能被接着拼，而且下一次下载时顺手清掉。
+func TestStalePartFromOtherVersionIgnored(t *testing.T) {
+	body := []byte(strings.Repeat("new-release-", 512))
+	var gotRange atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotRange.Store(r.Header.Get("Range"))
+		_, _ = w.Write(body)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dst := filepath.Join(dir, "pkg.bin")
+	oldPart := partPath(dst, digestOf([]byte("old release payload, much longer")))
+	if err := os.WriteFile(oldPart, []byte("old partial data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := downloadFile(context.Background(), srv.URL, dst, int64(len(body)), digestOf(body), nil); err != nil {
+		t.Fatalf("下载失败：%v", err)
+	}
+	if got := gotRange.Load(); got != "" {
+		t.Fatalf("新版本不该带 Range 续传旧残包：%v", got)
+	}
+	got, _ := os.ReadFile(dst)
+	if string(got) != string(body) {
+		t.Fatalf("文件内容不对：%q", got)
+	}
+	if _, err := os.Stat(oldPart); !os.IsNotExist(err) {
+		t.Fatal("旧版本的残包应当被清掉")
 	}
 }

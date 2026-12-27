@@ -875,12 +875,42 @@ func linuxPrefersRPM() bool {
 	return false
 }
 
+// partPath 是残包路径。摘要不同的版本用不同的残包，免得 1.2.9 的半包
+// 被 1.3.0 接着拼：那样要等整包下完、校验失败才发现，白下一整遍。
+func partPath(dst, digest string) string {
+	d := strings.TrimSpace(digest)
+	d = strings.TrimPrefix(d, "sha256:")
+	d = strings.TrimPrefix(d, "SHA256:")
+	if d == "" {
+		return dst + ".part"
+	}
+	if len(d) > 12 {
+		d = d[:12]
+	}
+	return dst + "." + strings.ToLower(d) + ".part"
+}
+
+// cleanStaleParts 清掉同一个安装包名下别的版本的残包和旧版无摘要的残包，
+// 同目录只留当前这一份。
+func cleanStaleParts(dst, keep string) {
+	matches, _ := filepath.Glob(dst + ".*.part")
+	if legacy := dst + ".part"; legacy != keep {
+		matches = append(matches, legacy)
+	}
+	for _, p := range matches {
+		if p != keep {
+			_ = os.Remove(p)
+		}
+	}
+}
+
 // downloadFile 下载并落到 dst。wantDigest 是发布方给的 `sha256:...`，
 // 非空就必须比对通过；为空只能按字节数判断，调用方需要自己决定敢不敢执行。
-// 同目录下的 `<dst>.part` 是上次没下完的残包：在的话带 Range 续传，
+// 同目录下的残包（按摘要区分）是上次没下完的：在的话带 Range 续传，
 // 传完并校验通过后才改名成 dst。中断时保留残包，下次接着下。
 func downloadFile(ctx context.Context, url, dst string, size int64, wantDigest string, onProgress func(written, total int64, rate float64)) error {
-	tmp := dst + ".part"
+	tmp := partPath(dst, wantDigest)
+	cleanStaleParts(dst, tmp)
 	have := int64(0)
 	if st, err := os.Stat(tmp); err == nil && st.Size() > 0 {
 		have = st.Size()

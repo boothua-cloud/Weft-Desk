@@ -33,6 +33,7 @@ func (s *WeftService) startForwards() error {
 	}
 	s.mu.Lock()
 	s.forwardOn = true
+	s.appForwards = nil
 	s.mu.Unlock()
 	return s.syncForwards()
 }
@@ -40,6 +41,7 @@ func (s *WeftService) startForwards() error {
 func (s *WeftService) stopForwards() {
 	s.mu.Lock()
 	s.forwardOn = false
+	s.appForwards = nil
 	s.mu.Unlock()
 	_ = s.syncForwards()
 }
@@ -47,23 +49,36 @@ func (s *WeftService) stopForwards() {
 func (s *WeftService) syncForwards() error {
 	s.mu.Lock()
 	cfg, on, fw := s.cfg, s.forwardOn, s.fw
+	app := make(map[string]bool, len(s.appForwards))
+	for id := range s.appForwards {
+		app[id] = true
+	}
 	s.mu.Unlock()
 	if fw == nil {
-		return nil
-	}
-	if !on {
-		_ = fw.Apply(nil, false, cfg.SocksPort, cfg.ForwardBind)
-		s.keepVia(nil)
 		return nil
 	}
 	rules, err := s.store.ListForwards()
 	if err != nil {
 		return err
 	}
-	if err := fw.Apply(rules, cfg.SocksEnabled, cfg.SocksPort, cfg.ForwardBind); err != nil {
+	if on {
+		if err := fw.Apply(rules, cfg.SocksEnabled, cfg.SocksPort, cfg.ForwardBind); err != nil {
+			return err
+		}
+		s.keepVia(rules)
+		return nil
+	}
+	// 总开关关着：只拉起打开应用时临时点起来的那几条，SOCKS5 仍按用户关着算
+	var only []model.ForwardRule
+	for _, r := range rules {
+		if r.Enabled && app[r.ID] {
+			only = append(only, r)
+		}
+	}
+	if err := fw.Apply(only, false, cfg.SocksPort, cfg.ForwardBind); err != nil {
 		return err
 	}
-	s.keepVia(rules)
+	s.keepVia(only)
 	return nil
 }
 
@@ -344,6 +359,7 @@ func (s *WeftService) SetForwardPower(ctx context.Context, on bool) error {
 	}
 	s.mu.Lock()
 	s.forwardOn = on
+	s.appForwards = nil
 	s.mu.Unlock()
 	err := s.syncForwards()
 	s.audit("转发开关", map[bool]string{true: "启动", false: "停止"}[on], err)

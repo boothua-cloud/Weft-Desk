@@ -551,13 +551,6 @@ export function ListUsers(): $CancellablePromise<string> {
     return $Call.ByID(1508020035);
 }
 
-/**
- * MoveDevice 把设备迁移到另一个成员。user 传成员的数字 ID。
- */
-export function MoveDevice(id: string, user: string): $CancellablePromise<void> {
-    return $Call.ByID(4001303362, id, user);
-}
-
 export function OpenApp(id: string): $CancellablePromise<void> {
     return $Call.ByID(3482258332, id);
 }

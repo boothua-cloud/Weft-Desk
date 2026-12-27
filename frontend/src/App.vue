@@ -726,40 +726,44 @@ function nextPollDelay(base: number, fails: number) {
   if (fails <= 0) return base
   return Math.min(POLL_MAX, base * Math.pow(2, Math.min(fails, 4)))
 }
-async function refreshTick() {
-  if (pollStopped) return
+// 每次重新排期都换一代：在途的 tick 回来发现代次变了就停手，
+// 否则它自己再排一个定时器，会和切前后台排的那条并行跑成两条链。
+let pollGen = 0
+async function refreshTick(gen: number) {
+  if (pollStopped || gen !== pollGen) return
   if (!refreshPending) {
     refreshPending = true
     const ok = await refresh()
     refreshPending = false
     refreshFails = ok ? 0 : refreshFails + 1
   }
-  if (pollStopped) return
-  pollTimer = window.setTimeout(refreshTick, nextPollDelay(POLL_BASE, refreshFails))
+  if (pollStopped || gen !== pollGen) return
+  pollTimer = window.setTimeout(() => refreshTick(gen), nextPollDelay(POLL_BASE, refreshFails))
 }
-async function inboxTick() {
-  if (pollStopped) return
+async function inboxTick(gen: number) {
+  if (pollStopped || gen !== pollGen) return
   const [a, b] = await Promise.all([pollSyncInbox(), pollFileInbox()])
   inboxFails = a && b ? 0 : inboxFails + 1
-  if (pollStopped) return
-  syncTimer = window.setTimeout(inboxTick, nextPollDelay(POLL_BASE, inboxFails))
+  if (pollStopped || gen !== pollGen) return
+  syncTimer = window.setTimeout(() => inboxTick(gen), nextPollDelay(POLL_BASE, inboxFails))
+}
+function schedulePoll(delay: number) {
+  pollGen++
+  const gen = pollGen
+  window.clearTimeout(pollTimer)
+  window.clearTimeout(syncTimer)
+  pollTimer = window.setTimeout(() => refreshTick(gen), delay)
+  syncTimer = window.setTimeout(() => inboxTick(gen), delay)
 }
 function startPoll() {
   pollStopped = false
-  window.clearTimeout(pollTimer)
-  window.clearTimeout(syncTimer)
-  pollTimer = window.setTimeout(refreshTick, nextPollDelay(POLL_BASE, 0))
-  syncTimer = window.setTimeout(inboxTick, nextPollDelay(POLL_BASE, 0))
+  schedulePoll(nextPollDelay(POLL_BASE, 0))
 }
 function onVisibility() {
   if (pollStopped) return
-  window.clearTimeout(pollTimer)
-  window.clearTimeout(syncTimer)
   const active = document.visibilityState === 'visible'
   if (active) { refreshFails = 0; inboxFails = 0 }
-  const delay = active ? 50 : POLL_HIDDEN
-  pollTimer = window.setTimeout(refreshTick, delay)
-  syncTimer = window.setTimeout(inboxTick, delay)
+  schedulePoll(active ? 50 : POLL_HIDDEN)
 }
 
 async function answerFile(allow: boolean) {
@@ -917,6 +921,7 @@ onUnmounted(() => {
   try { offFileIn?.() } catch { /* 忽略 */ }
   try { offData?.() } catch { /* 忽略 */ }
   pollStopped = true
+  pollGen++
   document.removeEventListener('visibilitychange', onVisibility)
   window.clearTimeout(netBannerTimer)
   window.clearTimeout(pollTimer)

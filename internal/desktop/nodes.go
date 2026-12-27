@@ -120,19 +120,6 @@ func (s *WeftService) SetDeviceExpiry(ctx context.Context, id string, days int) 
 	return nil
 }
 
-// MoveDevice 把设备迁移到另一个成员。user 传成员的数字 ID。
-func (s *WeftService) MoveDevice(ctx context.Context, id, user string) error {
-	if !s.callerAllowed(ctx) {
-		return errNotMainWindow
-	}
-	if err := s.cp.MoveDevice(id, user); err != nil {
-		s.audit("迁移设备", id+" → 成员 "+user, err)
-		return err
-	}
-	s.audit("迁移设备", id+" → 成员 "+user, nil)
-	return nil
-}
-
 // DisableDeviceExpiry 取消密钥到期时间，让节点长期有效。
 func (s *WeftService) DisableDeviceExpiry(ctx context.Context, id string) error {
 	if !s.callerAllowed(ctx) {
