@@ -19,7 +19,7 @@ import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import AiPanel from './components/AiPanel.vue'
-import { bindings, matchAction, formatChord, accelOf } from './shortcuts'
+import { bindings, matchAction, formatChord, accelOf, setPlatform } from './shortcuts'
 import { langRev, t } from './i18n'
 
 const page = ref('overview')
@@ -297,7 +297,9 @@ async function runAction(name: string) {
   if (name === 'update') { openUpdate(); return }
   if (name === 'connect' || name === 'disconnect') {
     try {
-      state.value = name === 'connect' ? await api.connect() : await api.disconnect()
+      const next = name === 'connect' ? await api.connect() : await api.disconnect()
+      state.value = next
+      if (next?.platform) setPlatform(next.platform)
       notify(name === 'connect' ? t('正在建立连接…') : t('已断开'))
     } catch (err: any) {
       notify(t('操作失败：{e}', { e: err?.message ?? err }))
@@ -465,6 +467,7 @@ async function refresh() {
     const next = await api.state()
     const prev = state.value
     state.value = next
+    if (next?.platform) setPlatform(next.platform)
     if (prev) announceNetwork(prev, next)
   } catch (e: any) { notify(t('读取状态失败：{e}', { e: e?.message ?? e })) }
 }

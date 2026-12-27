@@ -122,3 +122,4 @@ Windows 注意点：
 - 主窗口 `MinWidth: 960` / `MinHeight: 640`（`internal/desktop/run.go`），与 CSS 断点（1040/1080）对齐；静态说明用 `.note-line` 淡字，`.notice info/warn` 只留给需要处理的状态
 - 侧栏结构：品牌 → 搜索 → 导航 → 底部（服务端切换卡 `.side-profile`，菜单向上展开；收起态菜单从底部往右弹）+ 工具一行。服务端切换卡曾试过搬到品牌下方，用户明确要留在底部，别再挪上去。选中导航整块品牌渐变填充，不再用左侧竖条；`.page-head` 为非终端页加底部分割线和毛玻璃；总览指标区 `.stat-strip`（`.stat-cell` 竖线分隔，1080 断点两列）
 - 界面助手悬浮球（`.ai-fab`）可拖动：位置存 `localStorage` 的 `weft.ai.fab`（`{x, y}` 为左上角，夹在窗口内留 8px 边距），没有记录时才用 CSS 默认的右下角；拖动超过 4px 才算拖、不触发点击，靠左 150px 内给按钮加 `.tip-right` 把「问我点什么」气泡翻到右侧。窗口缩放时 `onFabResize` 重新夹紧位置
+- 快捷键的平台显示统一走 `shortcuts.ts` 的 `isMac`（computed：以后端 `state.platform` 为准，`setPlatform` 在 `App.vue` 刷新/连接拿到 state 时调用，未到时回退 UA）。模板里别写死 ⌘：用 `formatChord('mod+shift+c')`；特殊键名在 `KEY_NAME_MAC` / `KEY_NAME_PC` 分开，`Terminal.vue` 和 `InfoDialog.vue` 也从 `shortcuts.ts` 导入 `isMac`，不要各写一份 UA 判断

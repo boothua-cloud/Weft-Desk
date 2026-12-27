@@ -4,7 +4,7 @@
 // 免得按 ⌘K 先把搜索面板打开了。
 import { onMounted, onUnmounted, ref } from 'vue'
 import {
-  DEFS, bindings, chordOf, clearBinding, formatChord, ownerOf, resetAll, resetBinding,
+  DEFS, bindings, chordOf, clearBinding, formatChord, isMac, ownerOf, resetAll, resetBinding,
   setBinding, type Action,
 } from '../shortcuts'
 import { t } from '../i18n'
@@ -40,7 +40,7 @@ function onKey(e: KeyboardEvent) {
   if (!chord) return
   // 没有 mod 的组合会跟打字抢键，不接
   if (!chord.startsWith('mod+')) {
-    clash.value = t('需带 Ctrl 或 ⌘')
+    clash.value = t('需带 {k}', { k: isMac.value ? '⌘' : 'Ctrl' })
     return
   }
   const owner = ownerOf(chord)
@@ -129,6 +129,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
   min-width: 92px;
   height: 26px;
   padding: 0 9px;
+  white-space: nowrap;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);

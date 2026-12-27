@@ -2465,7 +2465,7 @@ export const EN: Record<string, Translation> = {
   '没有可用的出口节点；需先有设备通告 0.0.0.0/0 并获批准。': 'No exit node available; another device must advertise 0.0.0.0/0 and be approved.',
   '把本机可达的网段发布给 tailnet，服务端批准后生效。': 'Advertise local subnets to the tailnet; effective once the server approves.',
   '发布 0.0.0.0/0，让其他设备的流量都经本机出去。': 'Advertise 0.0.0.0/0 so other devices route traffic through this machine.',
-  '需带 Ctrl 或 ⌘': 'Must include Ctrl or ⌘',
+  '需带 {k}': 'Must include {k}',
   '点键位后按新组合键；退格清空': 'Click a key and press the new shortcut; Backspace clears',
   '键位仅保存在本机': 'Shortcuts are saved on this device only',
   '参数按设备分别记住': 'Settings are remembered per device',

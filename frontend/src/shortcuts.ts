@@ -3,7 +3,7 @@
 // 存的是规范字符串（mod+shift+l），不是 ⌘⇧L 这种显示形式：显示要按平台
 // 换符号，存成显示形式后面就没法比对了。键位改完立刻落 localStorage，
 // App 的全局监听每次按键现读，所以不需要事件通知。
-import { reactive } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { t } from './i18n'
 
 export type Action =
@@ -16,7 +16,14 @@ export type Action =
   | 'bundle'
   | 'assistant'
 
-export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
+// 平台判定：后端报的 GOOS（darwin / windows / linux）为准，状态没到时才看 UA。
+// 显示成 ⌘⇧C 还是 Ctrl+Shift+C 全按这里来，不要再按 UA 分叉
+const UA_MAC = typeof navigator === 'undefined' ? false : /Mac|iPhone|iPad/.test(navigator.userAgent)
+const platformOS = ref('')
+export function setPlatform(os: string) {
+  platformOS.value = (os || '').toLowerCase()
+}
+export const isMac = computed(() => (platformOS.value ? platformOS.value === 'darwin' : UA_MAC))
 
 export interface ShortcutDef {
   action: Action
@@ -132,7 +139,7 @@ export function chordOf(e: KeyboardEvent): string {
   if (!key) return ''
   const parts: string[] = []
   // mac 只认 ⌘ 当 mod，别的平台 Ctrl 和 Win 键都算
-  const mod = isMac ? e.metaKey : e.ctrlKey || e.metaKey
+  const mod = isMac.value ? e.metaKey : e.ctrlKey || e.metaKey
   if (mod) parts.push('mod')
   if (e.altKey) parts.push('alt')
   if (e.shiftKey) parts.push('shift')
@@ -153,17 +160,24 @@ export function matchAction(e: KeyboardEvent): Action | null {
 
 const MAC_SYM: Record<string, string> = { mod: '⌘', alt: '⌥', shift: '⇧' }
 const PC_SYM: Record<string, string> = { mod: 'Ctrl', alt: 'Alt', shift: 'Shift' }
-const KEY_NAME: Record<string, string> = {
+// 苹果符号只留在 mac 上；Windows / Linux 用键帽上的本名
+const KEY_NAME_MAC: Record<string, string> = {
   space: '空格', up: '↑', down: '↓', left: '←', right: '→',
   esc: 'Esc', enter: '↵', tab: 'Tab', backspace: '⌫', delete: 'Del',
+}
+const KEY_NAME_PC: Record<string, string> = {
+  space: '空格', up: '↑', down: '↓', left: '←', right: '→',
+  esc: 'Esc', enter: 'Enter', tab: 'Tab', backspace: 'Backspace', delete: 'Delete',
 }
 
 export function formatChord(chord: string): string {
   if (!chord) return t('未设置')
   const parts = chord.split('+')
   const key = parts.pop() ?? ''
-  const label = KEY_NAME[key] ? t(KEY_NAME[key]) : key.toUpperCase()
-  if (isMac) return parts.map((p) => MAC_SYM[p] ?? p).join('') + label
+  const mac = isMac.value
+  const names = mac ? KEY_NAME_MAC : KEY_NAME_PC
+  const label = names[key] ? t(names[key]) : key.toUpperCase()
+  if (mac) return parts.map((p) => MAC_SYM[p] ?? p).join('') + label
   return [...parts.map((p) => PC_SYM[p] ?? p), label].join('+')
 }
 
@@ -174,7 +188,7 @@ export function accelOf(chord: string): string {
   const parts = chord.split('+')
   const key = parts.pop() ?? ''
   if (!key || !parts.includes('mod')) return ''
-  const out: string[] = [isMac ? 'cmd' : 'ctrl']
+  const out: string[] = [isMac.value ? 'cmd' : 'ctrl']
   if (parts.includes('alt')) out.push('alt')
   if (parts.includes('shift')) out.push('shift')
   // Wails 认的是键名，+ 、, 这类符号得写单词

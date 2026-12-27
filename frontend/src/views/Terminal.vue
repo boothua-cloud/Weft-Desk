@@ -20,6 +20,7 @@ import SshAuthPrompt from '../components/SshAuthPrompt.vue'
 import SshFiles from '../components/SshFiles.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { t as tr } from '../i18n'
+import { isMac } from '../shortcuts'
 
 const props = defineProps<{ state?: any; sideOpen?: boolean }>()
 const emit = defineEmits<{
@@ -29,8 +30,6 @@ const emit = defineEmits<{
   // 导航被收走之后，标签栏上那个按钮可以临时把它叫回来
   (e: 'side', on: boolean): void
 }>()
-const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
-
 // 一个标签 = 一条会话。sessionId 要等后端连上才有，先占位。
 type Tab = {
   id: string
@@ -1383,10 +1382,10 @@ function fmtSize(n: number): string {
       <div class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
       <div class="ctx" :style="{ top: menu.y + 'px', left: menu.x + 'px' }">
         <button class="ctx-i" :class="{ off: !menuSel }" @click="menuCopy">
-          <span>{{ tr('复制') }}</span><kbd>{{ isMac ? '⌘C' : 'Ctrl C' }}</kbd>
+          <span>{{ tr('复制') }}</span><kbd>{{ isMac ? '⌘C' : 'Ctrl+C' }}</kbd>
         </button>
         <button class="ctx-i" @click="menuPaste">
-          <span>{{ tr('粘贴') }}</span><kbd>{{ isMac ? '⌘V' : 'Ctrl V' }}</kbd>
+          <span>{{ tr('粘贴') }}</span><kbd>{{ isMac ? '⌘V' : 'Ctrl+V' }}</kbd>
         </button>
         <button class="ctx-i" @click="menuSelectAll"><span>{{ tr('全选') }}</span></button>
         <div class="ctx-sep"></div>
@@ -1397,10 +1396,10 @@ function fmtSize(n: number): string {
         </button>
         <div class="ctx-sep"></div>
         <button class="ctx-i" @click="applyFontSize(fontSize + 0.5); closeMenu()">
-          <span>{{ tr('放大字号') }}</span><kbd>{{ isMac ? '⌘+' : 'Ctrl +' }}</kbd>
+          <span>{{ tr('放大字号') }}</span><kbd>{{ isMac ? '⌘+' : 'Ctrl++' }}</kbd>
         </button>
         <button class="ctx-i" @click="applyFontSize(fontSize - 0.5); closeMenu()">
-          <span>{{ tr('缩小字号') }}</span><kbd>{{ isMac ? '⌘−' : 'Ctrl −' }}</kbd>
+          <span>{{ tr('缩小字号') }}</span><kbd>{{ isMac ? '⌘−' : 'Ctrl+-' }}</kbd>
         </button>
       </div>
     </template>

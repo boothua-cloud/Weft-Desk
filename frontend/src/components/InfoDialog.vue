@@ -2,14 +2,19 @@
 import { computed, ref } from 'vue'
 import type { State } from '../api'
 import { useEsc } from '../esc'
+import { formatChord, isMac } from '../shortcuts'
 import { t } from '../i18n'
 
 const props = defineProps<{ kind: 'about' | 'help'; state?: State | null }>()
 const emit = defineEmits(['close', 'check-update'])
 const { root } = useEsc(() => emit('close'))
 
-const isMac = computed(() => (props.state?.platform ?? 'darwin') === 'darwin')
+// 平台以 App 同步的 GOOS 为准（shortcuts.ts 的 isMac），状态没到时它回退 UA
 const isWin = computed(() => props.state?.platform === 'windows')
+// 帮助正文里的快捷键统一按平台渲染：mac 显示 ⌘⇧C，Windows / Linux 显示 Ctrl+Shift+C
+const chord = (s: string) => formatChord(s)
+// WebView 调试器快捷键：mac 是 ⌘⌥I，Windows 是 F12 / Ctrl+Shift+I，Linux 是 Ctrl+Shift+I
+const devKeys = computed(() => (isMac.value ? '⌘⌥I' : isWin.value ? 'F12 / Ctrl+Shift+I' : 'Ctrl+Shift+I'))
 
 // 数据目录直接读后端给的绝对路径，不同系统各自不同
 const dataDir = computed(() =>
@@ -100,7 +105,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
 
             <section class="help-sec" id="help-s1">
               <h4><span class="step">1</span>{{ t('填配置，连上第一个服务端') }}</h4>
-              <p> {{ t('新装的机器第一次打开会先弹一个') }}<span class="hl">{{ t('三步向导') }}</span>{{ t('：服务地址、两把钥匙、测一下接口通不通。 可以随时点「跳过」：跳过一次后不再自动出现，之后想重跑，按') }} <span class="mono">⌘K</span> {{ t('搜「初始化向导」。 已经配过服务端的机器不会被打扰。') }} </p>
+              <p> {{ t('新装的机器第一次打开会先弹一个') }}<span class="hl">{{ t('三步向导') }}</span>{{ t('：服务地址、两把钥匙、测一下接口通不通。 可以随时点「跳过」：跳过一次后不再自动出现，之后想重跑，按') }} <span class="mono">{{ chord('mod+k') }}</span> {{ t('搜「初始化向导」。 已经配过服务端的机器不会被打扰。') }} </p>
               <p style="margin-top:8px"> {{ t('不用向导的话，在设置窗口的「连接」里点') }}<span class="hl">{{ t('编辑') }}</span>{{ t('（或「+ 新增服务端」）打开表单： 填服务端地址，比如') }} <span class="mono">https://hs.example.com</span>{{ t('；Hostname 是本机在 tailnet 里的名字，可留空。') }} </p>
               <figure class="shot">
                 <img src="/help/settings-form.png" alt="服务端表单" />
@@ -218,7 +223,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <span class="hl">{{ t('规则') }}</span>{{ t('：一条规则读作「谁 → 哪些设备 → 哪些端口」。目标按端口分组，端口能从常用服务（SSH、HTTPS、MySQL…）里选， 也能在底部那个框里手填：') }}<span class="mono">8080</span> {{ t('一个、') }}<span class="mono">22,80</span> {{ t('几个、') }} <span class="mono">8000-8100</span> {{ t('一段，三种混着写也行，回车加入。端口段在卡片里显示成') }} <span class="mono">8000–8100</span>{{ t('，底色跟单个端口分得开。一条规则可以加多组目标。 策略为空时页面会给三个起点：只访问自己的设备、管理员全通其他人各管各的、保持全部互通。') }} </p>
               <p style="margin-top:8px"> {{ t('矩阵按当前规则推演：行是人（和标签），列是设备，每格显示实际能通的端口。 某个成员一行全空说明写漏了，矩阵会自动展开；某列没人访问只提示，那多半是故意的隔离。') }} </p>
               <p style="margin-top:8px"> {{ t('改完点「校验」看本地和服务端的检查结果。有些条目右边带一个按钮， 比如把') }} <span class="mono">admin</span> {{ t('改成') }} <span class="mono">group:admin</span>{{ t('、把') }} <span class="mono">tag:Server</span> {{ t('改成') }} <span class="mono">tag:server</span>{{ t('这类改法唯一，点击即可；目标写了组、设备不存在这些改法不唯一，只写说明不给按钮， 自动补等于替你拿主意。') }} </p>
-              <p style="margin-top:8px"> {{ t('「保存并应用」不会直接写。先弹一个对比框，列出线上和待保存差在哪几行、') }}<span class="mono">+3 / −1</span> {{ t('多少行， 确认了才发；风险提示也写在这个框里，不会连着弹两次。') }}<span class="mono">⌘S</span> {{ t('走同一条路。 基线是打开对比框时重新拉的：页面上的原文可能是几分钟前读的，别人期间改过就对不上。 没有改动就直接说没有改动，不弹框。') }} </p>
+              <p style="margin-top:8px"> {{ t('「保存并应用」不会直接写。先弹一个对比框，列出线上和待保存差在哪几行、') }}<span class="mono">+3 / −1</span> {{ t('多少行， 确认了才发；风险提示也写在这个框里，不会连着弹两次。') }}<span class="mono">{{ chord('mod+s') }}</span> {{ t('走同一条路。 基线是打开对比框时重新拉的：页面上的原文可能是几分钟前读的，别人期间改过就对不上。 没有改动就直接说没有改动，不弹框。') }} </p>
               <figure class="shot">
                 <img src="/help/acl-source.png" alt="源码" />
                 <figcaption>{{ t('源码：直接改整份 HuJSON，保存前可以格式化和校验') }}</figcaption>
@@ -265,7 +270,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
               <p style="margin-top:8px"> {{ t('标签条在最上面，') }}<span class="hl">+</span> {{ t('新建。标签上点右键：重连、断开连接、克隆标签、关闭、关闭其他、关闭左侧 / 右侧。 新建时那个框既能搜服务器，也能直接打') }} <span class="mono">{{ t('用户名@地址') }}</span> {{ t('连一台没登记过的机器。') }} </p>
               <p style="margin-top:8px"> {{ t('顶部两个开关管右侧栏：') }}<span class="hl">{{ t('服务器列表') }}</span>{{ t('（点哪台连哪台）和') }}<span class="hl">{{ t('文件面板') }}</span>{{ t('。 文件面板走 SFTP，能浏览远程目录、上传下载、新建目录、重命名、删除，改配置不用再开别的工具。') }} </p>
               <p style="margin-top:8px"> {{ t('第一次连要密码或私钥口令，可以勾「记住」存进系统钥匙串。主机指纹第一次连上自动记下； 往后对端指纹变了，顶上会出一条红带，写清原来和现在各是什么，确认「重新信任」才继续。 换机器、重装系统、中间有人转发都会触发，请不要直接确认。') }} </p>
-              <p style="margin-top:8px"> {{ t('清单中每台机器右侧有两个按钮：左侧复制连接信息（完整的 ssh 命令、用户名@地址、地址：端口），右侧编辑。清单展开时按') }} <span class="mono">{{ isMac ? '⌘C' : 'Ctrl+C' }}</span> {{ t('直接复制光标停的那台。密码不在复制内容里。') }} </p>
+              <p style="margin-top:8px"> {{ t('清单中每台机器右侧有两个按钮：左侧复制连接信息（完整的 ssh 命令、用户名@地址、地址：端口），右侧编辑。清单展开时按') }} <span class="mono">{{ chord('mod+c') }}</span> {{ t('直接复制光标停的那台。密码不在复制内容里。') }} </p>
               <p style="margin-top:8px"> {{ t('「新建」里能选 SSH 还是串口。串口选本机的设备、波特率，打开后即为一块终端，交换机、开发板都能接。参数按设备分别记住，插拔之后点「刷新」重新扫描。串口没有文件传输，那条通道上是裸字节。') }} </p>
               <p style="margin-top:8px"> {{ t('终端配色跟应用主题各管各的，亮色界面里可以留一个暗色终端。字号用') }} <span class="mono">{{ isMac ? '⌘+' : 'Ctrl++' }}</span> {{ t('和') }} <span class="mono">{{ isMac ? '⌘-' : 'Ctrl+-' }}</span> {{ t('调，') }} <span class="mono">{{ isMac ? '⌘0' : 'Ctrl+0' }}</span> {{ t('复位。') }} </p>
             </section>
@@ -319,7 +324,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
 
             <section class="help-sec" id="help-s14">
               <h4><span class="step">14</span>{{ t('内置助手') }}</h4>
-              <p> {{ t('右下角那颗') }}<span class="hl">{{ t('星形按钮') }}</span>{{ t('随时能点，切到哪一页它都在。按') }} <span class="mono">{{ isMac ? '⌘J' : 'Ctrl+J' }}</span> {{ t('一样能开，再按一次收起，键位在设置里可以改。') }} </p>
+              <p> {{ t('右下角那颗') }}<span class="hl">{{ t('星形按钮') }}</span>{{ t('随时能点，切到哪一页它都在。按') }} <span class="mono">{{ chord('mod+j') }}</span> {{ t('一样能开，再按一次收起，键位在设置里可以改。') }} </p>
               <p style="margin-top:8px"> {{ t('第一次用要先填 Key：抽屉里点「配置」，填 DeepSeek 的 Key，保存后点「测试连接」。Key 存在系统钥匙串里，不进数据库，界面上只显示后四位。') }} </p>
               <p style="margin-top:8px"> {{ t('设备清单里既有隧道里的设备，也有终端工具里登记的内网地址和跳板机，两者一样对待，不会因为它不在隧道里就说查不到。') }} </p>
               <p style="margin-top:8px"> {{ t('它能查在线设备、某台的详情、端口通不通、ACL 策略和最近的审计。也能在指定机器上跑命令，本机写 local，其余写设备名、终端列表里的主机名或 IP。每条执行前都会弹一张卡片，写清在哪台跑、跑什么、有什么风险，你点了才跑。') }} </p>
@@ -335,9 +340,9 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
                 <span class="hl">{{ t('搜索框') }}</span>{{ t('在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在') }}<span class="hl">{{ t('设置 → 服务端管理') }}</span>{{ t('， 其余也在左下角') }}<span class="hl">{{ t('齿轮按钮') }}</span>{{ t('打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。') }} </p>
               <p style="margin-top:8px"> {{ t('侧栏最下面是当前') }}<span class="hl">{{ t('服务端') }}</span>{{ t('：名字、绿点（连接状态），打开后可以切换服务端， 菜单底部是「管理服务端…」。下方一排按钮为主题、刷新、') }}<span class="hl">{{ t('设置') }}</span>{{ t('，设置点了直接开窗口。') }} </p>
               <p style="margin-top:8px"> {{ t('侧栏收起时只剩状态点和设置那枚齿轮，搜索缩成一枚放大镜。') }} </p>
-              <p style="margin-top:8px"> {{ t('点搜索框或者按') }} <span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> {{ t('打开') }}<span class="hl">{{ t('命令面板') }}</span>{{ t('： 一个框里搜页面、设备名、应用书签名，也能直接打「刷新」「连接」「诊断包」「切换主题」。 ↑↓ 选，回车执行，esc 关掉。搜到设备会打开「设置 → 服务端管理 → 设备管理」，把名字填进搜索框，省得再打一遍。') }} </p>
-              <p style="margin-top:8px"> {{ t('快捷键在「设置 → 快捷键」里改：点右侧的键位，按下新组合键就生效，按退格清空。 默认这几组：') }}<span class="mono">{{ isMac ? '⌘K' : 'Ctrl+K' }}</span> {{ t('命令面板、') }} <span class="mono">{{ isMac ? '⌘R' : 'Ctrl+R' }}</span> {{ t('刷新、') }} <span class="mono">{{ isMac ? '⌘,' : 'Ctrl+,' }}</span> {{ t('设置、') }} <span class="mono">{{ isMac ? '⌘T' : 'Ctrl+T' }}</span> {{ t('终端、') }} <span class="mono">{{ isMac ? '⌘⇧C' : 'Ctrl+Shift+C' }}</span> {{ t('连接 / 断开、') }} <span class="mono">{{ isMac ? '⌘⇧L' : 'Ctrl+Shift+L' }}</span> {{ t('切主题、') }} <span class="mono">{{ isMac ? '⌘⇧D' : 'Ctrl+Shift+D' }}</span> {{ t('诊断包。') }} </p>
-              <p style="margin-top:8px"> {{ t('窗口内') }} <span class="mono">F12</span> / <span class="mono">⌘⌥I</span> {{ t('打开 WebView 调试器。') }} <template v-if="isMac"><span class="mono">⌘W</span> {{ t('收起窗口，') }}<span class="mono">⌘Q</span> {{ t('退出。') }}</template>
+              <p style="margin-top:8px"> {{ t('点搜索框或者按') }} <span class="mono">{{ chord('mod+k') }}</span> {{ t('打开') }}<span class="hl">{{ t('命令面板') }}</span>{{ t('： 一个框里搜页面、设备名、应用书签名，也能直接打「刷新」「连接」「诊断包」「切换主题」。 ↑↓ 选，回车执行，esc 关掉。搜到设备会打开「设置 → 服务端管理 → 设备管理」，把名字填进搜索框，省得再打一遍。') }} </p>
+              <p style="margin-top:8px"> {{ t('快捷键在「设置 → 快捷键」里改：点右侧的键位，按下新组合键就生效，按退格清空。 默认这几组：') }}<span class="mono">{{ chord('mod+k') }}</span> {{ t('命令面板、') }} <span class="mono">{{ chord('mod+r') }}</span> {{ t('刷新、') }} <span class="mono">{{ chord('mod+,') }}</span> {{ t('设置、') }} <span class="mono">{{ chord('mod+t') }}</span> {{ t('终端、') }} <span class="mono">{{ chord('mod+shift+c') }}</span> {{ t('连接 / 断开、') }} <span class="mono">{{ chord('mod+shift+l') }}</span> {{ t('切主题、') }} <span class="mono">{{ chord('mod+shift+d') }}</span> {{ t('诊断包。') }} </p>
+              <p style="margin-top:8px"> {{ t('窗口内') }} <span class="mono">{{ devKeys }}</span> {{ t('打开 WebView 调试器。') }} <template v-if="isMac"><span class="mono">⌘W</span> {{ t('收起窗口，') }}<span class="mono">⌘Q</span> {{ t('退出。') }}</template>
                 <template v-else>{{ t('退出在托盘菜单里。') }}</template>
               </p>
             </section>

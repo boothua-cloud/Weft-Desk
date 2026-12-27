@@ -34,7 +34,7 @@ Download the installer for your platform from the [official site](https://boothu
 
 ## Quick start
 
-The first launch shows a three-step wizard: server address, two keys, connection test. It can be skipped and reopened later with `⌘K` → setup wizard.
+The first launch shows a three-step wizard: server address, two keys, connection test. It can be skipped and reopened later with `⌘K` on macOS or `Ctrl+K` on Windows and Linux → setup wizard.
 
 Manual setup:
 

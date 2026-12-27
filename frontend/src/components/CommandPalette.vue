@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { api, type AppBookmark, type Device, type State } from '../api'
 import { pendingDeviceQuery } from '../bus'
 import { useEsc } from '../esc'
+import { bindings, formatChord } from '../shortcuts'
 import { t } from '../i18n'
 
 // ⌘K 面板：页面、动作、设备、应用都在一个框里找。
@@ -79,7 +80,7 @@ const items = computed<Item[]>(() => {
   const act = (name: string, label: string, sub: string, hint?: string) => {
     out.push({ key: 'cmd:' + name, group: '动作', label: t(label), sub: t(sub), hint, run: () => emit('command', name) })
   }
-  act('refresh', '刷新', '重新读隧道状态和各页列表', '⌘R')
+  act('refresh', '刷新', '重新读隧道状态和各页列表', bindings.refresh ? formatChord(bindings.refresh) : undefined)
   if (props.state?.connecting) {
     act('disconnect', '取消连接', '断开当前正在建立的连接')
   } else if (connected) {
