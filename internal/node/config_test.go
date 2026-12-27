@@ -42,3 +42,30 @@ func TestCheckControlListenOnlyLoopback(t *testing.T) {
 		}
 	}
 }
+
+func TestSenderAllowed(t *testing.T) {
+	cases := []struct {
+		name string
+		list []string
+		ip   string
+		host string
+		uid  string
+		want bool
+	}{
+		{"空名单全不放", nil, "100.64.0.9", "laptop", "3", false},
+		{"单地址命中", []string{"100.64.0.9"}, "100.64.0.9", "laptop", "3", true},
+		{"单地址不命中", []string{"100.64.0.8"}, "100.64.0.9", "laptop", "3", false},
+		{"网段命中", []string{"100.64.0.0/24"}, "100.64.0.9", "laptop", "3", true},
+		{"网段不命中", []string{"100.64.1.0/24"}, "100.64.0.9", "laptop", "3", false},
+		{"设备名不分大小写", []string{"Laptop"}, "100.64.0.9", "laptop", "3", true},
+		{"成员 ID 命中", []string{"user:3"}, "100.64.0.9", "laptop", "3", true},
+		{"成员 ID 不命中", []string{"user:4"}, "100.64.0.9", "laptop", "3", false},
+		{"空白和无效项跳过", []string{" ", "bad/xx", "100.64.0.9"}, "100.64.0.9", "", "", true},
+		{"设备名拿不到就不算", []string{"laptop"}, "100.64.0.9", "", "3", false},
+	}
+	for _, c := range cases {
+		if got := senderAllowed(c.list, c.ip, c.host, c.uid); got != c.want {
+			t.Errorf("%s: senderAllowed(%v,%s,%s,%s)=%v，期望 %v", c.name, c.list, c.ip, c.host, c.uid, got, c.want)
+		}
+	}
+}

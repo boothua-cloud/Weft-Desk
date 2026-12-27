@@ -48,6 +48,8 @@ type Tab = {
   // 这台地址上的机器换了密钥。终端里写字说一遍，上面再挂一条能点重试的横幅：
   // 提示写在终端里滚两屏就找不到了。
   keyChanged?: boolean
+  // 隧道掉线时还在的 SSH 标签：等隧道回来自动重连，不用一个个点
+  auto?: boolean
 }
 
 const hosts = ref<SshHost[]>([])
@@ -1037,6 +1039,38 @@ function retryTab(id: string) {
   retryHost(t.hostId)
 }
 
+// 隧道断开（换网、弱网）时，把还开着的 SSH 标签记下来，等隧道恢复自动重连；
+// 期间在终端上方挂一条状态条，不让人以为会话彻底没了。
+const netWaiting = ref(false)
+const netRestoring = ref(false)
+let netRetryTimer: number | undefined
+function startAutoReconnect() {
+  const targets = tabs.value.filter((t) => t.auto && t.state !== 'open' && t.state !== 'connecting')
+  netRestoring.value = false
+  for (const t of targets) {
+    t.auto = false
+    reconnectTab(t.id)
+  }
+}
+function retryWaiting() {
+  window.clearTimeout(netRetryTimer)
+  netWaiting.value = false
+  startAutoReconnect()
+}
+watch(() => props.state?.connected, (now, before) => {
+  if (before === true && now === false) {
+    for (const t of tabs.value) {
+      if (t.kind === 'ssh' && (t.state === 'open' || t.state === 'connecting')) t.auto = true
+    }
+    if (tabs.value.some((t) => t.auto)) netWaiting.value = true
+  } else if (before === false && now === true && netWaiting.value) {
+    netWaiting.value = false
+    netRestoring.value = true
+    window.clearTimeout(netRetryTimer)
+    netRetryTimer = window.setTimeout(() => startAutoReconnect(), 900)
+  }
+})
+
 // 密码/口令提交后重连。错的密码不写进钥匙串——只有登成功才存。
 async function submitAuth(value: string) {
   const ask = authAsk.value
@@ -1306,6 +1340,11 @@ onMounted(async () => {
     if (!tab) return
     tab.state = 'closed'
     tab.err = reason || ''
+    // 隧道不在线时掉线：多半是换网或弱网，记下来等隧道恢复自动重连
+    if (tab.kind === 'ssh' && props.state && !props.state.connected) {
+      tab.auto = true
+      netWaiting.value = true
+    }
     inst.get(tab.id)?.zm.abort()
     inst.get(tab.id)?.term.write(tr('\r\n\x1b[38;5;245m── {why}，按任意键重连 ──\x1b[0m\r\n', { why: reason || tr('连接已断开') }))
   }))
@@ -1313,6 +1352,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  window.clearTimeout(netRetryTimer)
   window.removeEventListener('keydown', onFontKey, true)
   window.removeEventListener('keydown', onAnyKey)
   ro.disconnect()
@@ -1408,6 +1448,17 @@ function fmtSize(n: number): string {
                  stroke-linejoin="round"><path d="M2 4.2c0-.6.4-1 1-1h3l1.3 1.5H13c.6 0 1 .4 1 1v6.6c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.2z" /></svg>
           </button>
         </div>
+      </div>
+
+      <!-- 隧道掉线时：会话先挂着，恢复后自动重连 -->
+      <div v-if="netWaiting || netRestoring" class="term-keybar net">
+        <span class="tk-ico"><span class="spinner"></span></span>
+        <div class="tk-text">
+          <b v-if="netRestoring">{{ tr('网络已恢复，正在自动重连…') }}</b>
+          <b v-else>{{ tr('网络已断开，恢复后自动重连…') }}</b>
+          <span v-if="!netRestoring">{{ tr('不用手动重连，隧道一恢复这些标签会自己接回去。') }}</span>
+        </div>
+        <button v-if="!netRestoring" class="btn sm" @click="retryWaiting">{{ tr('立即重试') }}</button>
       </div>
 
       <!-- 这台地址上的机器换了密钥：光在终端里写一行，滚两屏就找不到了，
@@ -1940,6 +1991,12 @@ function fmtSize(n: number): string {
   display: grid; place-items: center;
   background: var(--danger); color: #fff; font-size: 11px; font-weight: 700;
 }
+.term-keybar.net {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+}
+.term-keybar.net .tk-ico { background: transparent; color: var(--warn); }
+.term-keybar.net .tk-ico .spinner { width: 13px; height: 13px; }
 .term-keybar .tk-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .term-keybar .tk-text b { font-size: 11.5px; font-weight: 600; }
 .term-keybar .tk-text span { font-size: 10.5px; color: var(--muted); }

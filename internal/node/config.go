@@ -8,6 +8,7 @@ package node
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,13 @@ type Config struct {
 	AcceptRoutes *bool `json:"acceptRoutes,omitempty"`
 	// FileXfer 接收别的设备发来的文件，默认开
 	FileXfer *bool `json:"fileXfer,omitempty"`
+	// AcceptFrom 是跨账号收件的自动放行名单，每项可以是一个 tailnet 地址、
+	// 一个网段（100.64.0.0/24）、一台设备名，或 user:<成员数字ID>。
+	// 命中这里的跨账号来源直接同意，不再问。
+	AcceptFrom []string `json:"acceptFrom,omitempty"`
+	// AskCrossAccount 为真时，没命中 AcceptFrom 的跨账号发送请求会挂起，
+	// 等管理员跑 `weft received --accept <编号>` 再放行；默认 false 直接拒绝。
+	AskCrossAccount bool `json:"askCrossAccount,omitempty"`
 	// SocksPort 大于 0 时同时起一个 SOCKS5
 	SocksPort int `json:"socksPort,omitempty"`
 	// Forwards 端口转发规则，随配置一起落盘
@@ -54,6 +62,47 @@ func (c *Config) fileXferOn() bool {
 		return true
 	}
 	return *c.FileXfer
+}
+
+// senderAllowed 判断一个跨账号来源在不在白名单里。
+// ip 是来源地址，host 是它对应的设备名，uid 是它所属的成员 ID（拿不到就为空）。
+func senderAllowed(list []string, ip, host, uid string) bool {
+	if len(list) == 0 {
+		return false
+	}
+	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
+	for _, raw := range list {
+		one := strings.TrimSpace(raw)
+		if one == "" {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(one, "user:"); ok {
+			if uid != "" && strings.TrimSpace(rest) == uid {
+				return true
+			}
+			continue
+		}
+		if strings.Contains(one, "/") {
+			if err == nil {
+				if p, perr := netip.ParsePrefix(one); perr == nil && p.Contains(addr) {
+					return true
+				}
+			}
+			continue
+		}
+		if _, perr := netip.ParseAddr(one); perr == nil {
+			if err == nil {
+				if a2, _ := netip.ParseAddr(one); a2.Unmap() == addr.Unmap() {
+					return true
+				}
+			}
+			continue
+		}
+		if host != "" && strings.EqualFold(one, host) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Config) listen() string {

@@ -106,10 +106,20 @@ func New(cfgPath string, cfg *Config) *Runner {
 	r.xfer.OnFile(func(f model.FileXfer) {
 		log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", f.Peer, f.Name, f.Size)
 	})
-	// 服务器版没有确认界面，其他账号发来的文件请求一律拒绝，别让发送方
-	// 干等到超时；同账号直传不受影响。
+	// 跨账号收件：白名单里的来源直接同意；开了 AskCrossAccount 的挂起等
+	// CLI 放行；其余一律拒绝，别让发送方干等到超时。同账号直传不受影响。
 	r.xfer.OnRequest(func(req model.FileRequest) {
-		log.Printf("[xfer] 拒绝 %s（%s）的跨账号发送请求：服务器版没有确认界面", req.Host, req.IP)
+		host, uid, _ := r.eng.TailnetPeer(req.IP)
+		if senderAllowed(r.cfg.AcceptFrom, req.IP, host, uid) {
+			log.Printf("[xfer] 已按收件白名单同意 %s（%s）的跨账号发送请求", req.Host, req.IP)
+			_, _ = r.xfer.Answer(req.ID, true)
+			return
+		}
+		if r.cfg.AskCrossAccount {
+			log.Printf("[xfer] %s（%s）请求跨账号发送 %d 个文件，等待确认：weft received --accept %s", req.Host, req.IP, len(req.Files), req.ID)
+			return
+		}
+		log.Printf("[xfer] 拒绝 %s（%s）的跨账号发送请求：不在白名单里，也没开 askCrossAccount", req.Host, req.IP)
 		_, _ = r.xfer.Answer(req.ID, false)
 	})
 	return r
@@ -483,6 +493,30 @@ func (r *Runner) mux() http.Handler {
 	}))
 	mux.HandleFunc("/v1/received", r.guard(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, r.rec.list(50))
+	}))
+	mux.HandleFunc("/v1/consents", r.guard(func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			writeJSON(w, r.xfer.Inbox())
+		case http.MethodPost:
+			req.Body = http.MaxBytesReader(w, req.Body, 64<<10)
+			var ask struct {
+				ID    string `json:"id"`
+				Allow bool   `json:"allow"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&ask); err != nil {
+				writeErr(w, http.StatusBadRequest, "请求读不出来："+err.Error())
+				return
+			}
+			got, err := r.xfer.Answer(ask.ID, ask.Allow)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			writeJSON(w, map[string]any{"ok": true, "id": got.ID})
+		default:
+			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
+		}
 	}))
 	return mux
 }

@@ -248,6 +248,19 @@ html[data-theme="dark"] .side { background: rgba(13, 19, 27, .72); }
 }
 .reload-line.on i { opacity: 1; animation: weft-reload .9s linear infinite; }
 @keyframes weft-reload { from { transform: translateX(-110%); } to { transform: translateX(330%); } }
+/* 换网 / 断线横幅：横在主内容上方，不挡操作 */
+.net-banner {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  margin: 0 18px 0; padding: 7px 12px; border-radius: 9px;
+  font-size: 12px; border: 1px solid var(--warn-soft);
+  background: var(--warn-soft); color: var(--warn);
+  animation: weft-page-in .18s ease-out;
+}
+.net-banner.ok { border-color: var(--ok-soft); background: var(--ok-soft); color: var(--ok); }
+.net-banner .nb-text { flex: 1; min-width: 0; }
+.net-banner .nb-check { width: 14px; height: 14px; flex: none; }
+.net-banner .btn { padding: 3px 9px; font-size: 11.5px; }
+
 /* 换页时内容轻轻上浮：少一点「整块界面被替换」的硬切感 */
 .content > * { animation: weft-page-in .22s cubic-bezier(.22, .8, .3, 1); }
 @keyframes weft-page-in { from { opacity: 0; transform: translateY(6px); } }

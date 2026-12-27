@@ -527,8 +527,9 @@ function announceNetwork(prev: State, next: State) {
   }
   const now = Date.now()
   if (!connectedAt) connectedAt = now
+  // 换网本身改由顶部横幅接管（带重连进度和按钮），这里只提连接方式的变化
   const changes = diffNetwork(prev, next).filter(
-    (c) => c.kind === 'net' || now - connectedAt > 25000,
+    (c) => c.kind === 'path' && now - connectedAt > 25000,
   )
   if (!changes.length) return
   if (now - netToldAt < 12000) return
@@ -563,6 +564,52 @@ function maybeProbe(next: State) {
 watch(page, (p) => {
   if (p === 'overview' && state.value?.connected) requestProbe(true)
 })
+// ---------- 换网 / 断线横幅 ----------
+// 地址集合变了（换 Wi-Fi、拔网线、连上 VPN）或隧道掉了，就在顶部挂一条横幅，
+// 连上之前一直停着，不用用户退出重开；连上后换成「已恢复」再自己收起来。
+const netBanner = ref('')
+const netBannerKind = ref<'reconnect' | 'ok'>('reconnect')
+let lastLocalIPs = ''
+let netWaiting = false
+let netBannerTimer: number | undefined
+function checkNetChange(prev: State, next: State) {
+  const ips = (next.localIPs ?? []).join(',')
+  const changed = !!ips && !!lastLocalIPs && ips !== lastLocalIPs
+  if (ips) lastLocalIPs = ips
+  if (changed && !next.connected) {
+    netWaiting = true
+    netBannerKind.value = 'reconnect'
+    netBanner.value = t('网络已切换，正在重连…')
+  } else if (changed && next.connected) {
+    netWaiting = false
+    netBannerKind.value = 'ok'
+    netBanner.value = t('网络已切换，连接已恢复')
+    window.clearTimeout(netBannerTimer)
+    netBannerTimer = window.setTimeout(() => { netBanner.value = '' }, 6000)
+  } else if (prev.connected && !next.connected && !next.connecting) {
+    netWaiting = true
+    netBannerKind.value = 'reconnect'
+    netBanner.value = t('连接已断开，正在重连…')
+  }
+  if (netWaiting && next.connected) {
+    netWaiting = false
+    netBannerKind.value = 'ok'
+    netBanner.value = t('网络已恢复，隧道已重新连上')
+    window.clearTimeout(netBannerTimer)
+    netBannerTimer = window.setTimeout(() => { netBanner.value = '' }, 2600)
+  }
+}
+async function rebuildTunnel() {
+  try {
+    await api.disconnect()
+    const next = await api.connect()
+    state.value = next
+    if (next?.platform) setPlatform(next.platform)
+    notify(t('正在重新建立连接…'))
+  } catch (e: any) {
+    notify(t('操作失败：{e}', { e: e?.message ?? e }))
+  }
+}
 // 失败时返回 false，由轮询循环决定退避；提示 30 秒内只说一次，断网时别刷屏
 let lastRefreshErrAt = 0
 async function refresh(): Promise<boolean> {
@@ -571,7 +618,8 @@ async function refresh(): Promise<boolean> {
     const prev = state.value
     state.value = next
     if (next?.platform) setPlatform(next.platform)
-    if (prev) announceNetwork(prev, next)
+    if (prev) { announceNetwork(prev, next); checkNetChange(prev, next) }
+    else if (next?.localIPs?.length) lastLocalIPs = next.localIPs.join(',')
     maybeProbe(next)
     return true
   } catch (e: any) {
@@ -870,6 +918,7 @@ onUnmounted(() => {
   try { offData?.() } catch { /* 忽略 */ }
   pollStopped = true
   document.removeEventListener('visibilitychange', onVisibility)
+  window.clearTimeout(netBannerTimer)
   window.clearTimeout(pollTimer)
   window.clearTimeout(syncTimer)
   window.clearTimeout(refreshFlash)
@@ -988,6 +1037,16 @@ onUnmounted(() => {
       </header>
 
       <div class="reload-line" :class="{ on: spinning }"><i></i></div>
+
+      <!-- 换网或断线时的顶部横幅：连上之前一直停着，旁边可以直接重建连接 -->
+      <div v-if="netBanner" class="net-banner" :class="netBannerKind">
+        <span v-if="netBannerKind === 'reconnect'" class="spinner"></span>
+        <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" class="nb-check"><path d="M3.2 8.4 6.5 11.7 12.8 4.6" /></svg>
+        <span class="nb-text">{{ netBanner }}</span>
+        <button v-if="netBannerKind === 'reconnect'" class="btn sm ghost"
+                @click="rebuildTunnel">{{ t('立即重连') }}</button>
+      </div>
 
       <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
         <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->

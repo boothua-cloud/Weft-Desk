@@ -273,7 +273,7 @@ onUnmounted(() => {
             </span>
             <span v-else-if="progress.stage === 'consent'">{{ t('等待对方同意…') }}</span>
             <span v-else-if="progress.stage === 'retry'">
-              {{ t('连接中断，正在重发（第 {n} 次）', { n: progress.attempt }) }}
+              {{ t('网络中断，正在自动重连并重发（第 {n} 次）', { n: progress.attempt }) }}
             </span>
             <span v-else>{{ pct }}%</span>
           </div>

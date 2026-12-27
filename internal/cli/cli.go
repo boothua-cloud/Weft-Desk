@@ -151,6 +151,9 @@ const usageBody = `用法：weft <命令> [参数]
   ip [--assert]         打印本机 tailnet 地址，--assert 时没连上就非零退出
   login --control URL   写配置：服务地址，可选 --authkey / --apikey / --hostname / --insecure
                         当子网网关再加 --advertise-routes 192.168.1.0/24
+                        跨账号收件：--accept-from 100.64.0.5,user:3 自动放行这些来源
+                        （地址、网段、设备名或 user:<成员ID>）；加 --ask-cross-account
+                        后其余跨账号请求挂起等 weft received --accept 放行
   routes                看当前通告了哪些子网
   routes set 网段        重设通告网段（--clear 清空）
   routes add / rm 网段   加一段 / 删一段
@@ -161,6 +164,8 @@ const usageBody = `用法：weft <命令> [参数]
   forward rm <id>       删一条
   send <设备> <文件>     通过 tailnet 发文件给对方
   received              看最近收到的文件
+  received --pending    看等着确认的跨账号发送请求
+  received --accept <编号> / --deny <编号>  放行或拒绝一条跨账号发送
   service install       装成 systemd 服务（Linux）
   service uninstall     卸掉
   service status        看服务在不在跑
@@ -322,6 +327,18 @@ func cmdLogin(args []string) error {
 	if fs["insecure"] == "true" {
 		cfg.AllowInsecure = true
 	}
+	if v, ok := fs["accept-from"]; ok {
+		var list []string
+		for _, one := range strings.Split(v, ",") {
+			if one = strings.TrimSpace(one); one != "" {
+				list = append(list, one)
+			}
+		}
+		cfg.AcceptFrom = list
+	}
+	if fs["ask-cross-account"] == "true" {
+		cfg.AskCrossAccount = true
+	}
 	if v, ok := fs["ca"]; ok {
 		raw, err := os.ReadFile(v)
 		if err != nil {
@@ -340,6 +357,12 @@ func cmdLogin(args []string) error {
 	}
 	if len(cfg.AdvertiseRoutes) > 0 {
 		fmt.Fprintf(out, "通告网段：%s（服务端批准后对端才能用）\n", strings.Join(cfg.AdvertiseRoutes, "、"))
+	}
+	if len(cfg.AcceptFrom) > 0 {
+		fmt.Fprintf(out, "跨账号收件白名单：%s\n", strings.Join(cfg.AcceptFrom, "、"))
+	}
+	if cfg.AskCrossAccount {
+		fmt.Fprintln(out, "跨账号收件：白名单之外的请求会挂起，用 weft received --accept <编号> 放行")
 	}
 	if cfg.AuthKey == "" {
 		fmt.Fprintln(out, "没有 Auth Key，首次连接要在浏览器里授权；服务启动后跑 weft up（或 weft status）会直接给出授权链接，授权后自动连上")
@@ -1175,6 +1198,63 @@ func cmdSend(args []string) error {
 
 func cmdReceived(args []string) error {
 	g := parse(args)
+	mode, id := "", ""
+	for i := 0; i < len(g.rest); i++ {
+		switch g.rest[i] {
+		case "--pending":
+			mode = "pending"
+		case "--accept", "--deny":
+			mode = strings.TrimPrefix(g.rest[i], "--")
+			if i+1 >= len(g.rest) {
+				return fmt.Errorf("%s 后面要跟请求编号；先 weft received --pending 看编号", g.rest[i])
+			}
+			id = g.rest[i+1]
+			i++
+		}
+	}
+	switch mode {
+	case "pending":
+		raw, err := call(g.config, http.MethodGet, "/v1/consents", nil)
+		if err != nil {
+			return err
+		}
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		var list []model.FileRequest
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Fprintln(out, "没有等待确认的跨账号发送请求")
+			return nil
+		}
+		for _, it := range list {
+			fmt.Fprintf(out, "%s  %s（%s）  %d 个文件  %s  编号 %s\n",
+				it.At, it.Host, it.IP, len(it.Files), humanBytes(it.Total), it.ID)
+			for _, f := range it.Files {
+				fmt.Fprintf(out, "        %s  %s\n", humanBytes(f.Size), f.Name)
+			}
+		}
+		return nil
+	case "accept", "deny":
+		allow := mode == "accept"
+		raw, err := call(g.config, http.MethodPost, "/v1/consents", map[string]any{"id": id, "allow": allow})
+		if err != nil {
+			return err
+		}
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		if allow {
+			fmt.Fprintf(out, "已同意编号 %s，对方会继续上传\n", id)
+		} else {
+			fmt.Fprintf(out, "已拒绝编号 %s\n", id)
+		}
+		return nil
+	}
 	raw, err := call(g.config, http.MethodGet, "/v1/received", nil)
 	if err != nil {
 		return err
