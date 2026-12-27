@@ -804,26 +804,21 @@ table.tbl tr:last-child td { border-bottom: 0; }
               transform .16s ease, box-shadow .16s ease, opacity .16s ease,
               background .16s ease, color .16s ease;
 }
-/* 收到侧边后缩成贴边的小把手：浅色底 + 朝内的箭头，不再是切掉一半的蓝圆 */
+/* 收到侧边后缩成靠边的小圆：同款品牌色和星标，只是小一号、略淡，图标完整不裁切 */
 .ai-fab.docked {
-  width: 22px; height: 46px;
-  border-radius: 0 12px 12px 0;
-  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
-  border: 1px solid var(--line);
-  color: var(--brand);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, .12);
+  width: 36px; height: 36px;
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: 0 4px 12px -4px rgba(58, 95, 208, .45), 0 1px 3px rgba(15, 23, 42, .12);
+  opacity: .86;
   cursor: pointer;
 }
-.ai-fab.docked.dock-left { border-radius: 12px 0 0 12px; }
+.ai-fab.docked svg { width: 17px; height: 17px; }
 .ai-fab.docked:hover {
-  transform: none;
-  background: color-mix(in srgb, var(--brand) 18%, var(--surface));
-  box-shadow: 0 3px 10px rgba(15, 23, 42, .16);
+  transform: scale(1.06);
+  opacity: 1;
+  box-shadow: 0 8px 18px -6px rgba(58, 95, 208, .55), 0 2px 5px rgba(15, 23, 42, .16);
 }
-.ai-fab.docked svg { width: 14px; height: 14px; }
-/* 箭头默认朝左（贴右边时指向屏幕内），贴左边时镜像 */
-.ai-fab.docked .ai-fab-chev { transform: scaleX(1); }
-.ai-fab.docked.dock-left .ai-fab-chev { transform: scaleX(-1); }
 .ai-fab svg { width: 25px; height: 25px; }
 .ai-fab:hover {
   transform: translateY(-2px);
@@ -842,7 +837,7 @@ html[data-theme="dark"] .ai-fab {
   box-shadow: 0 12px 26px -10px rgba(107, 144, 240, .5), 0 2px 8px rgba(0, 0, 0, .55);
 }
 html[data-theme="dark"] .ai-fab.docked {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+  box-shadow: 0 4px 14px -4px rgba(107, 144, 240, .45), 0 1px 4px rgba(0, 0, 0, .5);
 }
 
 /* 首次打开时的小气泡，8 秒后自己收，也可以点按钮关掉 */
