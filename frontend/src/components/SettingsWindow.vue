@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type StableTarget, type State } from '../api'
-import { useEsc } from '../esc'
 import Settings from '../views/Settings.vue'
 import Diagnose from '../views/Diagnose.vue'
 import ServerPane from './ServerPane.vue'
@@ -133,9 +132,8 @@ function backToStable() {
 
 watch(version, () => { void loadStable() })
 
-// 里面还开着确认框、服务端编辑框时，Esc 自动归它们：那几层在 DOM 里靠后
-const { root } = useEsc(() => emit('close'))
-
+// 设置里填东西时容易误按 Esc 或点到遮罩，整窗只能靠右上角关闭按钮关；
+// 里面还开着确认框、服务端编辑框时，Esc 仍然关的是它们自己
 onMounted(() => {
   void loadPrefs()
   void loadStable()
@@ -143,7 +141,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="root" data-esc class="modal-mask set-mask" @click.self="emit('close')">
+  <div class="modal-mask set-mask">
     <div class="set-win">
       <header class="set-head">
         <b>{{ t('设置') }}</b>

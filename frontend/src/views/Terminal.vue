@@ -631,6 +631,61 @@ function monoStack(): string {
   return '"Weft Mono", "DejaVu Sans Mono", Consolas, ui-monospace, monospace'
 }
 
+// 终端里的复制粘贴快捷键带 Shift：mac 是 ⌘⇧C / ⌘⇧V，其余平台是 Ctrl+Shift+C / Ctrl+Shift+V。
+// Ctrl+C 要留给远端当 SIGINT，不带 Shift 的组合不再触发复制粘贴
+function isTermCopyKey(e: KeyboardEvent): boolean {
+  const mod = isMac.value ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+  return mod && e.shiftKey && !e.altKey && e.code === 'KeyC'
+}
+
+function isTermPasteKey(e: KeyboardEvent): boolean {
+  const mod = isMac.value ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+  return mod && e.shiftKey && !e.altKey && e.code === 'KeyV'
+}
+
+function bindTermKeys(term: Terminal, pane: HTMLElement) {
+  const copySelection = async () => {
+    const text = term.getSelection()
+    if (!text) return
+    try {
+      await api.clipboardWrite(text)
+      emit('notify', tr('已复制'))
+    } catch (e: any) {
+      emit('notify', tr('复制失败：') + (e?.message ?? e))
+    }
+  }
+  const pasteClipboard = async () => {
+    try {
+      const text = await api.clipboardRead()
+      if (text) term.paste(text)
+    } catch (e: any) {
+      emit('notify', tr('读剪贴板失败：') + (e?.message ?? e))
+    }
+  }
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.isComposing) return true
+    if (isTermCopyKey(e)) {
+      if (e.type === 'keydown') { e.preventDefault(); void copySelection() }
+      return false
+    }
+    if (isTermPasteKey(e)) {
+      if (e.type === 'keydown') { e.preventDefault(); void pasteClipboard() }
+      return false
+    }
+    // 其余平台上不带 Shift 的 Ctrl+V 不再当粘贴，也别把 ^V 发给远端
+    if (!isMac.value && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyV') return false
+    return true
+  })
+  // xterm 自己挂着 copy / paste 事件，不带 Shift 的 ⌘C、⌘V、Ctrl+V 会走浏览器的默认行为。
+  // 在容器捕获阶段挡掉，终端里只剩 Shift 组合和右键菜单两条路
+  const blockClipboardEvent = (e: Event) => {
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  pane.addEventListener('copy', blockClipboardEvent, true)
+  pane.addEventListener('paste', blockClipboardEvent, true)
+}
+
 function makeTerm(tab: Tab) {
   const term = new Terminal({
     // Mac 上优先系统自带的 SF Mono / Menlo；另外两个平台直接用手边这份
@@ -646,7 +701,7 @@ function makeTerm(tab: Tab) {
     allowProposedApi: true,
     macOptionIsMeta: true,
     theme: termTheme(termDark.value),
-    // 右键先当普通点击，粘贴走 Cmd+V：单独给右键开菜单会挡住拖选
+    // 右键先当普通点击，复制粘贴走 Shift 组合键：单独给右键开菜单会挡住拖选
     rightClickSelectsWord: true,
   })
   // xterm 6 在 WKWebView 下快打会吞字（快打时 input 赶在 keyup 前到、
@@ -738,6 +793,7 @@ function makeTerm(tab: Tab) {
   pane.style.cssText = 'position:absolute;left:10px;right:2px;top:6px;bottom:6px;display:block'
   canvas.value?.appendChild(pane)
   term.open(pane)
+  bindTermKeys(term, pane)
   inst.set(tab.id, { term, fit, pane, zm })
   // 兜底：字体如果晚于这一步才就绪，字符图集已经按回退字形算死了。
   // 字体加载完成后重排一次，把列宽和图集都换回正确的那份。
@@ -1382,10 +1438,10 @@ function fmtSize(n: number): string {
       <div class="ctx-mask" @click="closeMenu" @contextmenu.prevent="closeMenu"></div>
       <div class="ctx" :style="{ top: menu.y + 'px', left: menu.x + 'px' }">
         <button class="ctx-i" :class="{ off: !menuSel }" @click="menuCopy">
-          <span>{{ tr('复制') }}</span><kbd>{{ isMac ? '⌘C' : 'Ctrl+C' }}</kbd>
+          <span>{{ tr('复制') }}</span><kbd>{{ isMac ? '⌘⇧C' : 'Ctrl+Shift+C' }}</kbd>
         </button>
         <button class="ctx-i" @click="menuPaste">
-          <span>{{ tr('粘贴') }}</span><kbd>{{ isMac ? '⌘V' : 'Ctrl+V' }}</kbd>
+          <span>{{ tr('粘贴') }}</span><kbd>{{ isMac ? '⌘⇧V' : 'Ctrl+Shift+V' }}</kbd>
         </button>
         <button class="ctx-i" @click="menuSelectAll"><span>{{ tr('全选') }}</span></button>
         <div class="ctx-sep"></div>
