@@ -33,3 +33,40 @@ func TestCtrlTokenIsPerWindow(t *testing.T) {
 		t.Error("窗口关闭后令牌应失效")
 	}
 }
+
+// Origin 绑定：只有窗口当前页面的 Origin 能带 Origin 头访问控制端点，
+// 窗口关闭后连 Origin 记录一起清掉。
+func TestCtrlOriginBoundToWindow(t *testing.T) {
+	const w = uint(900003)
+	defer forgetCtrlToken(w)
+	if ctrlTokenFor(w) == "" {
+		t.Fatal("生成令牌失败")
+	}
+	if ctrlOriginAllowed(w, "http://10.0.0.5:8080") {
+		t.Error("页面还没报到时不该放行任何 Origin")
+	}
+	setCtrlOrigin(w, "http://10.0.0.5:8080")
+	if !ctrlOriginAllowed(w, "http://10.0.0.5:8080") {
+		t.Error("已报到的 Origin 应放行")
+	}
+	if ctrlOriginAllowed(w, "http://10.0.0.5:8081") || ctrlOriginAllowed(w, "https://10.0.0.5:8080") {
+		t.Error("不同源（端口或协议不同）不该放行")
+	}
+	// 窗口里的页面跳去别的站点后，重新报到会替换掉旧 Origin
+	setCtrlOrigin(w, "https://erp.example.com")
+	if ctrlOriginAllowed(w, "http://10.0.0.5:8080") {
+		t.Error("旧 Origin 在新页面报到后应失效")
+	}
+	if !ctrlOriginAllowed(w, "https://erp.example.com") {
+		t.Error("新 Origin 应放行")
+	}
+	// 非法 Origin 不记录
+	setCtrlOrigin(w, "javascript:alert(1)")
+	if ctrlOriginAllowed(w, "javascript:alert(1)") {
+		t.Error("非 http(s)/null 的 Origin 不该记录")
+	}
+	forgetCtrlToken(w)
+	if ctrlOriginAllowed(w, "https://erp.example.com") {
+		t.Error("窗口关闭后 Origin 记录应清掉")
+	}
+}

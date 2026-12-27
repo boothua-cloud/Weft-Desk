@@ -264,6 +264,10 @@ func (s *WeftService) ClearSyncLog(ctx context.Context) error {
 	return s.store.ClearSyncLog()
 }
 
+// minExportPasswordLen 是导出配置文件时口令的最小长度。
+// 文件里有私钥和保存的密码，口令太短离线爆破成本太低。
+const minExportPasswordLen = 8
+
 // ExportConfig 把挑中的数据写成一个加密文件，返回落盘路径；
 // 用户在保存框里取消时返回空串，界面据此不吭声。
 //
@@ -275,8 +279,8 @@ func (s *WeftService) ExportConfig(ctx context.Context, scopes, keys []string, p
 		return "", errNotMainWindow
 	}
 	password = strings.TrimSpace(password)
-	if len([]rune(password)) < 6 {
-		return "", lang.Errf("密码至少 6 位")
+	if len([]rune(password)) < minExportPasswordLen {
+		return "", lang.Errf("密码至少 %d 位", minExportPasswordLen)
 	}
 	ss := s.syncServer()
 	if ss == nil {

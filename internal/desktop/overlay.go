@@ -33,6 +33,9 @@ var (
 	// 现在每个窗口只认自己的令牌，且令牌与服务端记录的窗口 ID 必须配对。
 	ctrlMu     sync.Mutex
 	ctrlTokens = map[uint]string{}
+	// ctrlOrigins 是「窗口 ID → 该窗口当前页面的 Origin」。页面每次加载，
+	// 注入脚本都通过 /hello 报到；之后带 Origin 的请求只认这一个来源。
+	ctrlOrigins = map[uint]string{}
 )
 
 // ctrlTokenFor 给应用窗口发一个专属控制令牌（已发过就复用）。
@@ -54,7 +57,34 @@ func ctrlTokenFor(winID uint) string {
 func forgetCtrlToken(winID uint) {
 	ctrlMu.Lock()
 	delete(ctrlTokens, winID)
+	delete(ctrlOrigins, winID)
 	ctrlMu.Unlock()
+}
+
+// setCtrlOrigin 记下某个窗口当前页面的 Origin。只接受 http(s) 和 "null"
+// （SetHTML 的说明页 Origin 是 null），且只给还活着的窗口记。
+func setCtrlOrigin(winID uint, origin string) {
+	origin = strings.TrimSpace(origin)
+	if origin != "null" && !strings.HasPrefix(origin, "http://") && !strings.HasPrefix(origin, "https://") {
+		return
+	}
+	if len(origin) > 256 {
+		return
+	}
+	ctrlMu.Lock()
+	defer ctrlMu.Unlock()
+	if _, ok := ctrlTokens[winID]; !ok {
+		return
+	}
+	ctrlOrigins[winID] = origin
+}
+
+// ctrlOriginAllowed 判断带 Origin 的请求是否来自该窗口当前页面。
+func ctrlOriginAllowed(winID uint, origin string) bool {
+	ctrlMu.Lock()
+	expected, ok := ctrlOrigins[winID]
+	ctrlMu.Unlock()
+	return ok && expected != "" && expected == origin
 }
 
 func ctrlTokenMatches(winID uint, tok string) bool {
@@ -74,7 +104,10 @@ func ensureControlServer(svc *WeftService) int {
 	ctrlOnce.Do(func() {
 		mux := http.NewServeMux()
 		// 页面在 10.x / 100.x 上，调 127.0.0.1 属于跨源；要读回结果（「已保存到下载」）
-		// 就得放 CORS。放心门面仍然是 token：它只活在注入脚本的闭包里。
+		// 就得放 CORS。门面是 token（只活在注入脚本的闭包里），再加一道
+		// Origin 绑定：带 Origin 的请求必须和该窗口当前页面的 Origin 一致，
+		// 页面里嵌的跨源 iframe 或别处拿到令牌的页面都过不来。
+		// 不带 Origin 的是本机工具或页面里 GET 导航式请求，仍只认令牌。
 		guard := func(fn func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
 				q := r.URL.Query()
@@ -83,8 +116,11 @@ func ensureControlServer(svc *WeftService) int {
 					http.Error(w, "forbidden", http.StatusForbidden)
 					return
 				}
-				// 令牌通过校验后才回 CORS，且只回显请求方 Origin，不用 *
-				if origin := r.Header.Get("Origin"); strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+				if origin := r.Header.Get("Origin"); origin != "" {
+					if !ctrlOriginAllowed(uint(winID), origin) {
+						http.Error(w, "forbidden", http.StatusForbidden)
+						return
+					}
 					w.Header().Set("Access-Control-Allow-Origin", origin)
 					w.Header().Set("Vary", "Origin")
 				}
@@ -97,6 +133,12 @@ func ensureControlServer(svc *WeftService) int {
 				fn(w, r)
 			}
 		}
+		// 注入脚本每次加载先来报到：服务端只认它实际带的 Origin 头。
+		mux.HandleFunc("/hello", guard(func(w http.ResponseWriter, r *http.Request) {
+			winID, _ := strconv.ParseUint(r.URL.Query().Get("w"), 10, 64)
+			setCtrlOrigin(uint(winID), r.Header.Get("Origin"))
+			w.WriteHeader(http.StatusNoContent)
+		}))
 		action := func(name string) http.HandlerFunc {
 			return guard(func(w http.ResponseWriter, r *http.Request) {
 				svc.windowAction(r.URL.Query().Get("w"), name)
@@ -284,6 +326,11 @@ func (s *WeftService) ctrlPaste(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no app", http.StatusInternalServerError)
 		return
 	}
+	// 读剪贴板只在用户正看着这个窗口时放行：后台页面不能悄悄把剪贴板取走。
+	if win := s.findWindow(r.URL.Query().Get("w")); win == nil || !win.IsFocused() {
+		http.Error(w, lang.T("窗口不在前台"), http.StatusForbidden)
+		return
+	}
 	txt, ok := s.app.Clipboard.Text()
 	if !ok || txt == "" {
 		w.WriteHeader(http.StatusNoContent)
@@ -397,6 +444,8 @@ function call(ep,extra,opt){return rf(url(ep,extra),opt||{}).then(function(r){
   if(r.status===204)return '';
   return r.text().then(function(t){return r.ok?t:('失败：'+(t||r.status))});
 }).catch(function(e){return '请求失败：'+e})}
+var helloReq=null;
+function hello(){if(!helloReq)helloReq=rf(url('hello'),{method:'POST',mode:'no-cors'});return helloReq}
 var css='.__weft_wrap{position:fixed!important;top:10px!important;right:10px!important;z-index:2147483647!important;font:12px/1.4 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif!important;text-align:left!important}'
 +'.__weft_btn{width:28px!important;height:28px!important;border-radius:8px!important;border:1px solid rgba(0,0,0,.14)!important;background:rgba(255,255,255,.94)!important;color:#3c4250!important;cursor:pointer!important;box-shadow:0 2px 8px rgba(0,0,0,.14)!important;display:flex!important;align-items:center!important;justify-content:center!important;font-size:15px!important;line-height:1!important;padding:0!important;margin:0!important}'
 +'.__weft_btn:hover{background:#fff!important;color:#111!important}'
@@ -463,8 +512,10 @@ function applyZoom(d){
   var v=0;
   try{v=parseFloat(localStorage.getItem(ZK))}catch(e){}
   if(!(v>=0.5&&v<=3))return;
-  call('zoom','&z='+v).then(function(t){zoomLabel.textContent='缩放 '+(t||'')});
+  hello().then(function(){return call('zoom','&z='+v)},function(){return call('zoom','&z='+v)})
+    .then(function(t){zoomLabel.textContent='缩放 '+(t||'')});
 })();
+hello();
 addMenu('放大',function(){applyZoom('&d=1')});
 addMenu('缩小',function(){applyZoom('&d=-1')});
 // 键盘：⌘R 刷新、⌘[ / ⌘] 后退前进、⌘0 重置、⌘= / ⌘- 缩放。

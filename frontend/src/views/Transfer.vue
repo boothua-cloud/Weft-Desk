@@ -316,6 +316,7 @@ const pwMode = ref<PwMode>('')
 const pw1 = ref('')
 const pw2 = ref('')
 const pwErr = ref('')
+const pwNote = ref('')
 const pwPath = ref('')
 const pwName = ref('')
 const { root: pwRoot } = useEsc(() => { pwMode.value = '' })
@@ -330,6 +331,7 @@ function exportFile() {
   pw1.value = ''
   pw2.value = ''
   pwErr.value = ''
+  pwNote.value = ''
 }
 
 async function importFile() {
@@ -345,6 +347,7 @@ async function importFile() {
       pwMode.value = 'import'
       pw1.value = ''
       pwErr.value = ''
+      pwNote.value = ''
       return
     }
     openPreview(r, '')
@@ -410,9 +413,32 @@ function finishImport() {
   if (res) say(result(res, tr('导入')))
 }
 
+// 口令是文件里私钥和密码的唯一保护，随机生成一段比人想口令可靠
+function genPw() {
+  // 去掉 l o 0 1，念给同事听、手抄时不容易混
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789'
+  const buf = new Uint8Array(16)
+  crypto.getRandomValues(buf)
+  let raw = ''
+  for (let i = 0; i < buf.length; i++) raw += abc[buf[i] % abc.length]
+  const code = raw.replace(/(.{4})/g, '$1-').replace(/-$/, '')
+  pw1.value = code
+  pw2.value = code
+  pwErr.value = ''
+  const fallback = () => { pwNote.value = tr('已生成：{pw}', { pw: code }) }
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(code).then(
+      () => { pwNote.value = tr('已生成并复制，发给对方时别和文件同路') },
+      fallback,
+    )
+  } else {
+    fallback()
+  }
+}
+
 async function submitPw() {
   if (pwMode.value === 'export') {
-    if (pw1.value.length < 6) { pwErr.value = tr('密码至少 6 位'); return }
+    if (pw1.value.length < 8) { pwErr.value = tr('密码至少 8 位'); return }
     if (pw1.value !== pw2.value) { pwErr.value = tr('两次输入不一样'); return }
     busy.value = 'file'
     try {
@@ -732,11 +758,13 @@ function clearLog() {
             : tr('输入导出时设置的密码') }}
         </p>
         <input v-model="pw1" class="input" type="password" autocomplete="new-password"
-               :placeholder="pwMode === 'export' ? tr('密码，至少 6 位') : pwName"
+               :placeholder="pwMode === 'export' ? tr('密码，至少 8 位') : pwName"
                @keydown.enter.prevent="submitPw" />
         <input v-if="pwMode === 'export'" v-model="pw2" class="input" type="password"
                autocomplete="new-password" :placeholder="tr('再输一遍')" style="margin-top:8px"
                @keydown.enter.prevent="submitPw" />
+        <button v-if="pwMode === 'export'" type="button" class="pw-gen" @click="genPw">{{ tr('生成随机密码') }}</button>
+        <div v-if="pwNote" class="pw-note">{{ pwNote }}</div>
         <div v-if="pwErr" class="pw-err">{{ pwErr }}</div>
         <div class="row" style="justify-content:flex-end;gap:8px;margin-top:18px">
           <button class="btn" @click="pwMode = ''">{{ tr('取消') }}</button>
@@ -998,6 +1026,9 @@ function clearLog() {
 .pw-title { display: block; font-size: 13.5px; }
 .pw-desc { margin: 8px 0 14px; font-size: 11.5px; line-height: 1.75; color: var(--muted); }
 .pw-err { margin-top: 10px; font-size: 11px; color: var(--danger); }
+.pw-gen { margin-top: 10px; padding: 0; border: 0; background: none; font-size: 11.5px; color: var(--brand); cursor: pointer; }
+.pw-gen:hover { text-decoration: underline; }
+.pw-note { margin-top: 8px; font-size: 11px; line-height: 1.6; color: var(--muted); word-break: break-all; }
 
 .imp-modal { width: min(520px, 100%); padding: 24px 26px; }
 .imp-title { display: block; font-size: 13.5px; }
