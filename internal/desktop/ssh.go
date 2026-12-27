@@ -678,6 +678,45 @@ func (s *WeftService) SshMove(ctx context.Context, sessionID, from, to string) e
 	return sess.Move(from, to)
 }
 
+// SshExtract 解压远端压缩包到它旁边新建的目录，返回那个目录。
+func (s *WeftService) SshExtract(ctx context.Context, sessionID, archivePath string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return "", lang.Errf("会话已经断了")
+	}
+	dest, err := sess.Extract(archivePath)
+	if err != nil {
+		return "", err
+	}
+	s.audit("终端", "解压 "+path.Base(archivePath), nil)
+	return dest, nil
+}
+
+// SshCompress 把远端目录里选中的项打成压缩包放在同目录，返回压缩包路径。
+// rawNames 是 JSON 数组，每项都是单级文件/目录名。
+func (s *WeftService) SshCompress(ctx context.Context, sessionID, dir, rawNames, archiveName, format string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	sess := s.sshManager().Get(sessionID)
+	if sess == nil {
+		return "", lang.Errf("会话已经断了")
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(rawNames), &names); err != nil {
+		return "", err
+	}
+	archive, err := sess.Compress(dir, names, archiveName, format)
+	if err != nil {
+		return "", err
+	}
+	s.audit("终端", "压缩 "+path.Base(archive), nil)
+	return archive, nil
+}
+
 // SshPickFiles 弹系统文件选择框，返回本机路径。
 // WebView 的安全模型下拿不到拖进来的文件路径，所以上传只能走这条路。
 func (s *WeftService) SshPickFiles(ctx context.Context) (string, error) {

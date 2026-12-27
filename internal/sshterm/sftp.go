@@ -79,6 +79,9 @@ func (s *Session) ListDir(p string) (string, []model.SshFile, error) {
 			ModTime: e.ModTime().Format("2006-01-02 15:04"),
 			Link:    e.Mode()&os.ModeSymlink != 0,
 		}
+		if !f.Dir && !f.Link {
+			f.Archive = ArchiveKind(name)
+		}
 		out = append(out, f)
 	}
 	// 目录在前，然后按名字排（不区分大小写，名字里的数字按字面排——

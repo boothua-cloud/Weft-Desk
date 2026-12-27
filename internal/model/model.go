@@ -944,6 +944,9 @@ type SshFile struct {
 	Mode    string `json:"mode"`
 	ModTime string `json:"modTime"`
 	Link    bool   `json:"link"`
+	// Archive 非空表示这是能解压的压缩包，值是类型（zip / tar.gz / …）。
+	// 按后缀识别，界面据此显示解压入口。
+	Archive string `json:"archive,omitempty"`
 }
 
 // SshOpenResult 是一次连接尝试的结果。

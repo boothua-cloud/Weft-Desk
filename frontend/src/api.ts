@@ -433,6 +433,8 @@ export interface SshFile {
   mode: string
   modTime: string
   link: boolean
+  // archive 非空表示这是能解压的压缩包，值是类型（zip / tar.gz / …）
+  archive?: string
 }
 export interface SshDir { path: string; files: SshFile[] | null }
 export interface SshTransfer {
@@ -993,6 +995,12 @@ export const api = {
     (WeftService as any).SshCopy(sessionID, from, to),
   sshMove: (sessionID: string, from: string, to: string) =>
     (WeftService as any).SshMove(sessionID, from, to),
+  // 远端解压：解到压缩包旁边新建的目录，返回那个目录的路径
+  sshExtract: (sessionID: string, archivePath: string) =>
+    (WeftService as any).SshExtract(sessionID, archivePath) as Promise<string>,
+  // 远端压缩：把 dir 下选中的项打成压缩包放在同目录，返回压缩包路径
+  sshCompress: (sessionID: string, dir: string, names: string[], archiveName: string, format: 'zip' | 'tar.gz') =>
+    (WeftService as any).SshCompress(sessionID, dir, JSON.stringify(names), archiveName, format) as Promise<string>,
   sshPickFiles: () => parse<string[]>((WeftService as any).SshPickFiles()),
   sshPickKeyFile: () => (WeftService as any).SshPickKeyFile() as Promise<string>,
   // 终端里点链接：只放行 http/https，其他协议后端会拒

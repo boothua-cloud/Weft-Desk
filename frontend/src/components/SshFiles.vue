@@ -19,6 +19,8 @@ const err = ref('')
 const busy = ref('')
 const showNewDir = ref(false)
 const newDir = ref('')
+// 压缩面板：选好名字和格式（zip / tar.gz）后把 items 打进压缩包
+const packing = ref<{ name: string; format: 'zip' | 'tar.gz'; items: SshFile[] } | null>(null)
 // 传输速率在前端按窗口估算：进度回调 100ms 一次，太密的瞬时值会乱跳
 type SshTransferView = SshTransfer & { speed?: number }
 const transfers = ref<Record<string, SshTransferView>>({})
@@ -46,6 +48,8 @@ const selected = ref<Set<string>>(new Set())
 // 只认当前看得见的项：关掉隐藏文件后，之前选中的隐藏项不能还算在里面
 const picked = computed(() => visible.value.filter((f) => selected.value.has(f.path)))
 const pickedFiles = computed(() => picked.value.filter((f) => !f.dir))
+// 选中的项里能解压的压缩包（后端按后缀识别后带 archive 字段）
+const pickedArchives = computed(() => picked.value.filter((f) => !f.dir && !!f.archive))
 
 function isPicked(f: SshFile): boolean { return selected.value.has(f.path) }
 
@@ -281,9 +285,10 @@ async function load(p = '', keep = false) {
   if (!props.sessionId) return
   loading.value = true
   err.value = ''
-  // 换目录或刷新：勾选、正在拉的框和目录联想缓存都跟着作废
+  // 换目录或刷新：勾选、正在拉的框、压缩面板和目录联想缓存都跟着作废
   boxCancel?.()
   selected.value = new Set()
+  packing.value = null
   dirCache.clear()
   clearTimeout(sugTimer)
   sugSeq++
@@ -351,6 +356,92 @@ async function download(f: SshFile) {
     emit('notify', tr('已下载到 ') + local)
   } catch (e: any) {
     emit('notify', tr('下载失败：') + (e?.message ?? e))
+  }
+}
+
+// ---------- 解压 / 压缩 ----------
+// 都在远端直接跑 tar / unzip，不把文件拉到本机再传回去
+function packBase(name: string): string {
+  const stripped = name.replace(/\.(tar\.gz|tar\.bz2|tar\.xz|tgz|tbz2|tbz|txz|tar|zip|gz|bz2|xz)$/i, '')
+  return stripped || 'archive'
+}
+
+function defaultPackName(items: SshFile[]): string {
+  if (items.length === 1) return packBase(items[0].name)
+  const seg = path.value.split('/').filter(Boolean)
+  return seg.length ? packBase(seg[seg.length - 1]) : 'archive'
+}
+
+async function extractOne(f: SshFile) {
+  if (!props.sessionId || busy.value) return
+  busy.value = tr('解压中…')
+  try {
+    const dir = await api.sshExtract(props.sessionId, f.path)
+    emit('notify', tr('已解压到 {dir}', { dir }))
+    await load(path.value)
+  } catch (e: any) {
+    emit('notify', tr('解压失败：') + (e?.message ?? e))
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function extractPicked() {
+  const items = pickedArchives.value
+  if (!props.sessionId || !items.length || busy.value) return
+  busy.value = tr('解压中…')
+  let ok = 0
+  let first = ''
+  try {
+    for (const f of items) {
+      try {
+        await api.sshExtract(props.sessionId, f.path)
+        ok++
+      } catch (e: any) {
+        if (!first) first = String(e?.message ?? e)
+      }
+    }
+  } finally {
+    busy.value = ''
+  }
+  const bad = items.length - ok
+  clearPick()
+  await load(path.value)
+  if (bad) emit('notify', tr('{ok} 个已解压，{bad} 个失败：{why}', { ok, bad, why: first }))
+  else emit('notify', tr('已解压 {n} 个压缩包', { n: ok }))
+}
+
+function openPack() {
+  const items = picked.value
+  if (!items.length || busy.value) return
+  packing.value = { name: defaultPackName(items), format: 'zip', items: [...items] }
+}
+
+function openPackFor(f: SshFile) {
+  if (busy.value) return
+  packing.value = { name: defaultPackName([f]), format: 'zip', items: [f] }
+}
+
+async function doPack() {
+  const p = packing.value
+  if (!p || !props.sessionId || busy.value || !p.items.length) return
+  const name = p.name.trim()
+  if (!name) return
+  if (/[\\/]/.test(name)) {
+    emit('notify', tr('压缩包名字不能带 /'))
+    return
+  }
+  const dir = parentOf(p.items[0].path)
+  busy.value = tr('压缩中…')
+  try {
+    const archive = await api.sshCompress(props.sessionId, dir, p.items.map((f) => f.name), name, p.format)
+    packing.value = null
+    emit('notify', tr('已压缩为 {name}', { name: archive.split('/').pop() || archive }))
+    if (dir === path.value) await load(path.value)
+  } catch (e: any) {
+    emit('notify', tr('压缩失败：') + (e?.message ?? e))
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -595,7 +686,7 @@ function openMenu(e: MouseEvent, file: SshFile | null) {
   e.preventDefault()
   e.stopPropagation()
   const w = 176
-  const h = file ? 272 : 156
+  const h = file ? 340 : 156
   menu.value = {
     x: Math.max(8, Math.min(e.clientX, window.innerWidth - w - 8)),
     y: Math.max(8, Math.min(e.clientY, window.innerHeight - h - 8)),
@@ -660,7 +751,8 @@ function onMenuKey(e: KeyboardEvent) {
   // 在输入框里按 esc 只想收起联想/放弃编辑，别顺手把挂着的复制或勾选也清了
   const el = e.target as HTMLElement | null
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
-  // esc 顺手把挂着的复制/剪切、多选也取消掉
+  // esc 顺手把压缩面板、挂着的复制/剪切、多选也取消掉
+  if (packing.value) { packing.value = null; return }
   if (clip.value) { clip.value = null; return }
   if (selected.value.size) clearPick()
 }
@@ -726,6 +818,7 @@ watch(() => props.sessionId, (id) => {
   dirCache.clear()
   clearPick()
   sug.value = null
+  packing.value = null
   if (id) void load('')
 }, { immediate: true })
 </script>
@@ -784,6 +877,23 @@ watch(() => props.sessionId, (id) => {
       <button class="btn sm primary" @click="createDir">{{ tr('建') }}</button>
     </div>
 
+    <!-- 压缩面板：名字和格式定了就在当前目录里打包，重名会自动加序号 -->
+    <div v-if="packing" class="fp-pack">
+      <input v-model="packing.name" class="input sm mono" :placeholder="tr('压缩包名字')" autofocus
+             spellcheck="false" autocomplete="off"
+             @keydown.enter.prevent="doPack" @keydown.esc.prevent="packing = null" />
+      <div class="fp-pack-row">
+        <span class="faint">{{ tr('格式') }}</span>
+        <button type="button" class="fp-fmt" :class="{ on: packing.format === 'zip' }"
+                @click="packing.format = 'zip'">.zip</button>
+        <button type="button" class="fp-fmt" :class="{ on: packing.format === 'tar.gz' }"
+                @click="packing.format = 'tar.gz'">.tar.gz</button>
+        <span style="flex:1"></span>
+        <button class="btn sm ghost" :disabled="!!busy" @click="packing = null">{{ tr('取消') }}</button>
+        <button class="btn sm primary" :disabled="!!busy" @click="doPack">{{ tr('压缩') }}</button>
+      </div>
+    </div>
+
     <!-- 剪贴板：复制/剪切之后一直挂着，进到目标目录再粘贴 -->
     <div v-if="clip" class="fp-clip">
       <span class="fp-clip-text" :title="clip.item.path">
@@ -797,10 +907,16 @@ watch(() => props.sessionId, (id) => {
 
     <!-- 多选操作条：常驻占位，没选中时按钮置灰。以前选中才冒出来，列表被顶下去，点复选框老点错 -->
     <div class="fp-sel" :class="{ off: !picked.length }">
-      <span class="fp-sel-n">{{ tr('已选 {n} 项', { n: picked.length }) }}</span>
+      <span class="fp-sel-n">{{ busy || tr('已选 {n} 项', { n: picked.length }) }}</span>
       <button class="fp-sel-b" :disabled="!!busy || !pickedFiles.length"
               :title="pickedFiles.length ? tr('下载选中的文件') : tr('目录不能直接下载')"
               @click="downloadPicked">{{ tr('下载') }}</button>
+      <button class="fp-sel-b" :disabled="!!busy || !pickedArchives.length"
+              :title="pickedArchives.length ? tr('解压选中的压缩包') : tr('没选压缩包')"
+              @click="extractPicked">{{ tr('解压') }}</button>
+      <button class="fp-sel-b" :disabled="!!busy || !picked.length"
+              :title="picked.length ? tr('把选中的项压缩成一个压缩包') : tr('先选中要压缩的项')"
+              @click="openPack">{{ tr('压缩') }}</button>
       <button class="fp-sel-b bad" :disabled="!!busy || !picked.length" :title="tr('删除选中的项')"
               @click="removePicked">{{ tr('删除') }}</button>
       <button class="fp-sel-b" :disabled="!picked.length" :title="tr('复制选中项的路径')"
@@ -819,8 +935,9 @@ watch(() => props.sessionId, (id) => {
       <div v-if="err" class="fp-err">{{ err }}</div>
       <template v-else>
         <div v-for="f in visible" :key="f.path" class="fp-row"
-             :class="{ dir: f.dir, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path, picked: isPicked(f) }"
-             :title="f.path" :data-path="f.path" draggable="true"
+             :class="{ dir: f.dir, arc: !!f.archive, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path, picked: isPicked(f) }"
+             :title="f.archive ? f.path + ' · ' + tr('压缩包（{kind}）', { kind: f.archive }) : f.path"
+             :data-path="f.path" draggable="true"
              @dragstart="onDragStart($event, f)" @dragend="onDragEnd"
              @dragover="f.dir && onDragOver($event, f.path)"
              @dragleave="f.dir && onDragLeave(f.path)"
@@ -831,7 +948,7 @@ watch(() => props.sessionId, (id) => {
             <svg v-if="isPicked(f)" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"
                  stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.3 5 8.7l4.4-5" /></svg>
           </button>
-          <span class="fp-ico" :class="{ dir: f.dir }">
+          <span class="fp-ico" :class="{ dir: f.dir, arc: !!f.archive }">
             <svg v-if="f.dir" viewBox="0 0 16 16" fill="currentColor">
               <path d="M2 4.3c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.2c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.3z" />
             </svg>
@@ -847,6 +964,9 @@ watch(() => props.sessionId, (id) => {
                  @blur="commitRename" />
           <span v-else class="fp-name">{{ f.name }}</span>
           <span class="fp-size">{{ f.dir ? '' : fmtSize(f.size) }}</span>
+          <!-- 识别出来的压缩包悬停时多一个解压入口，不用去右键菜单找 -->
+          <button v-if="f.archive && !f.dir" class="fp-ext" :disabled="!!busy" :title="tr('解压')"
+                  @click.stop="extractOne(f)" @dblclick.stop>{{ tr('解压') }}</button>
           <button class="fp-del" :title="tr('删除')" @click.stop="remove(f)" @dblclick.stop>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                  stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
@@ -888,6 +1008,13 @@ watch(() => props.sessionId, (id) => {
         <template v-if="menu.file">
           <button class="fp-mi" @click="actOn(open)">
             <span>{{ menu.file.dir ? tr('打开') : tr('下载') }}</span>
+          </button>
+          <button v-if="menu.file.archive" class="fp-mi" :disabled="!!busy"
+                  @click="actOn((f) => { void extractOne(f) })">
+            <span>{{ tr('解压') }}</span>
+          </button>
+          <button class="fp-mi" :disabled="!!busy" @click="actOn(openPackFor)">
+            <span>{{ tr('压缩') }}</span>
           </button>
           <!-- 点目录就传进这个目录；点文件就跟它放同一级 -->
           <button class="fp-mi" :disabled="!!busy"
@@ -1004,6 +1131,21 @@ watch(() => props.sessionId, (id) => {
 .fp-eye.on { color: var(--brand); border-color: var(--brand-line); background: var(--brand-soft); }
 .fp-newdir { display: flex; gap: 6px; padding: 0 8px 8px; }
 
+/* 压缩面板：名字一行，格式和按钮一行 */
+.fp-pack {
+  display: flex; flex-direction: column; gap: 6px;
+  margin: 0 8px 8px; padding: 7px 8px 8px;
+  border: 1px solid var(--brand-line); border-radius: 7px;
+  background: var(--brand-soft);
+}
+.fp-pack-row { display: flex; align-items: center; gap: 5px; font-size: 10.5px; }
+.fp-fmt {
+  border: 1px solid var(--line-soft); background: var(--surface); color: var(--muted);
+  font-size: 10px; font-family: inherit; padding: 2px 6px; border-radius: 5px; cursor: pointer;
+}
+.fp-fmt:hover { color: var(--text); }
+.fp-fmt.on { border-color: var(--brand-line); background: var(--brand-soft); color: var(--brand); }
+
 /* 挂着的复制/剪切。贴在列表上方，明确告诉人「还在等粘贴」 */
 .fp-clip {
   display: flex; align-items: center; gap: 6px;
@@ -1084,6 +1226,17 @@ watch(() => props.sessionId, (id) => {
 .fp-ico { width: 13px; height: 13px; flex: none; color: var(--faint); display: flex; }
 .fp-ico svg { width: 13px; height: 13px; }
 .fp-ico.dir { color: var(--brand); }
+/* 能解压的压缩包图标用警示色，一眼能认出来 */
+.fp-ico.arc { color: var(--warn); }
+.fp-row.arc .fp-name { color: var(--text); }
+.fp-ext {
+  display: none; flex: none; align-items: center;
+  border: 0; background: transparent; color: var(--brand);
+  font-size: 10px; font-family: inherit; line-height: 1; padding: 2px 4px; border-radius: 4px; cursor: pointer;
+}
+.fp-ext:hover:not(:disabled) { background: var(--brand-soft); }
+.fp-ext:disabled { opacity: .4; cursor: default; }
+.fp-row:hover .fp-ext { display: inline-flex; }
 .fp-name {
   flex: 1; min-width: 0; font-size: 11.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

@@ -1019,6 +1019,14 @@ export function SshClose(sessionID: string): $CancellablePromise<void> {
 }
 
 /**
+ * SshCompress 把远端目录里选中的项打成压缩包放在同目录，返回压缩包路径。
+ * rawNames 是 JSON 数组，每项都是单级文件/目录名。
+ */
+export function SshCompress(sessionID: string, dir: string, rawNames: string, archiveName: string, format: string): $CancellablePromise<string> {
+    return $Call.ByID(3376073829, sessionID, dir, rawNames, archiveName, format);
+}
+
+/**
  * SshCopy 在远端复制一份，目录会整个递归过去。
  */
 export function SshCopy(sessionID: string, $from: string, to: string): $CancellablePromise<void> {
@@ -1045,6 +1053,13 @@ export function SshDownload(sessionID: string, remotePath: string, localDir: str
  */
 export function SshDuplicateHost(id: string): $CancellablePromise<string> {
     return $Call.ByID(1709201320, id);
+}
+
+/**
+ * SshExtract 解压远端压缩包到它旁边新建的目录，返回那个目录。
+ */
+export function SshExtract(sessionID: string, archivePath: string): $CancellablePromise<string> {
+    return $Call.ByID(3010680950, sessionID, archivePath);
 }
 
 /**
