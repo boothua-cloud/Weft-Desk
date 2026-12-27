@@ -14,6 +14,11 @@ import (
 func fakeHeadscale(t *testing.T, status int, body string) ControlPlane {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/headscale/v0/version" {
+			// 模拟 0.29：没有 v0 API，客户端退回 /api/v1
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path != "/api/v1/policy" {
 			t.Errorf("请求路径不对：%s", r.URL.Path)
 		}

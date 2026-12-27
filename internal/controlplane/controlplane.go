@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,6 +30,9 @@ import (
 type apiError struct {
 	status int
 	text   string
+	// raw 是原始错误体，v0 API 的错误码和详情从这里解析（见 v0ProblemOf）。
+	// 旧接口没有稳定错误码，保持 nil 即可。
+	raw []byte
 }
 
 func (e *apiError) Error() string { return e.text }
@@ -224,7 +228,7 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Accept", "application/json")
+		req.Header.Set("Accept", "application/json, application/problem+json")
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
@@ -291,7 +295,7 @@ func DoJSON(method, endpoint, bearer string, body any, out any) (http.Header, er
 		} else {
 			text = fmt.Sprintf("%s %s -> %d: %s", method, endpoint, resp.StatusCode, Short(raw))
 		}
-		return resp.Header, &apiError{status: resp.StatusCode, text: text}
+		return resp.Header, &apiError{status: resp.StatusCode, text: text, raw: append([]byte(nil), raw...)}
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -491,7 +495,13 @@ func expired(ts string) bool {
 
 // ---------- Headscale 实现 ----------
 
-type HeadscaleCP struct{ cfg model.Config }
+type HeadscaleCP struct {
+	cfg model.Config
+	// api 记住服务端支持哪套 API：0 未探测，1 旧版 /api/v1，2 0.30 起 /api/headscale/v0。
+	// 探测失败（网络不通）不写结论，下次调用再试。
+	apiMu sync.Mutex
+	api   int
+}
 
 var headscaleCPImpl ControlPlane = (*HeadscaleCP)(nil)
 
@@ -526,14 +536,24 @@ func LooksLikeAPIKey(k string) bool {
 	return strings.HasPrefix(k, "hskey-") || strings.HasPrefix(k, "tskey-")
 }
 
-// CheckKey 是最便宜的一次鉴权：打 /api/v1/node，401/403 就代表钥匙不能用。
+// CheckKey 是最便宜的一次鉴权：0.30 打 v0 的 /me，旧版打 /api/v1/node，
+// 401/403 就代表钥匙不能用。
 // 不走 Probe，是因为启动和改配置时会频繁调用，没必要顺带拉 version 和 health。
 func (c *HeadscaleCP) CheckKey() error {
 	key := c.bearer()
 	if strings.TrimSpace(key) == "" {
 		return nil
 	}
+	return c.checkKey(key)
+}
+
+// checkKey 按服务端支持的 API 版本校验管理 Key。
+func (c *HeadscaleCP) checkKey(key string) error {
 	var v map[string]any
+	if c.useV0() {
+		_, err := DoJSON("GET", c.url(v0Prefix+"/me"), key, nil, &v)
+		return err
+	}
 	_, err := DoJSON("GET", c.url("/api/v1/node"), key, nil, &v)
 	return err
 }
@@ -543,6 +563,9 @@ func (c *HeadscaleCP) url(p string) string {
 }
 
 func (c *HeadscaleCP) Health() (model.HealthInfo, error) {
+	if c.useV0() && strings.TrimSpace(c.bearer()) != "" {
+		return c.healthV0()
+	}
 	var v struct {
 		DatabaseConnectivity bool `json:"databaseConnectivity"`
 	}
@@ -563,6 +586,9 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 	if cap.Version == "" {
 		cap.Version = "未知版本"
 	}
+	if c.useV0() {
+		cap.APIStyle = "v0 API"
+	}
 	key := c.bearer()
 	if key == "" {
 		return cap, lang.Errf("未配置管理 API Key：在服务器上运行 `headscale api keys create`（0.29 及以前用 `headscale apikeys create`），把结果填到「管理 API Key」（不是节点注册用的 Auth Key）")
@@ -570,7 +596,7 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 	if IsAuthKey(key) {
 		return cap, lang.Errf("这是节点注册用的 Auth Key，不能用于管理 API。管理 Key 用 `headscale api keys create` 生成，0.29 及以前用 `headscale apikeys create`")
 	}
-	if _, err := DoJSON("GET", c.url("/api/v1/node"), key, nil, &v); err != nil {
+	if err := c.checkKey(key); err != nil {
 		return cap, lang.Errf("API Key 校验失败：%w", err)
 	}
 	if h, err := c.Health(); err == nil {
@@ -583,6 +609,9 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 // ---- 节点 ----
 
 func (c *HeadscaleCP) Devices(user string) ([]model.Device, error) {
+	if c.useV0() {
+		return c.devicesV0(user)
+	}
 	p := "/api/v1/node"
 	if user != "" {
 		p += "?user=" + url.QueryEscape(user)
@@ -601,6 +630,9 @@ func (c *HeadscaleCP) Devices(user string) ([]model.Device, error) {
 }
 
 func (c *HeadscaleCP) Device(id string) (model.Device, error) {
+	if c.useV0() {
+		return c.deviceV0(id)
+	}
 	var v struct {
 		Node hsNode `json:"node"`
 	}
@@ -611,6 +643,8 @@ func (c *HeadscaleCP) Device(id string) (model.Device, error) {
 }
 
 func (c *HeadscaleCP) RegisterNode(user, key string) (model.Device, error) {
+	// v0 没有与之对应的接口（节点入网是 tsnet 握手时用 Auth Key 完成的），
+	// 这个调试入口继续走 /api/v1；0.30 仍保留 /api/v1。
 	q := url.Values{}
 	q.Set("user", user)
 	q.Set("key", key)
@@ -624,12 +658,18 @@ func (c *HeadscaleCP) RegisterNode(user, key string) (model.Device, error) {
 }
 
 func (c *HeadscaleCP) DeleteDevice(id string) error {
+	if c.useV0() {
+		return c.deleteDeviceV0(id)
+	}
 	_, err := DoJSON("DELETE", c.url("/api/v1/node/"+url.PathEscape(id)), c.bearer(), nil, nil)
 	return err
 }
 
 // 新版 Headscale 把新名字放在路径里：POST /api/v1/node/{id}/rename/{name}
 func (c *HeadscaleCP) RenameDevice(id, name string) error {
+	if c.useV0() {
+		return c.renameDeviceV0(id, name)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return lang.Errf("新名称不能为空")
@@ -640,6 +680,9 @@ func (c *HeadscaleCP) RenameDevice(id, name string) error {
 }
 
 func (c *HeadscaleCP) SetDeviceTags(id string, tags []string) error {
+	if c.useV0() {
+		return c.setDeviceTagsV0(id, tags)
+	}
 	if tags == nil {
 		tags = []string{}
 	}
@@ -654,6 +697,9 @@ func (c *HeadscaleCP) SetDeviceTags(id string, tags []string) error {
 
 // expire 的到期时间走 query 参数，不是请求体。
 func (c *HeadscaleCP) ExpireDevice(id string) error {
+	if c.useV0() {
+		return c.expireDeviceV0(id)
+	}
 	q := url.Values{}
 	q.Set("expiry", time.Now().UTC().Format(time.RFC3339))
 	_, err := DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/expire?"+q.Encode()),
@@ -663,6 +709,9 @@ func (c *HeadscaleCP) ExpireDevice(id string) error {
 
 // DisableExpiry 取消节点的密钥到期时间（永久有效）。
 func (c *HeadscaleCP) DisableExpiry(id string) error {
+	if c.useV0() {
+		return c.disableExpiryV0(id)
+	}
 	q := url.Values{}
 	q.Set("disableExpiry", "true")
 	_, err := DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/expire?"+q.Encode()),
@@ -671,6 +720,9 @@ func (c *HeadscaleCP) DisableExpiry(id string) error {
 }
 
 func (c *HeadscaleCP) ApproveRoutes(id string, routes []string) error {
+	if c.useV0() {
+		return c.approveRoutesV0(id, routes)
+	}
 	if routes == nil {
 		routes = []string{}
 	}
@@ -684,6 +736,7 @@ func (c *HeadscaleCP) ApproveRoutes(id string, routes []string) error {
 // headscale 要求显式带 confirmed=true，否则直接拒绝。
 // 返回的 changes 是节点名数组，不是数量。
 func (c *HeadscaleCP) BackfillIPs(confirmed bool) (int, error) {
+	// v0 没有补齐地址的接口，继续走 /api/v1（0.30 仍保留）。
 	q := url.Values{}
 	q.Set("confirmed", strconv.FormatBool(confirmed))
 	var v struct {
@@ -696,6 +749,9 @@ func (c *HeadscaleCP) BackfillIPs(confirmed bool) (int, error) {
 }
 
 func (c *HeadscaleCP) DebugCreateNode(user, key, name string, routes []string) (model.Device, error) {
+	if c.useV0() {
+		return c.debugCreateNodeV0(user, key, name, routes)
+	}
 	body := map[string]any{"user": user, "key": key, "name": name}
 	if len(routes) > 0 {
 		body["routes"] = routes
@@ -712,6 +768,9 @@ func (c *HeadscaleCP) DebugCreateNode(user, key, name string, routes []string) (
 // ---- 成员 ----
 
 func (c *HeadscaleCP) Users() ([]model.User, error) {
+	if c.useV0() {
+		return c.usersV0()
+	}
 	var v struct {
 		Users []hsUser `json:"users"`
 	}
@@ -726,6 +785,9 @@ func (c *HeadscaleCP) Users() ([]model.User, error) {
 }
 
 func (c *HeadscaleCP) CreateUser(name, displayName, email, pictureURL string) (model.User, error) {
+	if c.useV0() {
+		return c.createUserV0(name, displayName, email, pictureURL)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return model.User{}, lang.Errf("成员名称不能为空")
@@ -750,6 +812,9 @@ func (c *HeadscaleCP) CreateUser(name, displayName, email, pictureURL string) (m
 }
 
 func (c *HeadscaleCP) RenameUser(id, name string) error {
+	if c.useV0() {
+		return c.renameUserV0(id, name)
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return lang.Errf("新名称不能为空")
@@ -760,6 +825,9 @@ func (c *HeadscaleCP) RenameUser(id, name string) error {
 }
 
 func (c *HeadscaleCP) DeleteUser(id string) error {
+	if c.useV0() {
+		return c.deleteUserV0(id)
+	}
 	_, err := DoJSON("DELETE", c.url("/api/v1/user/"+url.PathEscape(id)), c.bearer(), nil, nil)
 	return err
 }
@@ -767,6 +835,9 @@ func (c *HeadscaleCP) DeleteUser(id string) error {
 // ---- 授权 Key ----
 
 func (c *HeadscaleCP) AuthKeys() ([]model.AuthKey, error) {
+	if c.useV0() {
+		return c.authKeysV0()
+	}
 	var v struct {
 		Keys []hsPreAuthKey `json:"preAuthKeys"`
 	}
@@ -813,6 +884,9 @@ func (c *HeadscaleCP) userID(nameOrID string) (string, error) {
 }
 
 func (c *HeadscaleCP) CreateAuthKey(user string, reusable, ephemeral bool, days int, tags []string) (string, error) {
+	if c.useV0() {
+		return c.createAuthKeyV0(user, reusable, ephemeral, days, tags)
+	}
 	uid, err := c.userID(user)
 	if err != nil {
 		return "", err
@@ -840,12 +914,19 @@ func (c *HeadscaleCP) CreateAuthKey(user string, reusable, ephemeral bool, days 
 }
 
 func (c *HeadscaleCP) ExpireAuthKey(id string) error {
+	if c.useV0() {
+		// 0.30 起没有单独的「过期」，吊销（删除）就是让 Key 立刻失效
+		return c.deleteAuthKeyV0(id)
+	}
 	_, err := DoJSON("POST", c.url("/api/v1/preauthkey/expire"), c.bearer(),
 		map[string]any{"id": id}, nil)
 	return err
 }
 
 func (c *HeadscaleCP) DeleteAuthKey(id string) error {
+	if c.useV0() {
+		return c.deleteAuthKeyV0(id)
+	}
 	_, err := DoJSON("DELETE", c.url("/api/v1/preauthkey?id="+url.QueryEscape(id)), c.bearer(), nil, nil)
 	return err
 }
@@ -862,6 +943,9 @@ func KeyPrefixMatches(current, listed string) bool {
 }
 
 func (c *HeadscaleCP) APIKeys() ([]model.APIKey, error) {
+	if c.useV0() {
+		return c.apiKeysV0()
+	}
 	var v struct {
 		Keys []hsAPIKey `json:"apiKeys"`
 	}
@@ -894,6 +978,9 @@ func statusOf(ts string) string {
 }
 
 func (c *HeadscaleCP) CreateAPIKey(days int) (string, error) {
+	if c.useV0() {
+		return c.createAPIKeyV0(days)
+	}
 	if days <= 0 {
 		days = 90
 	}
@@ -913,6 +1000,9 @@ func (c *HeadscaleCP) CreateAPIKey(days int) (string, error) {
 }
 
 func (c *HeadscaleCP) ExpireAPIKey(prefix, id string) error {
+	if c.useV0() {
+		return c.revokeAPIKeyV0(prefix, id)
+	}
 	// headscale 只接受 id 和 prefix 中的一个，同时给会 400「provide either id or prefix, not both」。
 	// 有 id 就用 id（精确），没有才退回前缀。
 	body := map[string]any{}
@@ -927,6 +1017,9 @@ func (c *HeadscaleCP) ExpireAPIKey(prefix, id string) error {
 }
 
 func (c *HeadscaleCP) DeleteAPIKey(prefix, id string) error {
+	if c.useV0() {
+		return c.revokeAPIKeyV0(prefix, id)
+	}
 	// 路由是 /api/v1/apikey/{prefix}，路径段必须是前缀；
 	// id 只能作为 ?id= 查询参数，而且和前缀二选一，否则会报 not both。
 	// 之前把 id 塞进路径，服务端拿 37 当初缀查，直接 500 record not found。
@@ -946,6 +1039,9 @@ func (c *HeadscaleCP) DeleteAPIKey(prefix, id string) error {
 var ErrNoPolicy = lang.E("服务端还没有 ACL 策略")
 
 func (c *HeadscaleCP) Policy() (model.Policy, error) {
+	if c.useV0() {
+		return c.policyV0()
+	}
 	var v struct {
 		Policy    string `json:"policy"`
 		UpdatedAt string `json:"updatedAt"`
@@ -970,6 +1066,9 @@ func (c *HeadscaleCP) Policy() (model.Policy, error) {
 }
 
 func (c *HeadscaleCP) SavePolicy(content string) error {
+	if c.useV0() {
+		return c.savePolicyV0(content)
+	}
 	_, err := DoJSON("PUT", c.url("/api/v1/policy"), c.bearer(),
 		map[string]any{"policy": content}, nil)
 	return err
@@ -977,6 +1076,9 @@ func (c *HeadscaleCP) SavePolicy(content string) error {
 
 // CheckPolicy 只校验不落库，服务端返回 200 即通过。
 func (c *HeadscaleCP) CheckPolicy(content string) error {
+	if c.useV0() {
+		return c.checkPolicyV0(content)
+	}
 	_, err := DoJSON("POST", c.url("/api/v1/policy/check"), c.bearer(),
 		map[string]any{"policy": content}, nil)
 	return err
@@ -985,6 +1087,9 @@ func (c *HeadscaleCP) CheckPolicy(content string) error {
 // ---- 节点认证 ----
 
 func (c *HeadscaleCP) RegisterAuth(user, authID string) (model.Device, error) {
+	if c.useV0() {
+		return c.registerAuthV0(user, authID)
+	}
 	var v struct {
 		Node hsNode `json:"node"`
 	}
@@ -1016,12 +1121,18 @@ func authErr(err error) error {
 }
 
 func (c *HeadscaleCP) ApproveAuth(authID string) error {
+	if c.useV0() {
+		return c.approveAuthV0(authID)
+	}
 	_, err := DoJSON("POST", c.url("/api/v1/auth/approve"), c.bearer(),
 		map[string]any{"authId": authID}, nil)
 	return authErr(err)
 }
 
 func (c *HeadscaleCP) RejectAuth(authID string) error {
+	if c.useV0() {
+		return c.rejectAuthV0(authID)
+	}
 	_, err := DoJSON("POST", c.url("/api/v1/auth/reject"), c.bearer(),
 		map[string]any{"authId": authID}, nil)
 	return authErr(err)
