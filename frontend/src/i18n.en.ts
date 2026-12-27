@@ -239,7 +239,6 @@ export const EN: Record<string, Translation> = {
   '生效中的网段': 'Active subnets',
   '与本机已有路由冲突，已跳过：': 'Skipped — conflicts with an existing route:',
   '快捷应用': 'Quick apps',
-  '在「应用管理」里增删应用': 'Add or remove apps in Apps',
   '管理': 'Manage',
   '未分组': 'Ungrouped',
   '最近事件': 'Recent activity',

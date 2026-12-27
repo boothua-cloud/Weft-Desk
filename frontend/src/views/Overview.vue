@@ -631,7 +631,7 @@ async function fetchAuth() {
     <div class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:12px">
         <h3 class="sec" style="margin:0">{{ t('快捷应用') }}</h3>
-        <button class="btn ghost sm" @click="$emit('notify', t('在「应用管理」里增删应用'))">{{ t('管理') }}</button>
+        <button class="btn ghost sm" @click="emit('navigate', 'apps')">{{ t('管理') }}</button>
       </div>
       <div v-if="apps.length" class="app-grid">
         <button v-for="(a, i) in quickApps" :key="a.id" class="app-chip" :disabled="!!opening" @click="openApp(a)">
