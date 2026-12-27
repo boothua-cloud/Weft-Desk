@@ -602,6 +602,27 @@ public class MainActivity extends AppCompatActivity {
      */
     @Nullable
     private String copyUriToCache(Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        // 把 content URI 的路径按真实路径规范化后再核对前缀，挡掉带 .. 或越出常见文档路径的 URI；
+        // Android 的文档选择器与 FileProvider 正常只会给出这几种前缀。
+        String realPath = null;
+        try {
+            String rawPath = uri.getPath();
+            if (rawPath != null) {
+                realPath = new File(rawPath).getCanonicalPath();
+            }
+        } catch (Exception ignored) {
+        }
+        if (realPath == null
+                || (!realPath.startsWith("/document/")
+                && !realPath.startsWith("/tree/")
+                && !realPath.startsWith("/captures/")
+                && !realPath.startsWith("/files/")
+                && !realPath.startsWith("/file/"))) {
+            return null;
+        }
         // 只从显示名里认扩展名，落到缓存里的文件名由这里的固定前缀和白名单后缀组成，
         // 不把提供方给的任意名字（可能带路径分隔符或 ..）直接拼进路径。
         String ext = "";

@@ -3,7 +3,6 @@ package desktop
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
 	"fmt"
@@ -36,18 +35,12 @@ const (
 	iconGoodEnough = 128              // 拿到 128px 以上就不再往下试
 )
 
-// iconClient 跳过证书校验：内网自签证书很常见，而图标只是展示用的图片。
-// 用户本来就是要访问这个站点，真正的信任判断在「打开应用」那一步，
-// 卡在这里只会得到一排空色块。重定向限三次，防止绕圈。
+// iconClient 走正常证书校验：自签证书站点拿不到图标时界面本来就有兜底色块，
+// 不为一张图标去关掉 HTTPS 的证书检查。重定向限三次，防止绕圈。
 var iconClient = &http.Client{
 	Timeout: iconTimeout,
 	Transport: &http.Transport{
 		Proxy: proxyForIcon,
-		TLSClientConfig: &tls.Config{
-			// 图标只用于展示，不参与信任判断：内网自签证书站点很常见，跳过校验才拿得到图标。
-			// 真正的证书校验在打开应用窗口时由 tlsProbe 单独做。
-			InsecureSkipVerify: true,
-		},
 	},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 3 {
