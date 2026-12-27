@@ -19,7 +19,10 @@ const err = ref('')
 const busy = ref('')
 const showNewDir = ref(false)
 const newDir = ref('')
-const transfers = ref<Record<string, SshTransfer>>({})
+// 传输速率在前端按窗口估算：进度回调 100ms 一次，太密的瞬时值会乱跳
+type SshTransferView = SshTransfer & { speed?: number }
+const transfers = ref<Record<string, SshTransferView>>({})
+const speedWin: Record<string, { markT: number; markDone: number; startT: number; bps: number }> = {}
 const asking = ref<{
   title: string; desc: string; ok: string; tone?: 'danger' | 'primary'
   action: () => Promise<void> | void
@@ -572,6 +575,11 @@ function fmtSize(n: number): string {
   return (v >= 10 || i === 0 ? Math.round(v) : v.toFixed(1)) + u[i]
 }
 
+function fmtSpeed(bps: number): string {
+  if (!Number.isFinite(bps) || bps <= 0) return ''
+  return fmtSize(Math.round(bps)) + '/s'
+}
+
 function pct(t: SshTransfer): number {
   if (!t.total) return 0
   return Math.min(100, Math.round((t.done / t.total) * 100))
@@ -665,13 +673,40 @@ onMounted(() => {
     const t = ev?.data as SshTransfer
     if (!t || t.sessionId !== props.sessionId) return
     const key = t.dir + ':' + t.name
-    transfers.value = { ...transfers.value, [key]: t }
+    const view: SshTransferView = { ...t }
+    const now = performance.now()
+    const w = speedWin[key]
+    const finished = t.total > 0 && t.done >= t.total
+    if (t.error) {
+      delete speedWin[key]
+    } else if (finished) {
+      // 末尾这一下只补全文件名那点尾巴，会把速度拉飞，沿用上一次的值；
+      // 小文件整个传完还没到采样窗口，就按全程平均算。
+      if (w && !w.bps && t.done > 0 && now > w.startT) {
+        w.bps = t.done / ((now - w.startT) / 1000)
+      }
+      if (w) view.speed = w.bps
+    } else if (!w || t.done < w.markDone) {
+      // 新开一轮（同名文件又传一次）就从 0 重新起算
+      speedWin[key] = { markT: now, markDone: t.done, startT: now, bps: 0 }
+    } else {
+      const dt = (now - w.markT) / 1000
+      if (dt >= 0.3) {
+        const inst = Math.max(0, (t.done - w.markDone) / dt)
+        w.bps = w.bps > 0 ? w.bps * 0.5 + inst * 0.5 : inst
+        w.markT = now
+        w.markDone = t.done
+      }
+      if (w.bps > 0) view.speed = w.bps
+    }
+    transfers.value = { ...transfers.value, [key]: view }
     // 成功的进度条停一秒就收掉；失败的留久一点，让用户看清原因
     const delay = t.error ? 6000 : 1200
-    if (t.error || (t.total > 0 && t.done >= t.total)) {
+    if (t.error || finished) {
       setTimeout(() => {
         const next = { ...transfers.value }
         delete next[key]
+        delete speedWin[key]
         transfers.value = next
       }, delay)
     }
@@ -760,17 +795,17 @@ watch(() => props.sessionId, (id) => {
       </button>
     </div>
 
-    <!-- 多选操作条：勾了才出现，点空白处不取消，用这里的 ✕ 或 esc -->
-    <div v-if="picked.length" class="fp-sel">
+    <!-- 多选操作条：常驻占位，没选中时按钮置灰。以前选中才冒出来，列表被顶下去，点复选框老点错 -->
+    <div class="fp-sel" :class="{ off: !picked.length }">
       <span class="fp-sel-n">{{ tr('已选 {n} 项', { n: picked.length }) }}</span>
       <button class="fp-sel-b" :disabled="!!busy || !pickedFiles.length"
               :title="pickedFiles.length ? tr('下载选中的文件') : tr('目录不能直接下载')"
               @click="downloadPicked">{{ tr('下载') }}</button>
-      <button class="fp-sel-b bad" :disabled="!!busy" :title="tr('删除选中的项')"
+      <button class="fp-sel-b bad" :disabled="!!busy || !picked.length" :title="tr('删除选中的项')"
               @click="removePicked">{{ tr('删除') }}</button>
-      <button class="fp-sel-b" :title="tr('复制选中项的路径')"
+      <button class="fp-sel-b" :disabled="!picked.length" :title="tr('复制选中项的路径')"
               @click="copyPickedPaths">{{ tr('复制路径') }}</button>
-      <button class="fp-sel-x" :title="tr('取消选择')" @click="clearPick">
+      <button class="fp-sel-x" :disabled="!picked.length" :title="tr('取消选择')" @click="clearPick">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
              stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
       </button>
@@ -832,6 +867,10 @@ watch(() => props.sessionId, (id) => {
         </div>
         <div class="fp-tr-bar"><i :style="{ width: (t.error ? 100 : pct(t)) + '%' }"></i></div>
         <div v-if="t.error" class="fp-tr-err">{{ t.error }}</div>
+        <div v-else class="fp-tr-meta">
+          <span>{{ fmtSize(t.done) }} / {{ fmtSize(t.total) }}</span>
+          <span v-if="t.speed" class="fp-tr-speed">{{ fmtSpeed(t.speed) }}</span>
+        </div>
       </div>
     </div>
 
@@ -990,6 +1029,11 @@ watch(() => props.sessionId, (id) => {
   border: 1px solid var(--brand-line); border-radius: 6px;
   background: var(--brand-soft); color: var(--brand); font-size: 10.5px;
 }
+/* 没选中时退回中性色：位置一直在，但不抢眼 */
+.fp-sel.off {
+  border-color: var(--line-soft); background: transparent; color: var(--faint);
+}
+.fp-sel.off .fp-sel-b, .fp-sel.off .fp-sel-b.bad { color: var(--faint); }
 .fp-sel-n {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   margin-right: 2px;
@@ -1009,7 +1053,8 @@ watch(() => props.sessionId, (id) => {
   display: flex; align-items: center; justify-content: center;
 }
 .fp-sel-x svg { width: 9px; height: 9px; }
-.fp-sel-x:hover { background: rgba(0, 0, 0, .08); }
+.fp-sel-x:hover:not(:disabled) { background: rgba(0, 0, 0, .08); }
+.fp-sel-x:disabled { opacity: .35; cursor: default; }
 
 .fp-list { flex: 1; overflow-y: auto; padding: 0 4px 8px; min-height: 0; }
 .fp-row {
@@ -1078,6 +1123,11 @@ watch(() => props.sessionId, (id) => {
 .fp-tr-bar { height: 3px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
 .fp-tr-bar i { display: block; height: 100%; background: var(--brand); transition: width .18s; }
 .fp-tr.bad .fp-tr-bar i { background: var(--danger); }
+.fp-tr-meta {
+  display: flex; justify-content: space-between; gap: 8px;
+  margin-top: 3px; font-size: 10px; color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
 .fp-tr-err { font-size: 10px; color: var(--danger); margin-top: 3px; line-height: 1.5; }
 
 /* 行内重命名：把文件名原地变成输入框，字号和列表一致，看不出换了个控件 */
