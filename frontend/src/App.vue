@@ -50,18 +50,31 @@ function closeAI() {
   aiOpen.value = false
   markAISeen()
 }
-// 助手入口可以拖着走：不拖就在默认的右下角；拖过之后贴着哪就记在哪，下次打开还在原处
+// 助手入口贴左右侧边：不操作几秒后自动躲到窗口外，只露一小截，点一下再滑出来。
+// 竖直位置可以拖，拖到哪边就贴哪边，位置记在本地。
 const FAB_KEY = 'weft.ai.fab'
 const FAB_SIZE = 52
+const FAB_PEEK = 18
+const FAB_MARGIN = 12
+const FAB_HIDE_MS = 3500
+const FAB_PAD = 8
 type FabPos = { x: number; y: number }
+const winW = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
+const winH = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
 function clampFab(x: number, y: number): FabPos {
-  const pad = 8
-  const w = typeof window === 'undefined' ? 0 : window.innerWidth
-  const h = typeof window === 'undefined' ? 0 : window.innerHeight
+  const w = winW.value, h = winH.value
   return {
-    x: Math.min(Math.max(x, pad), Math.max(pad, w - FAB_SIZE - pad)),
-    y: Math.min(Math.max(y, pad), Math.max(pad, h - FAB_SIZE - pad)),
+    x: Math.min(Math.max(x, FAB_PAD), Math.max(FAB_PAD, w - FAB_SIZE - FAB_PAD)),
+    y: Math.min(Math.max(y, FAB_PAD), Math.max(FAB_PAD, h - FAB_SIZE - FAB_PAD)),
   }
+}
+function edgeX(side: 'left' | 'right'): number {
+  return side === 'left' ? FAB_MARGIN : Math.max(FAB_MARGIN, winW.value - FAB_SIZE - FAB_MARGIN)
+}
+function snapSide(p: FabPos): { side: 'left' | 'right'; pos: FabPos } {
+  const side = p.x + FAB_SIZE / 2 < winW.value / 2 ? 'left' : 'right'
+  const c = clampFab(edgeX(side), p.y)
+  return { side, pos: { x: c.x, y: c.y } }
 }
 function readFab(): FabPos | null {
   if (typeof window === 'undefined') return null
@@ -70,25 +83,61 @@ function readFab(): FabPos | null {
     if (!raw) return null
     const p = JSON.parse(raw)
     if (typeof p?.x !== 'number' || typeof p?.y !== 'number' || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null
-    return clampFab(p.x, p.y)
+    return snapSide(clampFab(p.x, p.y)).pos
   } catch { return null }
 }
 const fabPos = ref<FabPos | null>(readFab())
 const fabDrag = ref(false)
-const fabStyle = computed(() => {
+const fabDocked = ref(false)
+const fabSide = computed<'left' | 'right'>(() => {
   const p = fabPos.value
-  if (!p) return undefined
-  return { left: `${p.x}px`, top: `${p.y}px`, right: 'auto', bottom: 'auto' }
+  if (!p) return 'right'
+  return p.x + FAB_SIZE / 2 < winW.value / 2 ? 'left' : 'right'
 })
-// 按钮拖到靠左时气泡翻到右边，别飘出窗口
-const fabTipRight = computed(() => !!fabPos.value && fabPos.value.x < 150)
+const fabY = computed(() => {
+  if (fabPos.value) return fabPos.value.y
+  return clampFab(0, winH.value - 24 - FAB_SIZE).y
+})
+const fabStyle = computed(() => {
+  let x: number
+  if (fabDrag.value && fabPos.value) x = fabPos.value.x
+  else if (fabDocked.value) x = fabSide.value === 'left' ? -(FAB_SIZE - FAB_PEEK) : winW.value - FAB_PEEK
+  else x = edgeX(fabSide.value)
+  return { left: `${x}px`, top: `${fabY.value}px`, right: 'auto', bottom: 'auto' }
+})
+// 按钮收在左边时气泡翻到右边，别飘出窗口
+const fabTipRight = computed(() => fabSide.value === 'left')
 let dragStart: { id: number; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null
 let swallowClick = false
+let fabHideTimer: number | undefined
+let fabHover = false
+function clearFabHide() {
+  if (fabHideTimer !== undefined) {
+    window.clearTimeout(fabHideTimer)
+    fabHideTimer = undefined
+  }
+}
+function scheduleFabHide(delay = FAB_HIDE_MS) {
+  if (typeof window === 'undefined') return
+  clearFabHide()
+  fabHideTimer = window.setTimeout(() => {
+    fabHideTimer = undefined
+    if (aiOpen.value || fabDrag.value || fabHover) return
+    fabDocked.value = true
+  }, delay)
+}
+function revealFab() {
+  fabDocked.value = false
+  scheduleFabHide()
+}
 function saveFab() {
   try { localStorage.setItem(FAB_KEY, JSON.stringify(fabPos.value)) } catch { /* 隐私模式写不了 */ }
 }
 function fabDown(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
+  // 收起时点一下只负责滑出来，不在这里起拖
+  if (fabDocked.value) return
+  clearFabHide()
   const el = e.currentTarget as HTMLElement
   const r = el.getBoundingClientRect()
   dragStart = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false }
@@ -110,27 +159,52 @@ function endFabDrag(e: PointerEvent, ok: boolean) {
   dragStart = null
   fabDrag.value = false
   try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId) } catch { /* 已释放 */ }
-  if (moved) saveFab()
+  if (moved) {
+    // 松手贴到最近的一侧，竖直位置保留
+    if (fabPos.value) fabPos.value = snapSide(fabPos.value).pos
+    saveFab()
+  }
   // 拖过之后松手那一下的 click 不能再当成「点开助手」
   if (moved || !ok) {
     swallowClick = true
     window.setTimeout(() => { swallowClick = false }, 0)
   }
+  scheduleFabHide(moved && ok ? 2500 : FAB_HIDE_MS)
 }
 function fabUp(e: PointerEvent) { endFabDrag(e, true) }
 function fabCancel(e: PointerEvent) { endFabDrag(e, false) }
 function fabClick() {
   if (swallowClick) { swallowClick = false; return }
+  if (fabDocked.value) { revealFab(); return }
   toggleAI()
+  if (aiOpen.value) clearFabHide()
+  else scheduleFabHide()
+}
+function fabEnter() {
+  fabHover = true
+  if (!fabDocked.value) clearFabHide()
+}
+function fabLeave() {
+  fabHover = false
+  if (!fabDocked.value && !fabDrag.value) scheduleFabHide()
 }
 function onFabResize() {
+  winW.value = window.innerWidth
+  winH.value = window.innerHeight
   if (!fabPos.value) return
-  const p = clampFab(fabPos.value.x, fabPos.value.y)
+  const p = snapSide(clampFab(fabPos.value.x, fabPos.value.y)).pos
   if (p.x !== fabPos.value.x || p.y !== fabPos.value.y) {
     fabPos.value = p
     saveFab()
   }
 }
+watch(aiOpen, (open) => {
+  if (open) clearFabHide()
+  else {
+    fabDocked.value = false
+    scheduleFabHide()
+  }
+})
 // 依据 chip 的落点：ACL、诊断、操作记录都在设置里，其余是普通页面
 function aiNavigate(r: { page: string; target?: string }) {
   if (!r?.page) return
@@ -545,6 +619,10 @@ function dismissBoot() {
 onMounted(async () => {
   window.addEventListener('keydown', onGlobalKey)
   window.addEventListener('resize', onFabResize)
+  winW.value = window.innerWidth
+  winH.value = window.innerHeight
+  // 新用户先看气泡，气泡消失后再开始自动收
+  scheduleFabHide(aiHint.value ? 8500 : FAB_HIDE_MS)
   // 刷新键得在系统层注册：⌘R 会被 WebView 当成重载吃掉，前端收不到。
   // 改了键就重新注册，其余快捷键前端自己处理，不用后端知道
   watch(() => bindings.refresh, (c) => {
@@ -653,6 +731,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('keydown', onGlobalKey)
   window.removeEventListener('resize', onFabResize)
+  clearFabHide()
   try { offUpdate?.() } catch { /* 忽略 */ }
   try { offRefresh?.() } catch { /* 忽略 */ }
   try { offSyncAsk?.() } catch { /* 忽略 */ }
@@ -796,12 +875,13 @@ onUnmounted(() => {
       </div>
     </main>
 
-    <!-- 助手入口：默认右下角，可拖动，位置记在本地；抽屉（45）比它高一层又贴右边，
-         设置窗口和命令面板的遮罩（60）也压得住，所以不需要写显隐逻辑 -->
-    <button class="ai-fab" :class="{ on: aiOpen, dragging: fabDrag, 'tip-right': fabTipRight }"
+    <!-- 助手入口：贴左右侧边，可上下拖，空闲几秒自动收到屏幕外，点一下露出的部分再滑出来；
+         抽屉（45）比它高一层又贴右边，设置窗口和命令面板的遮罩（60）也压得住，所以不需要写显隐逻辑 -->
+    <button class="ai-fab" :class="{ on: aiOpen, dragging: fabDrag, docked: fabDocked, 'tip-right': fabTipRight }"
             :style="fabStyle"
-            :title="t('助手（{k}），可拖动', { k: formatChord(bindings.assistant) })"
+            :title="fabDocked ? t('助手（{k}），点击展开', { k: formatChord(bindings.assistant) }) : t('助手（{k}），可拖动', { k: formatChord(bindings.assistant) })"
             @pointerdown="fabDown" @pointermove="fabMove" @pointerup="fabUp" @pointercancel="fabCancel"
+            @pointerenter="fabEnter" @pointerleave="fabLeave"
             @click="fabClick">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round" stroke-linejoin="round">

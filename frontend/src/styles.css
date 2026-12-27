@@ -799,8 +799,12 @@ table.tbl tr:last-child td { border-bottom: 0; }
   touch-action: none; user-select: none;
   background: var(--brand); color: var(--on-brand);
   box-shadow: 0 10px 22px -8px rgba(58, 95, 208, .55), 0 2px 6px rgba(15, 23, 42, .16);
-  transition: transform .16s ease, box-shadow .16s ease, opacity .16s ease;
+  transition: left .28s cubic-bezier(.22, .8, .3, 1), top .2s ease,
+              transform .16s ease, box-shadow .16s ease, opacity .16s ease;
 }
+/* 收到侧边只露一截时，悬停别把露出的部分抖上去，点击是把它拉出来 */
+.ai-fab.docked { cursor: pointer; }
+.ai-fab.docked:hover { transform: none; }
 .ai-fab svg { width: 25px; height: 25px; }
 .ai-fab:hover {
   transform: translateY(-2px);

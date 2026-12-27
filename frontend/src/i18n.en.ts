@@ -2343,6 +2343,7 @@ export const EN: Record<string, Translation> = {
     'Every question is written to the audit log as "Ask the assistant", side by side with manual actions.',
   '助手（{k}）': 'Assistant ({k})',
   '助手（{k}），可拖动': 'Assistant ({k}), drag to move',
+  '助手（{k}），点击展开': 'Assistant ({k}), click to expand',
   '问我点什么': 'Ask me anything',
   '新对话': 'New chat',
   '历史对话': 'History',
