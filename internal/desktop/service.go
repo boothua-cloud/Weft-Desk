@@ -241,6 +241,18 @@ func New(store *store.Store) *WeftService {
 			app.Event.Emit("weft:file-in", f)
 		}
 	})
+	// 其他账号请求往本机发文件：弹确认框，并把窗口叫到前面。
+	// 窗口收着的时候弹在看不见的地方，发送方只能干等到超时。
+	s.xferSrv.OnRequest(func(req model.FileRequest) {
+		log.Printf("[xfer] %s（%s）请求跨账号发送 %d 个文件，等待确认", req.Host, req.IP, len(req.Files))
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Event.Emit("weft:file-request", req)
+		}
+		s.bringToFront()
+	})
 	s.reload()
 	s.mu.Lock()
 	s.fw = netio.New(s.engine.Dialer())

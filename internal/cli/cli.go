@@ -1085,15 +1085,20 @@ func cmdSend(args []string) error {
 		return fmt.Errorf("这是文件夹，先打包")
 	}
 
+	// 状态接口顺便用来判断是不是同一个账号：跨账号要先让对方同意。
+	// 读不到状态（比如节点没在跑）就按老路直发，由对端校验兜底。
+	var st node.Status
+	statusOK := false
+	if raw, err := call(g.config, http.MethodGet, "/v1/status", nil); err == nil {
+		if json.Unmarshal(raw, &st) == nil {
+			statusOK = true
+		}
+	}
+
 	ip := target
 	if net.ParseIP(target) == nil {
-		raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
-		if err != nil {
-			return err
-		}
-		var st node.Status
-		if err := json.Unmarshal(raw, &st); err != nil {
-			return err
+		if !statusOK {
+			return fmt.Errorf("读不到节点状态，没法按设备名找地址；先用 weft status 看看节点在不在跑")
 		}
 		for _, p := range st.Peers {
 			if strings.EqualFold(p.Name, target) {
@@ -1106,18 +1111,52 @@ func cmdSend(args []string) error {
 		}
 	}
 
+	same := true
+	if statusOK {
+		same = st.SelfIP != "" && ip == st.SelfIP
+		if !same {
+			same = false
+			for _, p := range st.Peers {
+				if p.IP == ip {
+					same = p.Same
+					break
+				}
+			}
+		}
+	}
+
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	last := time.Now()
-	n, err := filexfer.Send(ctx, d.DialContext, ip, filexfer.Port, file,
-		func(sent, total int64) {
-			if time.Since(last) < 300*time.Millisecond {
-				return
+	progress := func(sent, total int64) {
+		if time.Since(last) < 300*time.Millisecond {
+			return
+		}
+		last = time.Now()
+		fmt.Fprintf(out, "\r  %s / %s", humanBytes(sent), humanBytes(total))
+	}
+	stage := func(st filexfer.Stage) {
+		switch st.Kind {
+		case "consent":
+			if st.Attempt == 0 {
+				fmt.Fprintf(out, "等待 %s 同意发送…\n", target)
+			} else {
+				fmt.Fprintf(out, "等待 %s 同意（第 %d 次重试）…\n", target, st.Attempt)
 			}
-			last = time.Now()
-			fmt.Fprintf(out, "\r  %s / %s", humanBytes(sent), humanBytes(total))
-		})
+		case "retry":
+			fmt.Fprintf(out, "连接中断，正在重发（第 %d 次）…\n", st.Attempt)
+		}
+	}
+	var (
+		n   int64
+		err error
+	)
+	if same {
+		n, err = filexfer.Send(ctx, d.DialContext, ip, filexfer.Port, file, progress)
+	} else {
+		n, err = filexfer.SendCross(ctx, d.DialContext, ip, filexfer.Port, file, progress, stage)
+	}
 	if err != nil {
 		return err
 	}

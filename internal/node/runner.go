@@ -33,6 +33,7 @@ type Peer struct {
 	Name     string `json:"name"`
 	IP       string `json:"ip"`
 	Online   bool   `json:"online"`
+	Same     bool   `json:"same,omitempty"`
 	Relay    string `json:"relay,omitempty"`
 	Direct   string `json:"direct,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
@@ -103,6 +104,12 @@ func New(cfgPath string, cfg *Config) *Runner {
 	r.xfer = filexfer.New(rec, r.inboxDir, eng.ListenTailnet, r.peerCheck)
 	r.xfer.OnFile(func(f model.FileXfer) {
 		log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", f.Peer, f.Name, f.Size)
+	})
+	// 服务器版没有确认界面，其他账号发来的文件请求一律拒绝，别让发送方
+	// 干等到超时；同账号直传不受影响。
+	r.xfer.OnRequest(func(req model.FileRequest) {
+		log.Printf("[xfer] 拒绝 %s（%s）的跨账号发送请求：服务器版没有确认界面", req.Host, req.IP)
+		_, _ = r.xfer.Answer(req.ID, false)
 	})
 	return r
 }
@@ -313,6 +320,8 @@ func (r *Runner) Status() Status {
 		st.XferListen, _ = r.xfer.State()
 	}
 	if pr, ok := r.eng.(interface{ Peers() []model.PeerInfo }); ok {
+		self := r.eng.TailnetUser()
+		users := r.eng.TailnetPeerUsers()
 		for _, p := range pr.Peers() {
 			// 只报 tailnet 里的设备，子网后面的机器不进列表
 			if !strings.HasPrefix(p.IP, "100.") {
@@ -324,6 +333,7 @@ func (r *Runner) Status() Status {
 			}
 			st.Peers = append(st.Peers, Peer{
 				Name: p.Name, IP: p.IP, Online: p.Online,
+				Same:  self != "" && users[p.IP] == self,
 				Relay: p.Relay, Direct: p.CurAddr, Protocol: proto,
 			})
 		}

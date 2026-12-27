@@ -1,12 +1,14 @@
 package filexfer
 
-// 发送端。只有一件事：把一个文件流式推到对方的 `/v1/file`。
-// 不重试——文件不是配置，重发一次等于在对面多一个副本，
-// 传失败时把原因说清楚，让人自己决定要不要再来一次。
+// 发送端。把文件流式推到对方的 /v1/file。同账号直传；跨账号要先拿到
+// 对方的同意（见 consent_send.go）。单次上传失败由 SendApprovedRetry
+// 断线重发，最终失败时把原因说清楚。
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/lang"
+	"github.com/boothua/weft/internal/model"
 )
 
 // DialFunc 和引擎的 dialFunc 形状一致，直接传进来即可。
@@ -43,29 +46,79 @@ func Ping(ctx context.Context, dial DialFunc, ip string, port int) error {
 	return nil
 }
 
-// Send 把一个文件发到对方，返回发出的字节数。
-// onProgress 每 100ms 最多回调一次，最后一帧一定会回调。
-func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, onProgress func(sent, total int64)) (int64, error) {
+// DescribeFile 校验要发的文件并返回请求同意时用的名字与大小。
+func DescribeFile(path string) (model.FileRequestFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, friendlyOpenError(err)
+		return model.FileRequestFile{}, friendlyOpenError(err)
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		return 0, lang.Errf("读不了这个文件：%v", err)
+		return model.FileRequestFile{}, lang.Errf("读不了这个文件：%v", err)
 	}
-	if st.IsDir() {
-		return 0, lang.E("这是文件夹，先打包再发")
+	if err := validateFile(st.IsDir(), st.Size()); err != nil {
+		return model.FileRequestFile{}, err
 	}
-	if st.Size() == 0 {
-		return 0, lang.E("文件是空的")
+	return model.FileRequestFile{Name: filepath.Base(path), Size: st.Size()}, nil
+}
+
+func validateFile(isDir bool, size int64) error {
+	if isDir {
+		return lang.E("这是文件夹，先打包再发")
 	}
-	if st.Size() > maxSize {
-		return 0, lang.Errf("文件超过 %d GB，分卷再发", maxSize>>30)
+	if size == 0 {
+		return lang.E("文件是空的")
+	}
+	if size > maxSize {
+		return lang.Errf("文件超过 %d GB，分卷再发", maxSize>>30)
+	}
+	return nil
+}
+
+// Send 把一个文件直传到对方（同账号），返回发出的字节数。
+// 跨账号要走 SendCross / AwaitConsent + SendApprovedRetry。
+// onProgress 每 100ms 最多回调一次，最后一帧一定会回调。
+func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, onProgress func(sent, total int64)) (int64, error) {
+	if _, err := DescribeFile(path); err != nil {
+		return 0, err
+	}
+	return sendFileOnce(ctx, dial, ip, port, path, "", -1, onProgress)
+}
+
+// localFileError 是本机文件的问题，重发也没用，不该重试。
+type localFileError struct{ err error }
+
+func (e *localFileError) Error() string { return e.err.Error() }
+func (e *localFileError) Unwrap() error { return e.err }
+
+// httpStatusError 是对方明确返回的非 200 状态。
+type httpStatusError struct {
+	code int
+	msg  string
+}
+
+func (e *httpStatusError) Error() string { return e.msg }
+
+// sendFileOnce 发一次。rid/idx 非空且 >=0 时带上跨账号的授权编号与文件序号。
+func sendFileOnce(ctx context.Context, dial DialFunc, ip string, port int, path, rid string, idx int, onProgress func(sent, total int64)) (int64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, &localFileError{friendlyOpenError(err)}
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return 0, &localFileError{lang.Errf("读不了这个文件：%v", err)}
+	}
+	if err := validateFile(st.IsDir(), st.Size()); err != nil {
+		return 0, &localFileError{err}
 	}
 
 	target := baseURL(ip, port) + "/v1/file?name=" + url.QueryEscape(filepath.Base(path))
+	if rid != "" {
+		target += "&rid=" + url.QueryEscape(rid) + "&idx=" + strconv.Itoa(idx)
+	}
 	body := &progressReader{r: f, total: st.Size(), cb: onProgress}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, body)
 	if err != nil {
@@ -74,6 +127,9 @@ func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, 
 	req.ContentLength = st.Size()
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("X-Weft-Name", url.QueryEscape(filepath.Base(path)))
+	if rid != "" {
+		req.Header.Set("X-Weft-Request", rid)
+	}
 
 	resp, err := client(dial).Do(req)
 	if err != nil {
@@ -90,11 +146,27 @@ func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, 
 		}
 		return st.Size(), nil
 	}
-	text := strings.TrimSpace(decodeErr(msg))
-	if text == "" {
-		text = resp.Status
+	text, needConsent := parseRemoteErr(msg, resp.Status)
+	if needConsent {
+		return body.sent, fmt.Errorf("%w：%s", ErrNeedConsent, text)
 	}
-	return body.sent, errors.New(text)
+	return body.sent, &httpStatusError{code: resp.StatusCode, msg: text}
+}
+
+// parseRemoteErr 从对端的 JSON 错误里取出人话和「需要重新同意」标记。
+func parseRemoteErr(raw []byte, status string) (string, bool) {
+	var re struct {
+		Error       string `json:"error"`
+		NeedConsent bool   `json:"needConsent"`
+	}
+	if json.Unmarshal(raw, &re) == nil && re.Error != "" {
+		return re.Error, re.NeedConsent
+	}
+	text := strings.TrimSpace(decodeErr(raw))
+	if text == "" {
+		text = status
+	}
+	return text, false
 }
 
 func baseURL(ip string, port int) string {

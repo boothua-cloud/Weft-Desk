@@ -485,10 +485,19 @@ export interface FileXfer {
 }
 // FilePeer 是能发文件的目标。Same 表示同一个账号，发过去直接落盘
 export interface FilePeer { name: string; ip: string; online: boolean; same: boolean }
+// FileRequestFile 是跨账号发送请求里的一个文件
+export interface FileRequestFile { name: string; size: number }
+// FileRequest 是其他账号的设备请求往本机发文件，等本机同意
+export interface FileRequest {
+  id: string; host: string; ip: string
+  files: FileRequestFile[]; total: number; at: string
+}
 // FileProgress 是发送进度，Done 为 true 时结尾一次
 export interface FileProgress {
   id: string; peer: string; name: string
   sent: number; total: number; done: boolean; error?: string
+  // stage 非空表示还没进到传数据：consent 等对方同意，retry 断线重发
+  stage?: string; attempt?: number; count?: number
 }
 export interface FileXferState {
   enabled: boolean; listening: boolean; error?: string
@@ -870,6 +879,10 @@ export const api = {
   // 发一段文字或链接，对方收件箱收到一个 .txt；回 {name}
   sendText: (ip: string, text: string) => WeftService.SendText(ip, text) as unknown as Promise<string>,
   clearFileXfers: () => WeftService.ClearFileXfers(),
+  // 本机作为接收方：其他账号请求发送文件，点同意或拒绝
+  fileXferInbox: () => parse<FileRequest[]>(WeftService.FileXferInbox()),
+  answerFileRequest: (id: string, allow: boolean) =>
+    parse<FileRequest>(WeftService.AnswerFileRequest(id, allow)),
   openInbox: () => WeftService.OpenInbox(),
   revealFile: (id: number) => WeftService.RevealFile(id),
   // 服务发现：显式触发，扫完结果留在后端，界面重开还能看

@@ -2,7 +2,7 @@
 //
 // 和 appsync 的分工：那边搬的是配置（结构化，要按条合并），这边搬的是文件
 // （流式，只落盘）。所以不复用它的同步码与合并逻辑，只在同一个 tailnet 地址上
-// 另开一个端口，靠「是不是同一个账号」决定收不收。
+// 另开一个端口：同账号直接收；不同账号要先征得本机同意（见 consent.go）。
 //
 // 传输本身走 tailnet，WireGuard 已经加密，不再套一层 TLS：加一层只会让
 // 自签证书和证书轮换变成本项目的第二个坑。
@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,11 +51,16 @@ type Recorder interface {
 
 // Server 是本机在 tailnet 上的收件服务。
 type Server struct {
-	st     Recorder
-	dir    func() string
-	listen func(port int) (net.Listener, error)
-	peer   Peer
-	onFile func(model.FileXfer)
+	st        Recorder
+	dir       func() string
+	listen    func(port int) (net.Listener, error)
+	peer      Peer
+	onFile    func(model.FileXfer)
+	onRequest func(model.FileRequest)
+
+	// reqMu 保护跨账号发送的同意请求；和 mu 分开，回调界面时不能占着它
+	reqMu sync.Mutex
+	reqs  map[string]*fileReq
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -70,7 +76,7 @@ type Server struct {
 }
 
 func New(st Recorder, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
-	return &Server{st: st, dir: dir, listen: listen, peer: peer}
+	return &Server{st: st, dir: dir, listen: listen, peer: peer, reqs: map[string]*fileReq{}}
 }
 
 // OnFile 注册「收到一个文件」的回调：界面用它弹提示、刷新收件箱。
@@ -192,6 +198,7 @@ func (s *Server) Mux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/file", s.handleFile)
 	mux.HandleFunc("/v1/ping", s.handlePing)
+	mux.HandleFunc("/v1/request", s.handleRequest)
 	return mux
 }
 
@@ -216,11 +223,6 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, perr.Error())
 		return
 	}
-	if !same {
-		writeErr(w, http.StatusForbidden,
-			lang.T("发送方不是同一个账号，本机没有接收。需要的话让对方在「文件互传」里换一台设备，或先把文件搬到同一账号下"))
-		return
-	}
 	if host == "" {
 		host = ip
 	}
@@ -228,11 +230,43 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxSize)
 
+	var (
+		rid     string
+		idx     int
+		allowed bool
+		cached  *savedFile
+	)
+	if !same {
+		// 跨账号：必须带着已同意请求的编号和文件序号，且文件跟申请时对得上
+		rid = r.URL.Query().Get("rid")
+		idx, _ = strconv.Atoi(r.URL.Query().Get("idx"))
+		allowed, cached, perr = s.permitUpload(ip, rid, idx, normalizeName(name), r.ContentLength)
+		if perr != nil {
+			writeErr(w, http.StatusBadRequest, perr.Error())
+			return
+		}
+		if !allowed {
+			writeConsentErr(w, http.StatusForbidden,
+				lang.T("跨账号发送要先征得对方同意；这次同意已失效，请重新请求"))
+			return
+		}
+		if cached != nil {
+			// 上次已经收下了，只是回执没送到；把请求体读完直接回同样的结果，
+			// 对方重发不会在收件目录里多出一份副本
+			_, _ = io.Copy(io.Discard, r.Body)
+			writeJSON(w, map[string]any{"ok": true, "name": cached.Name, "size": cached.Size})
+			return
+		}
+	}
+
 	path, n, err := s.save(name, r.Body)
 	if err != nil {
 		s.record(model.FileXfer{Dir: "in", Peer: host, Name: name, OK: false, Error: err.Error()})
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if !same {
+		s.rememberUpload(rid, idx, savedFile{Name: filepath.Base(path), Size: n})
 	}
 	rec := model.FileXfer{Dir: "in", Peer: host, Name: filepath.Base(path), Size: n, Path: path, OK: true}
 	s.record(rec)
@@ -263,10 +297,7 @@ func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", 0, lang.Errf("建不了收件目录：%v", err)
 	}
-	name := cleanName(rawName)
-	if name == "" {
-		name = "未命名文件"
-	}
+	name := normalizeName(rawName)
 
 	tmp, err := os.CreateTemp(dir, ".incoming-*.part")
 	if err != nil {
@@ -373,6 +404,14 @@ func cleanName(raw string) string {
 	return raw
 }
 
+// normalizeName 和 save 里落盘用的名字保持一致：空名统一成「未命名文件」。
+func normalizeName(raw string) string {
+	if n := cleanName(raw); n != "" {
+		return n
+	}
+	return "未命名文件"
+}
+
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(v)
@@ -382,4 +421,12 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// writeConsentErr 多带一个标记：发送方据此知道要重新向对方请求同意，
+// 而不是把 403 当成普通失败直接放弃。
+func writeConsentErr(w http.ResponseWriter, code int, msg string) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": msg, "needConsent": true})
 }

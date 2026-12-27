@@ -5,6 +5,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -162,12 +163,15 @@ func (s *WeftService) PickFilesAndSend(ctx context.Context, ip string) (string, 
 	if len(paths) == 0 {
 		return "", nil
 	}
-	host := ip
-	if h, _, ok := eng.TailnetPeer(ip); ok && h != "" {
-		host = h
+	host, same := ip, false
+	if h, sm, perr := s.xferPeer(ip); perr == nil {
+		host, same = h, sm
+		if host == "" {
+			host = ip
+		}
 	}
 	dial := filexfer.DialFunc(eng.Dialer())
-	go s.runSend(ip, host, dial, paths)
+	go s.runSend(ip, host, dial, paths, same)
 	return toJSON(map[string]any{"count": len(paths)})
 }
 
@@ -193,9 +197,12 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 	if eng == nil {
 		return "", lang.Errf("隧道还没起来")
 	}
-	host := ip
-	if h, _, ok := eng.TailnetPeer(ip); ok && h != "" {
-		host = h
+	host, same := ip, false
+	if h, sm, perr := s.xferPeer(ip); perr == nil {
+		host, same = h, sm
+		if host == "" {
+			host = ip
+		}
 	}
 	dir, err := os.MkdirTemp("", "weft-text-*")
 	if err != nil {
@@ -213,7 +220,7 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 	dial := filexfer.DialFunc(eng.Dialer())
 	go func() {
 		defer os.RemoveAll(dir)
-		s.runSend(ip, host, dial, []string{path})
+		s.runSend(ip, host, dial, []string{path}, same)
 	}()
 	return toJSON(map[string]any{"name": name})
 }
@@ -221,15 +228,72 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 // maxTextBytes 单条文字的上限：再长就该当文件发送，别把输入框当传输工具。
 const maxTextBytes = 256 << 10
 
-func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []string) {
-	for _, p := range paths {
-		id := fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(p))
-		name := filepath.Base(p)
-		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name})
-		n, err := filexfer.Send(context.Background(), dial, ip, filexfer.Port, p, func(sent, total int64) {
-			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total})
+func sendID(p string) string {
+	return fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(p))
+}
+
+// runSend 逐个把文件发出去。跨账号时整批文件只请求一次同意，之后每个文件
+// 都带着同一个授权编号上传；遇到断线由 filexfer 退避重发。
+func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []string, same bool) {
+	ctx := context.Background()
+	var consent *filexfer.Consent
+	if !same {
+		metas := make([]model.FileRequestFile, 0, len(paths))
+		ok := make([]string, 0, len(paths))
+		for _, p := range paths {
+			m, err := filexfer.DescribeFile(p)
+			if err != nil {
+				s.failSend(host, p, err.Error())
+				continue
+			}
+			metas = append(metas, m)
+			ok = append(ok, p)
+		}
+		paths = ok
+		if len(paths) == 0 {
+			return
+		}
+		c := filexfer.NewConsent(metas)
+		consent = &c
+		first := paths[0]
+		id := sendID(first)
+		var total int64
+		for _, m := range metas {
+			total += m.Size
+		}
+		err := filexfer.AwaitConsent(ctx, dial, ip, filexfer.Port, c, func(st filexfer.Stage) {
+			s.emitFile(model.FileProgress{
+				ID: id, Peer: host, Name: filepath.Base(first), Total: total,
+				Stage: st.Kind, Attempt: st.Attempt, Count: len(paths),
+			})
 		})
-		rec := model.FileXfer{Dir: "out", Peer: host, Name: name, Size: n, OK: err == nil}
+		if err != nil {
+			for _, p := range paths {
+				s.store.AddFileXfer(model.FileXfer{Dir: "out", Peer: host, Name: filepath.Base(p), OK: false, Error: err.Error()})
+			}
+			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: filepath.Base(first), Count: len(paths), Done: true, Error: err.Error()})
+			log.Printf("[xfer] 发给 %s 的 %d 个文件未获同意：%v", host, len(paths), err)
+			return
+		}
+	}
+	for i, p := range paths {
+		name := filepath.Base(p)
+		id := sendID(p)
+		rec := model.FileXfer{Dir: "out", Peer: host, Name: name}
+		var (
+			n   int64
+			err error
+		)
+		if consent == nil {
+			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name})
+			n, err = filexfer.Send(ctx, dial, ip, filexfer.Port, p, func(sent, total int64) {
+				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total})
+			})
+		} else {
+			n, err = s.sendWithConsent(ctx, dial, ip, host, p, name, id, *consent, i, len(paths))
+		}
+		rec.Size = n
+		rec.OK = err == nil
 		if err != nil {
 			rec.Error = err.Error()
 			log.Printf("[xfer] 发给 %s 的 %s 失败：%v", host, name, err)
@@ -237,9 +301,80 @@ func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []s
 			log.Printf("[xfer] 已发给 %s：%s（%d 字节）", host, name, n)
 		}
 		s.store.AddFileXfer(rec)
-		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: n, Total: n,
-			Done: true, Error: rec.Error})
+		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: n, Total: n, Done: true, Error: rec.Error})
 	}
+}
+
+// sendWithConsent 发跨账号的单个文件。授权在对方那边失效（对方重启或过期）
+// 时重新请求一次同意再发，最多试三轮。
+func (s *WeftService) sendWithConsent(ctx context.Context, dial filexfer.DialFunc, ip, host, p, name, id string, consent filexfer.Consent, idx, count int) (int64, error) {
+	for refresh := 0; refresh < 3; refresh++ {
+		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Count: count})
+		n, err := filexfer.SendApprovedRetry(ctx, dial, ip, filexfer.Port, p, consent.ID, idx,
+			func(sent, total int64) {
+				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total, Count: count})
+			},
+			func(attempt int, wait time.Duration, reason string) {
+				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Stage: "retry", Attempt: attempt, Count: count})
+			})
+		if err == nil || !errors.Is(err, filexfer.ErrNeedConsent) {
+			return n, err
+		}
+		if err2 := filexfer.AwaitConsent(ctx, dial, ip, filexfer.Port, consent, func(st filexfer.Stage) {
+			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Stage: st.Kind, Attempt: st.Attempt, Count: count})
+		}); err2 != nil {
+			return n, err2
+		}
+	}
+	return 0, lang.E("对方的授权一直失效，发送失败")
+}
+
+func (s *WeftService) failSend(host, p, msg string) {
+	name := filepath.Base(p)
+	id := sendID(p)
+	s.store.AddFileXfer(model.FileXfer{Dir: "out", Peer: host, Name: name, OK: false, Error: msg})
+	s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Done: true, Error: msg})
+}
+
+// FileXferInbox 列出等本机确认的跨账号发送请求。界面轮询它兜底弹确认框。
+func (s *WeftService) FileXferInbox(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	s.mu.Lock()
+	srv := s.xferSrv
+	s.mu.Unlock()
+	if srv == nil {
+		return toJSON([]model.FileRequest{})
+	}
+	list := srv.Inbox()
+	if list == nil {
+		list = []model.FileRequest{}
+	}
+	return toJSON(list)
+}
+
+// AnswerFileRequest 本机点同意或拒绝其他账号的发送请求。
+func (s *WeftService) AnswerFileRequest(ctx context.Context, id string, allow bool) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	s.mu.Lock()
+	srv := s.xferSrv
+	s.mu.Unlock()
+	if srv == nil {
+		return "", lang.E("文件互传还没准备好")
+	}
+	req, err := srv.Answer(id, allow)
+	if err != nil {
+		return "", err
+	}
+	verb := lang.T("拒绝了")
+	if allow {
+		verb = lang.T("同意了")
+	}
+	s.store.AddAudit("", "确认文件接收", lang.F("%s %s：%d 个文件", verb, req.Host, len(req.Files)), nil)
+	return toJSON(req)
 }
 
 func (s *WeftService) emitFile(p model.FileProgress) {

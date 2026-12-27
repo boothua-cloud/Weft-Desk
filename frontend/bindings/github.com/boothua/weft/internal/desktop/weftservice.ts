@@ -88,6 +88,13 @@ export function AIStatus(): $CancellablePromise<string> {
 }
 
 /**
+ * AnswerFileRequest 本机点同意或拒绝其他账号的发送请求。
+ */
+export function AnswerFileRequest(id: string, allow: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2708730898, id, allow);
+}
+
+/**
  * AnswerSyncRequest 本机点同意或拒绝。同意后对方立刻拿到通行证继续同步。
  */
 export function AnswerSyncRequest(id: string, allow: boolean): $CancellablePromise<string> {
@@ -377,6 +384,13 @@ export function ExportText(filename: string, content: string): $CancellablePromi
  */
 export function FetchAppIcon(id: string): $CancellablePromise<string> {
     return $Call.ByID(318035919, id);
+}
+
+/**
+ * FileXferInbox 列出等本机确认的跨账号发送请求。界面轮询它兜底弹确认框。
+ */
+export function FileXferInbox(): $CancellablePromise<string> {
+    return $Call.ByID(1750143434);
 }
 
 /**

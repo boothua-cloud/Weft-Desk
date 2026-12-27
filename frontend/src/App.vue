@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import { api, type State, type SyncRequest } from './api'
+import { api, type State, type SyncRequest, type FileRequest } from './api'
 import { requestReload } from './bus'
 import { diffNetwork } from './netchange'
 import { darkMode, setTheme } from './theme'
@@ -18,6 +18,7 @@ import CommandPalette from './components/CommandPalette.vue'
 import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
+import FileRequestDialog from './components/FileRequestDialog.vue'
 import AiPanel from './components/AiPanel.vue'
 import { bindings, matchAction, formatChord, accelOf, isMac, setPlatform } from './shortcuts'
 import { langRev, t } from './i18n'
@@ -571,6 +572,7 @@ let offNavigate: (() => void) | undefined
 let offUpdate: (() => void) | undefined
 let offRefresh: (() => void) | undefined
 let offSyncAsk: (() => void) | undefined
+let offFileAsk: (() => void) | undefined
 let offFileIn: (() => void) | undefined
 let offData: (() => void) | undefined
 
@@ -604,6 +606,37 @@ async function answerSync(allow: boolean) {
     syncAsk.value = null
     // 一次只问一条：前面那条答完，排队里的下一条接着问
     window.setTimeout(pollSyncInbox, 600)
+  }
+}
+// ---------- 跨账号文件请求 ----------
+// 别的账号要发文件过来，先在本机弹确认框；同意后对方才会开始传。
+// 和同步请求一样，事件没送到时靠 3 秒一次的轮询兜底。
+const fileAsk = ref<FileRequest | null>(null)
+const fileAskBusy = ref(false)
+
+async function pollFileInbox() {
+  if (fileAsk.value) return
+  try {
+    const list = await api.fileXferInbox()
+    if (list.length) fileAsk.value = list[0]
+  } catch { /* 隧道没起来时读不到，下一轮再说 */ }
+}
+
+async function answerFile(allow: boolean) {
+  const req = fileAsk.value
+  if (!req || fileAskBusy.value) return
+  fileAskBusy.value = true
+  try {
+    await api.answerFileRequest(req.id, allow)
+    const who = req.host || req.ip
+    notify(allow ? t('已同意接收 {host} 发来的文件', { host: who }) : t('已拒绝 {host} 发来的文件', { host: who }))
+  } catch (err: any) {
+    notify(t('答复失败：{e}', { e: err?.message ?? err }))
+  } finally {
+    fileAskBusy.value = false
+    fileAsk.value = null
+    // 一次只问一条：前面那条答完，排队里的下一条接着问
+    window.setTimeout(pollFileInbox, 600)
   }
 }
 // 启动遮罩写在 index.html 里，这里等界面首帧真正绘制完再淡出，
@@ -671,6 +704,13 @@ onMounted(async () => {
       if (req?.id && !syncAsk.value) syncAsk.value = req
     })
   } catch { /* 忽略 */ }
+  try {
+    offFileAsk = Events.On('weft:file-request', (ev) => {
+      const raw = ev?.data as any
+      const req = (raw?.data ?? raw) as FileRequest | undefined
+      if (req?.id && !fileAsk.value) fileAsk.value = req
+    })
+  } catch { /* 忽略 */ }
   // 收到文件：底部提示一句，点开是「文件互传」页。窗口没开时事件会丢，
   // 那份文件仍然已经落到收件目录，进页面能看到
   try {
@@ -692,7 +732,7 @@ onMounted(async () => {
       notify(t('{peer} 传来了{what}', { peer: d?.peer || t('对方设备'), what }))
     })
   } catch { /* 忽略 */ }
-  syncTimer = window.setInterval(pollSyncInbox, 3000)
+  syncTimer = window.setInterval(() => { pollSyncInbox(); pollFileInbox() }, 3000)
 
   // 窗口此刻还是隐藏的：先把窗口叫出来，#boot 已在 DOM 里，第一帧就是启动动画，
   // 用户看不到 WebView 加载期间那块没有任何内容的底色。
@@ -733,6 +773,7 @@ onUnmounted(() => {
   try { offUpdate?.() } catch { /* 忽略 */ }
   try { offRefresh?.() } catch { /* 忽略 */ }
   try { offSyncAsk?.() } catch { /* 忽略 */ }
+  try { offFileAsk?.() } catch { /* 忽略 */ }
   try { offFileIn?.() } catch { /* 忽略 */ }
   try { offData?.() } catch { /* 忽略 */ }
   window.clearInterval(pollTimer)
@@ -908,6 +949,8 @@ onUnmounted(() => {
     <SetupWizard v-if="setupOpen" :state="state" @close="setupDone" @done="setupDone" @notify="notify" />
     <SyncRequestDialog v-if="syncAsk" :req="syncAsk" :busy="syncAskBusy"
                        @answer="answerSync" @close="answerSync(false)" />
+    <FileRequestDialog v-if="fileAsk" :req="fileAsk" :busy="fileAskBusy"
+                       @answer="answerFile" @close="answerFile(false)" />
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>

@@ -105,7 +105,7 @@ func TestReceiveSameUser(t *testing.T) {
 	}
 }
 
-// 跨账号不收，并且把原因说清楚。
+// 跨账号没经同意直接传：挡在落盘前，并告诉发送方要重新请求同意。
 func TestReceiveOtherUserRejected(t *testing.T) {
 	st := newStore(t)
 	dir := t.TempDir()

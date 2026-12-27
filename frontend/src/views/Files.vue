@@ -193,7 +193,7 @@ onUnmounted(() => {
   <div class="fx-page">
     <header class="fx-head">
       <p class="fx-sub">
-        {{ t('只接收同一账号设备发来的文件，数据走 tailnet 直连。') }}
+        {{ t('文件走 tailnet 直连；不同账号要先经对方同意才能发送。') }}
       </p>
       <div class="fx-head-actions">
         <button class="btn sm ghost" @click="openInbox">{{ t('打开收件目录') }}</button>
@@ -229,7 +229,7 @@ onUnmounted(() => {
             <template v-if="target">
               {{ t('发给') }} <b>{{ target.name || target.ip }}</b>
               <span class="fx-mono">{{ target.ip }}</span>
-              <span v-if="!target.same" class="fx-warn">{{ t('不是同一个账号，对方会拒收') }}</span>
+              <span v-if="!target.same" class="fx-warn">{{ t('不同账号，需对方同意后才开始发送') }}</span>
               <span v-else-if="!target.online" class="fx-warn">{{ t('这台当前离线') }}</span>
             </template>
             <template v-else>{{ t('先选一台设备') }}</template>
@@ -254,15 +254,27 @@ onUnmounted(() => {
 
         <div v-if="progress" class="fx-progress">
           <div class="fx-progress-top">
-            <span class="fx-progress-name">{{ progress.name }}</span>
-            <span class="fx-progress-num">
+            <span class="fx-progress-name">
+              {{ progress.stage === 'consent' && (progress.count ?? 0) > 1
+                ? t('共 {n} 个文件', { n: progress.count })
+                : progress.name }}
+            </span>
+            <span v-if="progress.stage === 'consent'" class="fx-progress-num">{{ fmtSize(progress.total) }}</span>
+            <span v-else class="fx-progress-num">
               {{ fmtSize(progress.sent) }} / {{ fmtSize(progress.total) }}
             </span>
           </div>
-          <div class="fx-bar"><i :style="{ width: pct + '%' }"></i></div>
-          <div class="fx-progress-foot">
+          <div v-if="progress.stage !== 'consent'" class="fx-bar"><i :style="{ width: pct + '%' }"></i></div>
+          <div class="fx-progress-foot" :class="{ wait: !!progress.stage && !progress.error && !progress.done }">
             <span v-if="progress.error" class="fx-warn">{{ progress.error }}</span>
             <span v-else-if="progress.done">{{ t('已发出') }}</span>
+            <span v-else-if="progress.stage === 'consent' && progress.attempt">
+              {{ t('等待对方同意（第 {n} 次重试）', { n: progress.attempt }) }}
+            </span>
+            <span v-else-if="progress.stage === 'consent'">{{ t('等待对方同意…') }}</span>
+            <span v-else-if="progress.stage === 'retry'">
+              {{ t('连接中断，正在重发（第 {n} 次）', { n: progress.attempt }) }}
+            </span>
             <span v-else>{{ pct }}%</span>
           </div>
         </div>
@@ -471,6 +483,7 @@ onUnmounted(() => {
 .fx-bar { height: 4px; margin: 8px 0 6px; border-radius: 3px; background: color-mix(in srgb, var(--brand) 16%, transparent); overflow: hidden; }
 .fx-bar i { display: block; height: 100%; background: var(--brand); transition: width .18s linear; }
 .fx-progress-foot { font-size: 11px; color: var(--muted); }
+.fx-progress-foot.wait { color: var(--warn); }
 
 .fx-log {
   display: flex;

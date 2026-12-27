@@ -519,6 +519,23 @@ type FilePeer struct {
 	Same   bool   `json:"same"`
 }
 
+// FileRequestFile 是跨账号发送请求里的一个文件。
+type FileRequestFile struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// FileRequest 是其他账号的设备请求往本机发文件，等本机点同意或拒绝。
+// 只活在内存里，重启就作废；同意后也只对这一次请求里的文件有效。
+type FileRequest struct {
+	ID    string            `json:"id"`
+	Host  string            `json:"host"`
+	IP    string            `json:"ip"`
+	Files []FileRequestFile `json:"files"`
+	Total int64             `json:"total"`
+	At    string            `json:"at"`
+}
+
 // FileProgress 是一次发送/接收的进度，每 100ms 最多推一条。
 type FileProgress struct {
 	ID    string `json:"id"`
@@ -528,6 +545,11 @@ type FileProgress struct {
 	Total int64  `json:"total"`
 	Done  bool   `json:"done"`
 	Error string `json:"error,omitempty"`
+	// Stage 非空表示还没进到传数据：consent 等对方同意，retry 断线重发。
+	Stage   string `json:"stage,omitempty"`
+	Attempt int    `json:"attempt,omitempty"`
+	// Count 是这一批总共几个文件（跨账号整批只请求一次同意）
+	Count int `json:"count,omitempty"`
 }
 
 // FileXferState 是「文件互传」页一次拿全的数据。
