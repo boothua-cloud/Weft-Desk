@@ -18,6 +18,12 @@ func (s *Store) SetKV(k, v string) error {
 	return err
 }
 
+// DeleteKV 删掉一个键；不存在也算成功。
+func (s *Store) DeleteKV(k string) error {
+	_, err := s.db.Exec(`DELETE FROM kv WHERE k=?`, k)
+	return err
+}
+
 // ListKV 按前缀列出所有键值，返回去掉前缀后的键。
 func (s *Store) ListKV(prefix string) (map[string]string, error) {
 	rows, err := s.db.Query(`SELECT k, v FROM kv WHERE k LIKE ?`, prefix+"%")

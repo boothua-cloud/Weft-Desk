@@ -1035,6 +1035,8 @@ type TrayAlert struct {
 	Page  string `json:"page"`  // 点开跳到哪一页
 	Level string `json:"level"` // info / warn / bad
 	At    string `json:"at"`
+	// TS 是生成时的毫秒时间戳，只用来排序（At 只有时分，同一天内都排不出来）。
+	TS int64 `json:"ts,omitempty"`
 	// Source 区分「本机检测出来的」和「界面算好推过来的」，
 	// 界面整批替换时不能把前者一起冲掉。
 	Source string `json:"source,omitempty"`

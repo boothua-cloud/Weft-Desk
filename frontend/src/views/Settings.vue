@@ -4,6 +4,7 @@ import { Events } from '@wailsio/runtime'
 import EgressPane from '../components/EgressPane.vue'
 import { api, type Config, type HelperStatus, type ServerInfo, type State } from '../api'
 import { reloadTick, requestReload } from '../bus'
+import { usePoll } from '../usePoll'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
@@ -194,10 +195,9 @@ onMounted(async () => {
   loadServerInfo()
 })
 watch(reloadTick, () => { loadCfg(); loadHelper() })
-let helperTimer: number | undefined
-onMounted(() => { helperTimer = window.setInterval(loadHelper, 5000) })
+// 窗口藏到托盘时暂停，回到前台立刻补一次
+usePoll(loadHelper, 5000)
 onUnmounted(() => {
-  window.clearInterval(helperTimer)
   window.removeEventListener('weft:open-profile', openCreate)
 })
 

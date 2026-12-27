@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, type State, type PeerInfo, type AppBookmark, type AuditEvent, type Device, type APIKey, type AuthKey } from '../api'
+import { usePoll } from '../usePoll'
 import Pick from '../components/Pick.vue'
 import TrafficChart from '../components/TrafficChart.vue'
 import { reloadTick } from '../bus'
@@ -288,7 +289,6 @@ type TrafficPoint = { up: number; down: number }
 const CAP = 60 // 两秒一个点，最近两分钟
 const traffic = ref<TrafficPoint[]>([])
 let trafficBase: { up: number; down: number; t: number } | null = null
-let trafficTimer: number | undefined
 let trafficBusy = false
 
 async function sampleTraffic() {
@@ -325,14 +325,9 @@ async function sampleTraffic() {
   }
 }
 
-onMounted(() => {
-  sampleTraffic()
-  trafficTimer = window.setInterval(sampleTraffic, 2000)
-})
-onUnmounted(() => {
-  window.clearInterval(trafficTimer)
-  trafficTimer = undefined
-})
+onMounted(sampleTraffic)
+// 窗口藏到托盘时暂停采样，回到前台立刻补一次
+usePoll(sampleTraffic, 2000)
 
 // Connect() 返回时只是 TUN 建好了，节点上线还要几秒。
 // 加载态必须撑到真正连通，否则按钮一闪就恢复，看着像没生效。

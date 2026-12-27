@@ -38,7 +38,15 @@ type Hub struct {
 	socksErr string
 	// bind 是本地监听地址：127.0.0.1 只给本机用，0.0.0.0 让同网段的其他设备也能连进来。
 	bind string
+	// retry 负责给启动失败的监听器（端口被占等）低频重试，成功后自己停。
+	// retryEvery 给测试加速用，零值走 retryFailedEvery。
+	retry      *time.Timer
+	retryEvery time.Duration
 }
+
+// retryFailedEvery 是失败监听器的重试间隔。端口被别的程序占着时，用户把
+// 那个程序关掉之后最多等这么久就自动恢复，不用手动关了再开。
+const retryFailedEvery = 3 * time.Second
 
 type entry struct {
 	ln     net.Listener
@@ -147,6 +155,12 @@ func (h *Hub) Apply(rules []model.ForwardRule, socksEnabled bool, socksPort int,
 			h.entries[id] = ne
 		} else {
 			e.rule = r
+			// 端口之前被占、现在可能空出来了，借这次同步再试一下
+			if e.state == "error" {
+				if err := h.startLocked(e, false); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
 		}
 	}
 	// SOCKS5 单独管理
@@ -166,14 +180,72 @@ func (h *Hub) Apply(rules []model.ForwardRule, socksEnabled bool, socksPort int,
 				}
 			}
 			h.socks = ne
+		} else if h.socksErr != "" {
+			// 端口没变但上次没起来（被占用等），同样借这次同步重试
+			if err := h.startLocked(h.socks, true); err != nil {
+				h.socksErr = err.Error()
+				if firstErr == nil {
+					firstErr = err
+				}
+			} else {
+				h.socksErr = ""
+			}
 		}
 	} else if h.socks != nil {
 		h.stopLocked(h.socks)
 		h.socks = nil
 		h.socksErr = ""
 	}
+	h.scheduleRetryLocked()
 	h.mu.Unlock()
 	return firstErr
+}
+
+// hasFailedLocked 看还有没有处于 error 的监听器。
+func (h *Hub) hasFailedLocked() bool {
+	for _, e := range h.entries {
+		if e.state == "error" {
+			return true
+		}
+	}
+	// bind 是 0.0.0.0 时 SOCKS5 永远起不来（配置就不允许），不必反复重试
+	return h.bind != BindAny && h.socks != nil && h.socksOn && h.socksErr != ""
+}
+
+// scheduleRetryLocked 按需排一次重试；已经有计时器在等就不重复排。
+func (h *Hub) scheduleRetryLocked() {
+	if h.retry != nil || !h.hasFailedLocked() {
+		return
+	}
+	every := h.retryEvery
+	if every <= 0 {
+		every = retryFailedEvery
+	}
+	h.retry = time.AfterFunc(every, h.retryTick)
+}
+
+// retryFailedLocked 只碰状态是 error 的条目，已经在听的不动。
+func (h *Hub) retryFailedLocked() {
+	for _, e := range h.entries {
+		if e.state == "error" {
+			_ = h.startLocked(e, false)
+		}
+	}
+	if h.bind != BindAny && h.socks != nil && h.socksOn && h.socksErr != "" {
+		if err := h.startLocked(h.socks, true); err != nil {
+			h.socksErr = err.Error()
+		} else {
+			h.socksErr = ""
+		}
+	}
+}
+
+func (h *Hub) retryTick() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.retry = nil
+	h.retryFailedLocked()
+	h.scheduleRetryLocked()
 }
 
 func (h *Hub) startLocked(e *entry, socks bool) error {
@@ -333,6 +405,10 @@ func (h *Hub) Statuses(rules []model.ForwardRule, socksEnabled bool, socksPort i
 func (h *Hub) CloseAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.retry != nil {
+		h.retry.Stop()
+		h.retry = nil
+	}
 	for id, e := range h.entries {
 		h.stopLocked(e)
 		delete(h.entries, id)

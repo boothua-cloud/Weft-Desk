@@ -8,6 +8,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { Events } from '@wailsio/runtime'
 import { api, type FilePeer, type FileProgress, type FileXferState } from '../api'
+import { usePoll } from '../usePoll'
 import { t } from '../i18n'
 
 const emit = defineEmits<{ (e: 'notify', m: string): void }>()
@@ -20,7 +21,7 @@ const loading = ref(true)
 const note = ref('')
 const sendingText = ref(false)
 let offs: (() => void)[] = []
-let poll: number | undefined
+let loadErrNotified = false
 
 const peers = computed(() => state.value?.peers ?? [])
 const items = computed(() => state.value?.items ?? [])
@@ -42,16 +43,21 @@ const pct = computed(() => {
   return Math.min(100, Math.round((p.sent / p.total) * 100))
 })
 
-async function load() {
+// quiet=true 是定时轮询：读失败只在第一次提示，不然错误持续时会每 5 秒弹一次。
+async function load(quiet = false) {
   try {
     state.value = await api.fileXfer()
+    loadErrNotified = false
     // 默认选第一台同账号在线设备：多数时候要发的那台就在最前面
     if (!pick.value || !peers.value.some((p) => p.ip === pick.value)) {
       const first = peers.value.find((p) => p.online && p.same) || peers.value.find((p) => p.online)
       pick.value = first?.ip ?? ''
     }
   } catch (err: any) {
-    emit('notify', t('读取文件互传状态失败：') + (err?.message ?? err))
+    if (!quiet || !loadErrNotified) {
+      loadErrNotified = true
+      emit('notify', t('读取文件互传状态失败：') + (err?.message ?? err))
+    }
   } finally {
     loading.value = false
   }
@@ -155,10 +161,12 @@ function fmtTime(s: string): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+// 接收端什么时候起来跟着隧道走，界面得自己跟上，不能只在进来的那一刻看一眼。
+// 窗口藏到托盘时暂停，回到前台立刻补一次。
+usePoll(() => load(true), 5000)
+
 onMounted(async () => {
   await load()
-  // 接收端什么时候起来跟着隧道走，界面得自己跟上，不能只在进来的那一刻看一眼
-  poll = window.setInterval(load, 5000)
   offs.push(
     Events.On('weft:file-progress', (ev: any) => {
       const p = ev?.data ?? ev
@@ -182,8 +190,6 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
-  if (poll) window.clearInterval(poll)
-  poll = undefined
   offs.forEach((off) => off())
   offs = []
 })

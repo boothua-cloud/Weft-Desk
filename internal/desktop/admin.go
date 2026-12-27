@@ -135,6 +135,9 @@ func (s *WeftService) SetAuthKeyNote(ctx context.Context, id, note string) error
 	if len([]rune(note)) > 120 {
 		return lang.E("备注最多 120 个字")
 	}
+	if note == "" {
+		return s.store.DeleteKV("authkey_note:" + id)
+	}
 	return s.store.SetKV("authkey_note:"+id, note)
 }
 
@@ -158,6 +161,8 @@ func (s *WeftService) DeleteAuthKey(ctx context.Context, id string) error {
 		s.audit("删除授权 Key", id, err)
 		return err
 	}
+	// Key 没了，本机那条备注也别留着（备注不占服务端，删失败不影响结果）
+	_ = s.store.DeleteKV("authkey_note:" + id)
 	s.audit("删除授权 Key", id, nil)
 	return nil
 }
@@ -192,6 +197,9 @@ func (s *WeftService) BatchAuthKeys(ctx context.Context, ids []string, op string
 		if err != nil {
 			res.Failed = append(res.Failed, BatchFail{ID: id, Name: keys[id], Error: err.Error()})
 			continue
+		}
+		if op == "delete" {
+			_ = s.store.DeleteKV("authkey_note:" + id)
 		}
 		res.Done++
 	}

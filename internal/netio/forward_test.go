@@ -96,6 +96,84 @@ func TestForwardUsesViaDialer(t *testing.T) {
 	}
 }
 
+// 端口被别的程序占着时启动失败，占用释放后要自己恢复，
+// 不能一直挂在 error 等用户手动关了再开。
+func TestApplyRetriesWhenPortFreed(t *testing.T) {
+	blocker, err := net.Listen("tcp", BindLocalhost+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := blocker.Addr().(*net.TCPAddr).Port
+
+	h := New(nil)
+	h.retryEvery = 30 * time.Millisecond
+	defer h.CloseAll()
+
+	r := model.ForwardRule{
+		ID: "r1", Name: "规则", Target: "10.1.2.3", TargetPort: 22,
+		LocalPort: local, Enabled: true,
+	}
+	if err := h.Apply([]model.ForwardRule{r}, false, 0, BindLocalhost); err == nil {
+		t.Fatal("端口被占时 Apply 应该报错")
+	}
+	statuses, _ := h.Statuses([]model.ForwardRule{r}, false, 0)
+	if statuses[0].State != "error" {
+		t.Fatalf("端口被占时状态 = %q，期望 error", statuses[0].State)
+	}
+
+	_ = blocker.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		statuses, _ = h.Statuses([]model.ForwardRule{r}, false, 0)
+		if statuses[0].State == "listening" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("端口释放后没有自动恢复，状态 = %q（%s）", statuses[0].State, statuses[0].Error)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(BindLocalhost, strconv.Itoa(local)), 2*time.Second)
+	if err != nil {
+		t.Fatalf("恢复后连不上：%v", err)
+	}
+	_ = c.Close()
+}
+
+// SOCKS5 端口被占后同样要能自己恢复。
+func TestSocksRetriesWhenPortFreed(t *testing.T) {
+	blocker, err := net.Listen("tcp", BindLocalhost+":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := blocker.Addr().(*net.TCPAddr).Port
+
+	h := New(nil)
+	h.retryEvery = 30 * time.Millisecond
+	defer h.CloseAll()
+
+	if err := h.Apply(nil, true, port, BindLocalhost); err == nil {
+		t.Fatal("端口被占时 Apply 应该报错")
+	}
+	_, socks := h.Statuses(nil, true, port)
+	if socks.State != "error" {
+		t.Fatalf("SOCKS 端口被占时状态 = %q，期望 error", socks.State)
+	}
+
+	_ = blocker.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		_, socks = h.Statuses(nil, true, port)
+		if socks.State == "listening" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("SOCKS 端口释放后没有自动恢复，状态 = %q（%s）", socks.State, socks.Error)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // 把一条规则从「经跳板机」改成「直连」，监听器必须重建：
 // 不重建的话旧连接还挂在跳板机上，界面上的改动等于没生效。
 func TestApplyRestartsWhenViaChanges(t *testing.T) {

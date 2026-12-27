@@ -604,6 +604,8 @@ export interface SshRecordingDetail extends SshRecording {
 export interface TrayAlert {
   id: string; kind: string; text: string; page: string
   level: 'info' | 'warn' | 'bad'; at: string
+  // 生成时的毫秒时间戳，只用于排序
+  ts?: number
 }
 
 export interface SshImportItem {

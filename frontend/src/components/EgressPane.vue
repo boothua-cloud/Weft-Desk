@@ -4,8 +4,9 @@
 // 这两件事只动本机，不需要管理 API Key，所以放在「设置 → 连接」而不是
 // 「服务端管理」里：没有 Key 的用户同样要能把流量借道出去、把内网发布出来。
 // 服务端那边批准路由的入口还在服务端管理 → 子网路由。
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api, type EgressView } from '../api'
+import { usePoll } from '../usePoll'
 import { reloadTick } from '../bus'
 import { t } from '../i18n'
 import { isPinned, togglePin } from '../pins'
@@ -33,18 +34,11 @@ async function load() {
   }
 }
 
-let poll: number | undefined
-onMounted(() => {
-  load()
-  // 出口候选来自 netmap：别的设备刚被批准成出口时，这边收到的推送要过一会儿
-  // 才落到列表里。只读一次的话，得关掉面板重开甚至重启应用才看得到，
-  // 而用户并不知道要做这一步。四秒对一次，和别的页面节奏一致。
-  poll = window.setInterval(load, 4000)
-})
-onUnmounted(() => {
-  if (poll) window.clearInterval(poll)
-  poll = undefined
-})
+onMounted(load)
+// 出口候选来自 netmap：别的设备刚被批准成出口时，这边收到的推送要过一会儿
+// 才落到列表里。只读一次的话，得关掉面板重开甚至重启应用才看得到，
+// 而用户并不知道要做这一步。四秒对一次，和别的页面节奏一致；窗口藏起来时暂停。
+usePoll(load, 4000)
 // 切服务端后这套设置整份换掉，跟着刷新（未保存的草稿也一并不算数了）
 watch(reloadTick, () => {
   editing.value = false

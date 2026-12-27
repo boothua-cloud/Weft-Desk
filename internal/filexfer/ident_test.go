@@ -115,3 +115,32 @@ func TestProbeIdentAndPingWhenReceiveOff(t *testing.T) {
 		t.Fatalf("关了接收时 Ping 应报错，实际 %v", err)
 	}
 }
+
+// 端口上回 200 但不是云栈（别的 HTTP 服务 / 非 JSON），不能当成对方在收。
+func TestPingRejectsNonWeftService(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+	}{
+		{"非 JSON", "ok"},
+		{"别的服务", `{"app":"nginx","port":52700}`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(c.body))
+			}))
+			defer ts.Close()
+			u, _ := url.Parse(ts.URL)
+			host, portStr, err := net.SplitHostPort(u.Host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			port, _ := strconv.Atoi(portStr)
+			err = Ping(context.Background(), (&net.Dialer{}).DialContext, host, port)
+			if err == nil || !strings.Contains(err.Error(), "不是云栈客户端") {
+				t.Fatalf("非云栈返回 200 时应报错，实际 %v", err)
+			}
+		})
+	}
+}

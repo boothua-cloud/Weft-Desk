@@ -43,13 +43,16 @@ func Ping(ctx context.Context, dial DialFunc, ip string, port int) error {
 	if resp.StatusCode != http.StatusOK {
 		return lang.Errf("对方返回 %s", resp.Status)
 	}
-	// 新版本关了文件接收也会回 ping（给诊断认身份用），收不收要单独看。
-	// 老版本没有 receive 字段，能连上 ping 就说明它在收。
+	// /v1/ping 从第一版起就回 app=云栈，所以非 JSON 或 app 不对都说明这个
+	// 端口上跑的是别的服务，不能当成「对方在收」。新版本关了文件接收也会回
+	// ping（给诊断认身份用），收不收要单独看 receive 字段；老版本没有
+	// receive 字段，能认出是云栈就说明它在收。
 	var id Ident
-	if derr := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); derr == nil {
-		if id.Receive != nil && !*id.Receive {
-			return lang.E("对方关了文件接收")
-		}
+	if derr := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); derr != nil || !id.IsWeft() {
+		return lang.E("对方不是云栈客户端，端口上可能是别的服务")
+	}
+	if id.Receive != nil && !*id.Receive {
+		return lang.E("对方关了文件接收")
 	}
 	return nil
 }

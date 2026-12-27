@@ -134,7 +134,7 @@ func (s *WeftService) inspectAlerts() ([]model.TrayAlert, bool) {
 func inspectAlert(id, kind, page, level, text string) model.TrayAlert {
 	return model.TrayAlert{
 		ID: id, Kind: kind, Page: page, Level: level, Text: text,
-		At: time.Now().Format("15:04"), Source: "inspect",
+		At: time.Now().Format("15:04"), TS: time.Now().UnixMilli(), Source: "inspect",
 	}
 }
 
@@ -269,7 +269,7 @@ func (s *WeftService) scanPeerAlerts() {
 		s.alerts = append(s.alerts, model.TrayAlert{
 			ID: id, Kind: "peer", Text: text, Page: "diagnose",
 			Level: map[bool]string{true: "info", false: "warn"}[online],
-			At:    time.Now().Format("15:04"), Source: "peers",
+			At:    time.Now().Format("15:04"), TS: time.Now().UnixMilli(), Source: "peers",
 		})
 	}
 	s.peerPrev = now
@@ -287,10 +287,17 @@ func (s *WeftService) TrayAlerts(ctx context.Context) (string, error) {
 	s.scanAlertsThrottled()
 	s.scanInspectThrottled()
 	s.alertsMu.Lock()
-	out := append([]model.TrayAlert(nil), s.alerts...)
+	out := s.sortedAlertsLocked()
 	s.alertsMu.Unlock()
-	sort.SliceStable(out, func(i, j int) bool { return out[i].ID > out[j].ID })
 	return toJSON(out)
+}
+
+// sortedAlertsLocked 按时间新的在前，托盘显示和点开跳转都按这一份走。
+// 调用方要持有 alertsMu。
+func (s *WeftService) sortedAlertsLocked() []model.TrayAlert {
+	out := append([]model.TrayAlert(nil), s.alerts...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].TS > out[j].TS })
+	return out
 }
 
 // scanAlertsThrottled 限制设备扫描到 10 秒一次：引擎读一次 Peers 要拿
@@ -339,10 +346,11 @@ func (s *WeftService) clearTrayAlerts() {
 func (s *WeftService) firstAlertPage() string {
 	s.alertsMu.Lock()
 	defer s.alertsMu.Unlock()
-	if len(s.alerts) == 0 {
+	out := s.sortedAlertsLocked()
+	if len(out) == 0 {
 		return ""
 	}
-	p := s.alerts[len(s.alerts)-1].Page
+	p := out[0].Page
 	if p == "" {
 		return "overview"
 	}

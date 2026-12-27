@@ -280,6 +280,23 @@ func (s *WeftService) ToggleForward(ctx context.Context, id string, enabled bool
 	}
 	for i, r := range rules {
 		if r.ID == id {
+			// 和保存时一样，打开前先把端口冲突查出来，别等 sync 起监听才发现
+			if enabled && !r.Enabled {
+				for _, other := range rules {
+					if other.ID != r.ID && other.Enabled && other.LocalPort == r.LocalPort {
+						return lang.Errf("本地端口 %d 已被转发规则「%s」占用", r.LocalPort, other.Name)
+					}
+				}
+				s.mu.Lock()
+				on, bind := s.forwardOn, s.cfg.ForwardBind
+				s.mu.Unlock()
+				// 总开关关着时这条规则不会真的起监听，也就谈不上占用
+				if on {
+					if err := checkPortFree(bind, r.LocalPort); err != nil {
+						return err
+					}
+				}
+			}
 			r.Enabled = enabled
 			if err = s.store.SaveForward(r, i); err != nil {
 				return err
