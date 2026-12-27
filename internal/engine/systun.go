@@ -495,7 +495,11 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		Hostname:  host,
 		AuthKey:   secret.Get(secret.Auth),
 		Ephemeral: false,
-		Logf:      tsnetLogf,
+		// 固定 UDP 端口（官方 tailscaled 的默认值）：端口不变，路由器上的 UPnP/NAT-PMP
+		// 映射和手动端口转发才能一直有效；以前每次启动换随机端口，映射跟着重建，
+		// 直连容易忽通忽断、在直连与中继之间来回切。被占用时引擎自己退回随机端口。
+		Port: 41641,
+		Logf: tsnetLogf,
 		UserLogf: func(format string, args ...any) {
 			msg := fmt.Sprintf(format, args...)
 			log.Printf("[tsnet] %s", msg)
