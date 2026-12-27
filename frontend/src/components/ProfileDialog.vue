@@ -30,6 +30,8 @@ const revealErr = ref<Record<string, string>>({})
 // 「留空不改」没法表达「删掉」，所以清空要单独打标记，保存时告诉后端真的删
 const clearApi = ref(false)
 const clearAuth = ref(false)
+// 内容滚动后才给吸顶标题加分割线，静止时保持原来的样子
+const scrolled = ref(false)
 
 watch(
   () => props.profile,
@@ -45,6 +47,7 @@ watch(
     revealErr.value = {}
     clearApi.value = false
     clearAuth.value = false
+    scrolled.value = false
   },
   { immediate: true },
 )
@@ -116,10 +119,9 @@ async function save() {
 
 <template>
   <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
-    <div class="modal pf">
-      <button class="modal-x" @click="emit('close')">✕</button>
-
+    <div class="modal pf" :class="{ scrolled }" @scroll.passive="scrolled = ($event.target as HTMLElement).scrollTop > 4">
       <header class="pf-head">
+        <button class="modal-x" @click="emit('close')">✕</button>
         <h2>{{ profile?.id ? t('编辑服务端') : t('新增服务端') }}</h2>
         <p class="pf-lead">
           {{ profile?.id ? t('保存后立即重连') : t('每个服务端有独立的节点身份') }}
@@ -233,14 +235,24 @@ async function save() {
    这里统一放宽：弹窗加宽到 620px，字段间 14px，分组之间 20px。 */
 .modal.pf {
   width: min(620px, 100%);
-  padding: 28px 30px 24px;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 0;
 }
+/* 标题吸顶：滚动内容从它底下过，关闭按钮跟着一起固定 */
+.pf-head {
+  position: sticky; top: 0; z-index: 3;
+  padding: 28px 30px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid transparent;
+  transition: border-color .15s;
+}
+.modal.pf.scrolled .pf-head { border-bottom-color: var(--line-soft); }
+.pf-head .modal-x { right: 14px; top: 13px; }
 .pf-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
 .pf-lead { margin: 7px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.65; }
-.pf-sec { display: flex; flex-direction: column; gap: 16px; }
+.pf-sec { display: flex; flex-direction: column; gap: 16px; padding: 20px 30px 0; }
 .pf-sec-title {
   font-size: 10.5px; color: var(--faint); letter-spacing: .08em;
   text-transform: uppercase; margin-bottom: -2px;
@@ -266,7 +278,7 @@ async function save() {
   gap: 16px; padding-top: 18px; border-top: 1px solid var(--line-soft);
 }
 .pf-switch-title { font-size: 11.5px; }
-.pf-foot { display: flex; justify-content: flex-end; gap: 9px; margin-top: 2px; }
+.pf-foot { display: flex; justify-content: flex-end; gap: 9px; padding: 22px 30px 24px; }
 
 @media (max-width: 620px) {
   .pf-grid { grid-template-columns: 1fr; }
