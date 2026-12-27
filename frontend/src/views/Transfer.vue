@@ -572,40 +572,64 @@ function clearLog() {
     </div>
 
     <template v-if="tab === 'run'">
-      <!-- 对方与授权 -->
-      <div class="devbar">
-        <div class="dev">
-          <span class="dot" :class="target ? 'ok' : 'off'"></span>
-          <input v-model="target" class="devip mono" :placeholder="tr('对方地址，换过端口就写 100.x:4160')" spellcheck="false" />
-          <button v-if="peers.length" class="devcaret" :title="tr('在线设备')" @click="peerMenu = !peerMenu">▾</button>
-          <div v-if="peerMenu" class="peermenu">
-            <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">
-              <span>{{ p.name || p.ip }}</span>
-              <small>{{ p.ip }}</small>
-            </button>
+      <!-- 连接区：上行填对方、下行是本机，两个方向放在一张卡里 -->
+      <div class="conn">
+        <div class="conn-row devbar">
+          <span class="conn-tag">{{ tr('对方') }}</span>
+          <div class="dev">
+            <span class="dot" :class="target ? 'ok' : 'off'"></span>
+            <input v-model="target" class="devip mono" :placeholder="tr('对方地址，换过端口就写 100.x:4160')" spellcheck="false" />
+            <button v-if="peers.length" class="devcaret" :title="tr('在线设备')" @click="peerMenu = !peerMenu">▾</button>
+            <div v-if="peerMenu" class="peermenu">
+              <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">
+                <span>{{ p.name || p.ip }}</span>
+                <small>{{ p.ip }}</small>
+              </button>
+            </div>
           </div>
+
+          <div class="seg">
+            <button :class="{ on: mode === 'code' }" @click="mode = 'code'">{{ tr('同步码') }}</button>
+            <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">{{ tr('对方确认') }}</button>
+          </div>
+
+          <input v-if="mode === 'code'" class="input mono code" v-model="code" :placeholder="tr('同步码')" spellcheck="false" />
+          <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
+
+          <button class="btn sm ghost" :disabled="!!busy" @click="peek">
+            <span v-if="busy === 'peek'" class="spinner"></span>
+            {{ busy === 'peek' ? (mode === 'ask' ? tr('等确认') : tr('读取中')) : tr('读取对方') }}
+          </button>
+          <button class="btn sm" :disabled="!!busy" @click="push">
+            <span v-if="busy === 'push'" class="spinner"></span>
+            {{ busy === 'push' ? (mode === 'ask' ? tr('等确认') : tr('推送中')) : tr('推送') }}
+          </button>
+          <button class="btn sm primary" :disabled="!!busy" @click="pull">
+            <span v-if="busy === 'pull'" class="spinner"></span>
+            {{ busy === 'pull' ? (mode === 'ask' ? tr('等确认') : tr('取回中')) : tr('取回') }}
+          </button>
         </div>
 
-        <div class="seg">
-          <button :class="{ on: mode === 'code' }" @click="mode = 'code'">{{ tr('同步码') }}</button>
-          <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">{{ tr('对方确认') }}</button>
+        <div class="conn-row self">
+          <span class="conn-tag">{{ tr('本机') }}</span>
+          <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
+          <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
+          <template v-if="info?.enabled">
+            <span class="selfsep"></span>
+            <span class="faint">{{ tr('同步码') }}</span>
+            <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
+                    @click="showToken = !showToken">{{ tokenShown }}</button>
+            <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
+            <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
+          </template>
+          <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
         </div>
 
-        <input v-if="mode === 'code'" class="input mono code" v-model="code" :placeholder="tr('同步码')" spellcheck="false" />
-        <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
-
-        <button class="btn sm ghost" :disabled="!!busy" @click="peek">
-          <span v-if="busy === 'peek'" class="spinner"></span>
-          {{ busy === 'peek' ? (mode === 'ask' ? tr('等确认') : tr('读取中')) : tr('读取对方') }}
-        </button>
-        <button class="btn sm" :disabled="!!busy" @click="push">
-          <span v-if="busy === 'push'" class="spinner"></span>
-          {{ busy === 'push' ? (mode === 'ask' ? tr('等确认') : tr('推送中')) : tr('推送') }}
-        </button>
-        <button class="btn sm primary" :disabled="!!busy" @click="pull">
-          <span v-if="busy === 'pull'" class="spinner"></span>
-          {{ busy === 'pull' ? (mode === 'ask' ? tr('等确认') : tr('取回中')) : tr('取回') }}
-        </button>
+        <div v-if="showSelf && info?.enabled" class="selfmore">
+          <span class="faint">{{ tr('端口') }}</span>
+          <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
+          <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
+        </div>
       </div>
 
       <p v-if="msg" class="msg" :class="{ bad }">{{ msg }}</p>
@@ -689,27 +713,6 @@ function clearLog() {
 
           <div class="drfoot">{{ pickedNum }}</div>
         </div>
-      </div>
-
-      <!-- 本机 -->
-      <div class="self">
-        <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
-        <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
-        <template v-if="info?.enabled">
-          <span class="selfsep"></span>
-          <span class="faint">{{ tr('同步码') }}</span>
-          <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
-                  @click="showToken = !showToken">{{ tokenShown }}</button>
-          <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
-          <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
-        </template>
-        <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
-      </div>
-
-      <div v-if="showSelf && info?.enabled" class="selfmore">
-        <span class="faint">{{ tr('端口') }}</span>
-        <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
-        <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
       </div>
     </template>
 
@@ -837,7 +840,18 @@ function clearLog() {
   font-size: 10px; line-height: 15px; font-variant-numeric: tabular-nums;
 }
 
-/* ---- 对方与授权 ---- */
+/* ---- 连接区：上行对方，下行本机 ---- */
+.conn {
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+}
+.conn-row { display: flex; align-items: center; gap: 7px; padding: 9px 10px; }
+.conn-row + .conn-row { border-top: 1px solid var(--line-soft); }
+.conn-tag {
+  flex: none; width: 30px; font-size: 10.5px; color: var(--faint);
+  letter-spacing: .02em; user-select: none;
+}
+/* 对方地址与授权 */
 .devbar { display: flex; align-items: center; gap: 7px; }
 .dev {
   position: relative; display: flex; align-items: center; gap: 8px;
@@ -976,12 +990,8 @@ function clearLog() {
   background: var(--surface-2); font-size: 11px; color: var(--muted);
 }
 
-/* ---- 本机 ---- */
-.self {
-  display: flex; align-items: center; gap: 9px;
-  padding: 9px 12px; border: 1px solid var(--line); border-radius: 11px;
-  background: var(--surface); font-size: 11.5px;
-}
+/* ---- 本机（连接区第二行） ---- */
+.self { font-size: 11.5px; }
 .selfst { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 .selfst:hover { color: var(--text); }
 .selfsep { width: 1px; height: 11px; background: var(--line); }
@@ -992,8 +1002,8 @@ function clearLog() {
 .tk:hover { color: var(--brand); }
 .selfsw { margin-left: auto; }
 .selfmore {
-  display: flex; align-items: center; gap: 8px; margin-top: -4px; padding: 0 12px;
-  font-size: 11px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 10px 9px 47px; font-size: 11px;
 }
 .portnum { width: 76px; height: 26px; font-size: 11px; }
 
@@ -1070,8 +1080,8 @@ function clearLog() {
   .tf-drawer { max-height: 300px; }
 }
 @media (max-width: 960px) {
-  .devbar { flex-wrap: wrap; }
-  .dev { flex: 1 1 100%; }
+  .conn-row { flex-wrap: wrap; }
+  .dev { flex: 1 1 calc(100% - 44px); }
   .code { flex: 1 1 140px; width: auto; }
   .devbar .btn:last-child { margin-left: 0; }
   .line.log { grid-template-columns: 92px 44px 1fr 52px; }
