@@ -31,6 +31,145 @@ const pathBox = ref('')
 
 function syncPathBox() { pathBox.value = path.value }
 
+// 隐藏文件默认不显示：家目录里大半是 .cache/.config/.ssh 这类，铺满一屏
+// 反而找不到要传的文件。要改配置时点一下眼睛按钮。
+const showHidden = ref(false)
+const visible = computed(() =>
+  showHidden.value ? files.value : files.value.filter((f) => !f.name.startsWith('.')),
+)
+
+// ---------- 多选 ----------
+const selected = ref<Set<string>>(new Set())
+// 只认当前看得见的项：关掉隐藏文件后，之前选中的隐藏项不能还算在里面
+const picked = computed(() => visible.value.filter((f) => selected.value.has(f.path)))
+const pickedFiles = computed(() => picked.value.filter((f) => !f.dir))
+
+function isPicked(f: SshFile): boolean { return selected.value.has(f.path) }
+
+function togglePick(f: SshFile) {
+  const next = new Set(selected.value)
+  if (next.has(f.path)) next.delete(f.path)
+  else next.add(f.path)
+  selected.value = next
+}
+
+function clearPick() { selected.value = new Set() }
+
+function toggleHidden() {
+  showHidden.value = !showHidden.value
+  // 藏起来的那些不能留着选中状态，不然「已选 3 项」却只看见 1 项
+  if (!showHidden.value) selected.value = new Set(picked.value.map((f) => f.path))
+}
+
+// ---------- 路径联想 ----------
+type Sug = { dirPart: string; prefix: string; items: string[]; idx: number }
+const sug = ref<Sug | null>(null)
+const dirCache = new Map<string, string[]>()
+let sugTimer: ReturnType<typeof setTimeout> | undefined
+let sugSeq = 0
+
+// 把输入拆成「已经敲定的目录部分（带结尾 /）」和「正在敲的目录名」。
+// 还没敲 / 时按 home 列，和远端解析相对路径的规则一致。
+function splitPathInput(v: string): { dirPart: string; prefix: string } {
+  const i = v.lastIndexOf('/')
+  if (i < 0) return { dirPart: '', prefix: v }
+  return { dirPart: v.slice(0, i + 1), prefix: v.slice(i + 1) }
+}
+
+async function fetchSug(immediate = false) {
+  clearTimeout(sugTimer)
+  if (immediate) await runSug()
+  else sugTimer = setTimeout(() => { void runSug() }, 120)
+}
+
+async function runSug() {
+  const seq = ++sugSeq
+  const { dirPart, prefix } = splitPathInput(pathBox.value)
+  if (!props.sessionId) { sug.value = null; return }
+  const key = props.sessionId + '\n' + dirPart
+  let dirs = dirCache.get(key)
+  if (!dirs) {
+    try {
+      const res = await api.sshListDir(props.sessionId, dirPart)
+      if (seq !== sugSeq) return
+      dirs = (res.files ?? []).filter((f) => f.dir).map((f) => f.name)
+      dirCache.set(key, dirs)
+    } catch {
+      // 目录不存在、没权限：不联想就是了，不要把路径框变成报错现场
+      if (seq === sugSeq) sug.value = null
+      return
+    }
+  }
+  if (seq !== sugSeq) return
+  const low = prefix.toLowerCase()
+  const items = dirs
+    .filter((n) => {
+      if (n.startsWith('.') && !low.startsWith('.')) return false
+      return low === '' || n.toLowerCase().startsWith(low)
+    })
+    .slice(0, 8)
+  sug.value = items.length ? { dirPart, prefix, items, idx: -1 } : null
+}
+
+function pickSug(name: string) {
+  const s = sug.value
+  if (!s) return
+  pathBox.value = s.dirPart + name + '/'
+  sug.value = null
+  // 补完一级接着列下一级，可以一路点下去
+  void fetchSug(true)
+}
+
+function moveSug(delta: number) {
+  const s = sug.value
+  if (!s) { void fetchSug(true); return }
+  if (!s.items.length) return
+  const n = s.items.length
+  s.idx = s.idx < 0 ? (delta > 0 ? 0 : n - 1) : (s.idx + delta + n) % n
+}
+
+function hoverSug(i: number) {
+  if (sug.value) sug.value.idx = i
+}
+
+function onPathInput(e: Event) {
+  pathBox.value = (e.target as HTMLInputElement).value
+  sug.value = null
+  void fetchSug()
+}
+
+function onPathFocus(e: Event) {
+  ;(e.target as HTMLInputElement).select()
+  if (pathBox.value.endsWith('/')) void fetchSug(true)
+}
+
+function onPathBlur() {
+  clearTimeout(sugTimer)
+  sugSeq++
+  sug.value = null
+  syncPathBox()
+}
+
+function onPathEnter() {
+  const s = sug.value
+  if (s && s.idx >= 0 && s.items[s.idx]) { pickSug(s.items[s.idx]); return }
+  sug.value = null
+  void goto(pathBox.value)
+}
+
+function onPathTab(e: KeyboardEvent) {
+  const s = sug.value
+  if (!s || !s.items.length) return
+  e.preventDefault()
+  pickSug(s.items[Math.max(0, s.idx)])
+}
+
+function onPathEsc(e: KeyboardEvent) {
+  if (sug.value) { sug.value = null; return }
+  syncPathBox()
+  ;(e.target as HTMLInputElement).blur()
+}
+
 async function goto(raw: string) {
   const want = raw.trim()
   if (!want) { syncPathBox(); return }
@@ -46,6 +185,12 @@ async function load(p = '', keep = false) {
   if (!props.sessionId) return
   loading.value = true
   err.value = ''
+  // 换目录或刷新：勾选和目录联想缓存都跟着作废
+  selected.value = new Set()
+  dirCache.clear()
+  clearTimeout(sugTimer)
+  sugSeq++
+  sug.value = null
   try {
     const res = await api.sshListDir(props.sessionId, p)
     path.value = res.path
@@ -109,6 +254,77 @@ async function download(f: SshFile) {
     emit('notify', tr('已下载到 ') + local)
   } catch (e: any) {
     emit('notify', tr('下载失败：') + (e?.message ?? e))
+  }
+}
+
+// ---------- 批量操作 ----------
+// 一个一个来，不并发：远端 SFTP 就一条通道，并发只会互相抢带宽，失败时也说不清是哪个。
+async function downloadPicked() {
+  const items = pickedFiles.value
+  if (!props.sessionId || !items.length || busy.value) return
+  busy.value = tr('下载中…')
+  let ok = 0
+  let first = ''
+  try {
+    for (const f of items) {
+      try {
+        await api.sshDownload(props.sessionId, f.path, '')
+        ok++
+      } catch (e: any) {
+        if (!first) first = String(e?.message ?? e)
+      }
+    }
+  } finally {
+    busy.value = ''
+  }
+  const bad = items.length - ok
+  if (bad) emit('notify', tr('{ok} 个已下载，{bad} 个失败：{why}', { ok, bad, why: first }))
+  else emit('notify', tr('已下载 {n} 个文件', { n: ok }))
+}
+
+function removePicked() {
+  const items = picked.value
+  if (!items.length || busy.value) return
+  asking.value = {
+    title: tr('删掉选中的 {n} 项？', { n: items.length }),
+    desc: items.some((f) => f.dir)
+      ? tr('目录里有东西的话删不掉，要先清空。删了找不回来。')
+      : tr('删了找不回来。'),
+    ok: tr('删除'),
+    tone: 'danger',
+    action: async () => {
+      if (!props.sessionId) return
+      busy.value = tr('删除中…')
+      let ok = 0
+      let bad = 0
+      try {
+        for (const f of items) {
+          try {
+            await api.sshRemove(props.sessionId, f.path, f.dir)
+            ok++
+          } catch {
+            bad++
+          }
+        }
+      } finally {
+        busy.value = ''
+      }
+      clearPick()
+      await load(path.value)
+      if (bad) emit('notify', tr('{ok} 项已删除，{bad} 项失败', { ok, bad }))
+      else emit('notify', tr('已删除 {n} 项', { n: ok }))
+    },
+  }
+}
+
+async function copyPickedPaths() {
+  const items = picked.value
+  if (!items.length) return
+  try {
+    await api.clipboardWrite(items.map((f) => f.path).join('\n'))
+    emit('notify', tr('已复制 {n} 条路径', { n: items.length }))
+  } catch (e: any) {
+    emit('notify', tr('复制失败：') + (e?.message ?? e))
   }
 }
 
@@ -339,8 +555,12 @@ async function copyPath(p: string) {
 function onMenuKey(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
   if (menu.value) { e.stopPropagation(); closeMenu(); return }
-  // esc 顺手把挂着的复制/剪切也取消掉，不然它会一直等着粘贴
-  if (clip.value) clip.value = null
+  // 在输入框里按 esc 只想收起联想/放弃编辑，别顺手把挂着的复制或勾选也清了
+  const el = e.target as HTMLElement | null
+  if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
+  // esc 顺手把挂着的复制/剪切、多选也取消掉
+  if (clip.value) { clip.value = null; return }
+  if (selected.value.size) clearPick()
 }
 
 const offs: (() => void)[] = []
@@ -373,6 +593,9 @@ watch(() => props.sessionId, (id) => {
   transfers.value = {}
   files.value = []
   path.value = ''
+  dirCache.clear()
+  clearPick()
+  sug.value = null
   if (id) void load('')
 }, { immediate: true })
 </script>
@@ -387,14 +610,24 @@ watch(() => props.sessionId, (id) => {
       <input v-model="pathBox" class="fp-path-input mono"
              :title="path" spellcheck="false" autocomplete="off"
              :placeholder="tr('路径，回车跳过去')"
-             @focus="($event.target as HTMLInputElement).select()"
-             @blur="syncPathBox()"
-             @keydown.enter.prevent="goto(pathBox)"
-             @keydown.esc.prevent="syncPathBox(); ($event.target as HTMLInputElement).blur()" />
+             @focus="onPathFocus"
+             @blur="onPathBlur"
+             @input="onPathInput"
+             @keydown.enter.prevent="onPathEnter"
+             @keydown.tab="onPathTab"
+             @keydown.down.prevent="moveSug(1)"
+             @keydown.up.prevent="moveSug(-1)"
+             @keydown.esc.prevent="onPathEsc" />
       <button class="fp-act" :title="tr('刷新')" @click="load(path)">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
              stroke-linecap="round"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 3v2.6h-2.6" /></svg>
       </button>
+      <div v-if="sug && sug.items.length" class="fp-sug">
+        <div v-for="(it, i) in sug.items" :key="it" class="fp-sug-i" :class="{ on: i === sug.idx }"
+             @mousedown.prevent="pickSug(it)" @mouseenter="hoverSug(i)">
+          <span class="fp-sug-n">{{ it }}</span>
+        </div>
+      </div>
     </div>
 
     <div class="fp-bar">
@@ -402,6 +635,17 @@ watch(() => props.sessionId, (id) => {
         <span v-if="busy" class="spinner" style="margin-right:5px"></span>{{ tr('上传') }}
       </button>
       <button class="btn sm" @click="showNewDir = !showNewDir">{{ tr('新建目录') }}</button>
+      <button class="fp-eye" :class="{ on: showHidden }" :aria-pressed="showHidden"
+              :title="showHidden ? tr('不显示隐藏文件') : tr('显示隐藏文件')" @click="toggleHidden">
+        <svg v-if="showHidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M1.6 8S4 3.9 8 3.9 14.4 8 14.4 8 12 12.1 8 12.1 1.6 8 1.6 8z" /><circle cx="8" cy="8" r="1.9" />
+        </svg>
+        <svg v-else viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"
+             stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2.5 2.5l11 11M6.3 4.2c.5-.2 1.1-.3 1.7-.3 4 0 6.4 4.1 6.4 4.1a11 11 0 0 1-2 2.6M9.6 11.7c-.5.2-1 .4-1.6.4-4 0-6.4-4.1-6.4-4.1a11 11 0 0 1 2.6-3" />
+        </svg>
+      </button>
     </div>
 
     <div v-if="showNewDir" class="fp-newdir">
@@ -421,20 +665,41 @@ watch(() => props.sessionId, (id) => {
       </button>
     </div>
 
+    <!-- 多选操作条：勾了才出现，点空白处不取消，用这里的 ✕ 或 esc -->
+    <div v-if="picked.length" class="fp-sel">
+      <span class="fp-sel-n">{{ tr('已选 {n} 项', { n: picked.length }) }}</span>
+      <button class="fp-sel-b" :disabled="!!busy || !pickedFiles.length"
+              :title="pickedFiles.length ? tr('下载选中的文件') : tr('目录不能直接下载')"
+              @click="downloadPicked">{{ tr('下载') }}</button>
+      <button class="fp-sel-b bad" :disabled="!!busy" :title="tr('删除选中的项')"
+              @click="removePicked">{{ tr('删除') }}</button>
+      <button class="fp-sel-b" :title="tr('复制选中项的路径')"
+              @click="copyPickedPaths">{{ tr('复制路径') }}</button>
+      <button class="fp-sel-x" :title="tr('取消选择')" @click="clearPick">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
+      </button>
+    </div>
+
     <div class="fp-list" :class="{ dragging: !!dragging }"
          @contextmenu.prevent="openMenu($event, null)"
          @dragover="onDragOver($event, path)" @dragleave="onDragLeave(path)"
          @drop="onDrop($event, path)">
       <div v-if="err" class="fp-err">{{ err }}</div>
       <template v-else>
-        <div v-for="f in files" :key="f.path" class="fp-row"
-             :class="{ dir: f.dir, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path }"
+        <div v-for="f in visible" :key="f.path" class="fp-row"
+             :class="{ dir: f.dir, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path, picked: isPicked(f) }"
              :title="f.path" draggable="true"
              @dragstart="onDragStart($event, f)" @dragend="onDragEnd"
              @dragover="f.dir && onDragOver($event, f.path)"
              @dragleave="f.dir && onDragLeave(f.path)"
              @drop="f.dir && onDrop($event, f.path)"
-             @dblclick="open(f)" @contextmenu="openMenu($event, f)">
+             @click="togglePick(f)" @dblclick="open(f)" @contextmenu="openMenu($event, f)">
+          <button class="fp-check" :class="{ on: isPicked(f) }" role="checkbox" :aria-checked="isPicked(f)"
+                  tabindex="-1" @click.stop="togglePick(f)" @dblclick.stop>
+            <svg v-if="isPicked(f)" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round"><path d="M2.6 6.3 5 8.7l4.4-5" /></svg>
+          </button>
           <span class="fp-ico" :class="{ dir: f.dir }">
             <svg v-if="f.dir" viewBox="0 0 16 16" fill="currentColor">
               <path d="M2 4.3c0-.7.5-1.2 1.2-1.2h3l1.4 1.6h4.2c.7 0 1.2.5 1.2 1.2v6.3c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.3z" />
@@ -445,18 +710,19 @@ watch(() => props.sessionId, (id) => {
           </span>
           <input v-if="renaming && renaming.path === f.path" v-model="renaming.name"
                  class="fp-rename mono" spellcheck="false" autocomplete="off"
+                 @click.stop @dblclick.stop
                  @keydown.enter.prevent="commitRename"
                  @keydown.esc.prevent="renaming = null"
                  @blur="commitRename" />
           <span v-else class="fp-name">{{ f.name }}</span>
           <span class="fp-size">{{ f.dir ? '' : fmtSize(f.size) }}</span>
-          <button class="fp-del" :title="tr('删除')" @click.stop="remove(f)">
+          <button class="fp-del" :title="tr('删除')" @click.stop="remove(f)" @dblclick.stop>
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"
                  stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>
           </button>
         </div>
-        <div v-if="!files.length && !loading" class="fp-empty">
-          {{ tr('空目录') }}
+        <div v-if="!visible.length && !loading" class="fp-empty">
+          {{ files.length ? tr('只有隐藏文件，点眼睛按钮显示') : tr('空目录') }}
         </div>
         <div v-if="loading" class="fp-empty"><span class="spinner"></span></div>
       </template>
@@ -546,6 +812,7 @@ watch(() => props.sessionId, (id) => {
 .fp-head {
   display: flex; align-items: center; gap: 4px;
   padding: 6px 6px 6px 4px; border-bottom: 1px solid var(--line-soft);
+  position: relative;
 }
 .fp-crumb {
   width: 22px; height: 22px; flex: none; border: 0; background: transparent;
@@ -572,8 +839,31 @@ watch(() => props.sessionId, (id) => {
 .fp-act:hover { background: var(--line-soft); color: var(--text); }
 .fp-act svg { width: 12px; height: 12px; }
 
+/* 路径联想：贴着输入框下沿，只列目录 */
+.fp-sug {
+  position: absolute; z-index: 36; top: calc(100% - 2px); left: 30px; right: 32px;
+  padding: 3px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: var(--shadow-pop);
+  max-height: 220px; overflow-y: auto;
+}
+.fp-sug-i {
+  padding: 4px 8px; border-radius: 5px; cursor: pointer;
+  font-size: 11px; color: var(--text); line-height: 1.5;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.fp-sug-i.on, .fp-sug-i:hover { background: var(--brand-soft); color: var(--brand); }
+
 .fp-bar { display: flex; gap: 6px; padding: 7px 8px; }
 .fp-bar .btn { flex: 1; justify-content: center; }
+.fp-eye {
+  width: 28px; height: 28px; flex: none; padding: 0; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line-soft); border-radius: 7px;
+  background: var(--surface); color: var(--faint);
+}
+.fp-eye svg { width: 14px; height: 14px; }
+.fp-eye:hover { color: var(--text); background: var(--surface-3); }
+.fp-eye.on { color: var(--brand); border-color: var(--brand-line); background: var(--brand-soft); }
 .fp-newdir { display: flex; gap: 6px; padding: 0 8px 8px; }
 
 /* 挂着的复制/剪切。贴在列表上方，明确告诉人「还在等粘贴」 */
@@ -594,14 +884,53 @@ watch(() => props.sessionId, (id) => {
 .fp-clip-x svg { width: 9px; height: 9px; }
 .fp-clip-x:hover { background: rgba(0, 0, 0, .08); }
 
+/* 多选操作条。和上面挂着的复制条同一种「悬在列表上方」的位置 */
+.fp-sel {
+  display: flex; align-items: center; gap: 2px;
+  margin: 0 8px 6px; padding: 4px 4px 4px 8px;
+  border: 1px solid var(--brand-line); border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand); font-size: 10.5px;
+}
+.fp-sel-n {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin-right: 2px;
+}
+.fp-sel-b {
+  flex: none; border: 0; background: transparent; color: var(--brand);
+  font-size: 10.5px; padding: 2px 4px; border-radius: 4px; cursor: pointer;
+  font-family: inherit; white-space: nowrap;
+}
+.fp-sel-b:hover:not(:disabled) { background: color-mix(in srgb, var(--brand) 14%, transparent); }
+.fp-sel-b:disabled { opacity: .4; cursor: default; }
+.fp-sel-b.bad { color: var(--danger); }
+.fp-sel-b.bad:hover:not(:disabled) { background: var(--danger-soft); }
+.fp-sel-x {
+  width: 16px; height: 16px; flex: none; border: 0; background: transparent;
+  color: inherit; border-radius: 4px; cursor: pointer; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+}
+.fp-sel-x svg { width: 9px; height: 9px; }
+.fp-sel-x:hover { background: rgba(0, 0, 0, .08); }
+
 .fp-list { flex: 1; overflow-y: auto; padding: 0 4px 8px; min-height: 0; }
 .fp-row {
-  display: flex; align-items: center; gap: 7px;
+  display: flex; align-items: center; gap: 6px;
   padding: 5px 6px; border-radius: 6px; cursor: default;
   position: relative;
 }
 .fp-row:hover { background: var(--surface-3); }
 .fp-row.dir { cursor: pointer; }
+.fp-row.picked, .fp-row.picked:hover { background: var(--brand-soft); }
+/* 勾选框常驻：没有它，多选只能靠猜「点了算不算选中」 */
+.fp-check {
+  width: 14px; height: 14px; flex: none; padding: 0; margin: 0;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 3.5px;
+  background: var(--surface); color: transparent;
+}
+.fp-check svg { width: 10px; height: 10px; }
+.fp-check:hover { border-color: var(--brand-line); }
+.fp-check.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 /* 拖起来的这一条淡下去，鼠标底下那个目录亮起来 */
 .fp-row.moving { opacity: .38; }
 .fp-row.drop-in {

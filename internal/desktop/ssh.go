@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/url"
@@ -701,22 +702,45 @@ func (s *WeftService) SshPickFiles(ctx context.Context) (string, error) {
 	return toJSON(paths)
 }
 
-// SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
-// 拿进前端：浏览器里没有文件系统，只能从这里过一道。
-func (s *WeftService) SshReadLocalFile(ctx context.Context, p string) (string, error) {
+// 读本地文件块的上限。ZMODEM 每次要 512KB，留到 4MB 够用又不至于让一次 IPC 背太多。
+const maxLocalReadChunk = 4 << 20
+
+// SshLocalFileSize 返回本地文件大小。ZMODEM 发送前先拿大小填进 ZFILE 头，
+// 之后按块读：几百 MB 的文件不能一次读完经 IPC 整个塞进内存。
+func (s *WeftService) SshLocalFileSize(ctx context.Context, p string) (int64, error) {
+	if !s.callerAllowed(ctx) {
+		return 0, errNotMainWindow
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return 0, lang.Errf("读不了 %s：%v", filepath.Base(p), err)
+	}
+	if st.IsDir() {
+		return 0, lang.Errf("读不了 %s：这不是文件", filepath.Base(p))
+	}
+	return st.Size(), nil
+}
+
+// SshReadLocalFileChunk 从本地文件的 offset 处最多读 length 字节，base64 返回。
+// rz 上传时按 512KB 一块往前拿，内存里始终只有一块，不再有 64MB 那种大小上限。
+func (s *WeftService) SshReadLocalFileChunk(ctx context.Context, p string, offset int64, length int) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
 	}
-	b, err := os.ReadFile(p)
+	if offset < 0 || length <= 0 || length > maxLocalReadChunk {
+		return "", lang.Errf("读取位置不对")
+	}
+	f, err := os.Open(p)
 	if err != nil {
 		return "", lang.Errf("读不了 %s：%v", filepath.Base(p), err)
 	}
-	// 单次传几十 MB 走 IPC 会把界面卡住。ZMODEM 本来就是小文件的场景，
-	// 真有大的该走 SFTP 面板。
-	if len(b) > 64<<20 {
-		return "", lang.Errf("文件超过 64MB，用右边的文件面板传更快")
+	defer f.Close()
+	buf := make([]byte, length)
+	n, err := f.ReadAt(buf, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", lang.Errf("读不了 %s：%v", filepath.Base(p), err)
 	}
-	return base64.StdEncoding.EncodeToString(b), nil
+	return base64.StdEncoding.EncodeToString(buf[:n]), nil
 }
 
 // SshSaveIncoming 把 ZMODEM 收到的内容落盘，落在下载目录，重名自动加序号。

@@ -205,6 +205,15 @@ export type ZmodemProgress = {
   state: 'run' | 'done' | 'fail'
 }
 
+// 要发出去的本机文件。文件不整个读进内存：协议本身是边读边发，
+// 每次按偏移来拿一块就行，几百 MB 的安装包也一样能传。
+export type ZmodemFile = {
+  name: string
+  size: number
+  // 从 offset 处读最多 length 字节。到文件尾时可以少于 length，但不能是空的（除非确实没内容了）
+  read: (offset: number, length: number) => Promise<Uint8Array>
+}
+
 export type ZmodemHooks = {
   // 写进终端
   toTerminal: (bytes: Uint8Array) => void
@@ -213,7 +222,7 @@ export type ZmodemHooks = {
   // 收下来的文件：交给后端落盘，返回最终路径。path 是用户在保存框里选的位置
   save: (name: string, bytes: Uint8Array, path?: string) => Promise<string>
   // 远端在等文件，问用户要发哪个（返回空表示不发）
-  askFile: () => Promise<{ name: string; bytes: Uint8Array } | null>
+  askFile: () => Promise<ZmodemFile | null>
   // 传输前先问一句，和 Tabby 一样：同意才真的传
   askAccept: (ask: ZmodemAsk) => Promise<ZmodemAccept>
   // 进度。串口慢，没这个就只能盯着一个不动的屏幕猜是不是卡了
@@ -538,10 +547,14 @@ export class ZmodemLink {
     }
     this.hooks.notify(t('等待选择要上传的文件'))
 
-    let pick: { name: string; bytes: Uint8Array } | null = null
+    let pick: ZmodemFile | null = null
     try {
       pick = await this.hooks.askFile()
-    } catch { pick = null }
+    } catch (e: any) {
+      // 选文件或读文件本身失败（没权限、文件被移走）：把原因说清楚，别笼统地说「已取消」
+      this.abortSend(session, t('上传中断：') + String(e?.message ?? e))
+      return
+    }
 
     if (!pick) {
       this.abortSend(session, t('已取消上传'))
@@ -551,18 +564,18 @@ export class ZmodemLink {
     try {
       const xfer = await session.send_offer({
         name: pick.name,
-        size: pick.bytes.length,
+        size: pick.size,
         mode: 0o644,
         mtime: new Date(),
         files_remaining: 1,
-        bytes_remaining: pick.bytes.length,
+        bytes_remaining: pick.size,
       })
       if (!xfer) {
         // rz 回 ZSKIP。lrzsz 默认不覆盖同名文件，这是最常见的原因，
         // 不是我们这边发错了——把原因说清楚，别让人以为传输坏了。
         // 进度卡也得收尾：一个字节都没发出去，不能让它停在 0 B 不动
         this.reportProgress(
-          { dir: 'upload', name: pick.name, done: 0, total: pick.bytes.length, state: 'fail' },
+          { dir: 'upload', name: pick.name, done: 0, total: pick.size, state: 'fail' },
           true,
         )
         this.hooks.notify(
@@ -576,8 +589,9 @@ export class ZmodemLink {
       // 块越大，等回执的往返越少（原来 8KB 一块，速度 = 8KB / 往返延迟，
       // 50ms 往返只有 160KB/s）。512KB 一块，50ms 往返实测约 3.7MB/s；
       // 对端不在了最多只多灌这一块。
+      // 每块现从本机文件读，不把整个文件先吞进内存：多大都能发。
       const CHUNK = 512 * 1024
-      const total = pick.bytes.length
+      const total = pick.size
       // 对端可能要求从某个偏移开始（断点续传），从它说的位置发。
       // 库里 ZDATA 头的偏移取的是会话自己的 _file_offset，构造函数里被清成 0，
       // 续传时要手动对回去，否则对端会收到「标着偏移 0、内容却是第 X 字节起」的坏文件
@@ -588,8 +602,12 @@ export class ZmodemLink {
       this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
       while (at < total) {
         if (this.sendBroken) throw this.sendBroken
-        const end = Math.min(at + CHUNK, total)
-        xfer.send(pick.bytes.subarray(at, end))
+        const want = Math.min(CHUNK, total - at)
+        const piece = await pick.read(at, want)
+        if (!piece.length) throw new Error(t('读不到文件内容，可能已被移动或改动'))
+        const chunk = piece.length > want ? piece.subarray(0, want) : piece
+        const end = at + chunk.length
+        xfer.send(chunk)
         // 先等字节真的写进通道，再等对端的 ZACK：两者都过了才算这一块到了
         await this.drain()
         const ack = await (session.__weftAckP as Promise<{ zrpos?: number }>)
@@ -614,10 +632,10 @@ export class ZmodemLink {
       await this.drain()
       await this.finishSession(session)
       this.reportProgress({ dir: 'upload', name: pick.name, done: total, total, state: 'done' }, true)
-      this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.bytes.length) }), 'ok')
+      this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.size) }), 'ok')
     } catch (e: any) {
       this.reportProgress(
-        { dir: 'upload', name: pick.name, done: this.lastProg?.done ?? 0, total: pick.bytes.length, state: 'fail' },
+        { dir: 'upload', name: pick.name, done: this.lastProg?.done ?? 0, total: pick.size, state: 'fail' },
         true,
       )
       // 传不下去了就发一串 CAN，让 rz 自己退出，别把远端 shell 留在接收状态

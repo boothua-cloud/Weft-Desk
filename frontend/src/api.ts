@@ -983,8 +983,10 @@ export const api = {
   sshDownload: (sessionID: string, remotePath: string, localDir: string) =>
     (WeftService as any).SshDownload(sessionID, remotePath, localDir) as Promise<string>,
   sshRevealFile: (p: string) => (WeftService as any).SshRevealFile(p),
-  // ZMODEM：本机文件读成 base64 发过去，收到的内容落盘到下载目录
-  sshReadLocalFile: (p: string) => (WeftService as any).SshReadLocalFile(p) as Promise<string>,
+  // ZMODEM：rz 上传时按块读本机文件（几百 MB 也不会整个进内存），收到的内容落盘到下载目录
+  sshLocalFileSize: (p: string) => (WeftService as any).SshLocalFileSize(p) as Promise<number>,
+  sshReadLocalFileChunk: (p: string, offset: number, length: number) =>
+    (WeftService as any).SshReadLocalFileChunk(p, offset, length) as Promise<string>,
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
   // 接收前问存哪儿。取消返回空串，按「不接收」处理

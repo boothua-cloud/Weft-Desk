@@ -750,13 +750,18 @@ function makeTerm(tab: Tab) {
     askFile: async () => {
       const paths = await api.sshPickFiles().catch(() => [] as string[])
       if (!paths.length) return null
-      const name = paths[0].split(/[\\/]/).pop() || 'file'
-      // 文件要先经 IPC 读进内存再发（几十 MB 要几秒），这段等待也得有反馈，
-      // 否则选完文件之后界面像死了一样
+      const path = paths[0]
+      const name = path.split(/[\\/]/).pop() || 'file'
       onZmProgress(tab.id, { dir: 'upload', name, done: 0, total: 0, state: 'run' })
       try {
-        const b64 = await api.sshReadLocalFile(paths[0])
-        return { name, bytes: b64ToBytes(b64) }
+        // 只先拿大小，之后边读边发：几百 MB 的文件不能整个读进内存再走 IPC
+        const size = await api.sshLocalFileSize(path)
+        return {
+          name,
+          size,
+          read: async (offset: number, length: number) =>
+            b64ToBytes(await api.sshReadLocalFileChunk(path, offset, length)),
+        }
       } catch (e) {
         onZmProgress(tab.id, { dir: 'upload', name, done: 0, total: 0, state: 'fail' })
         throw e

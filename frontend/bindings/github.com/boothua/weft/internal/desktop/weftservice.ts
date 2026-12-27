@@ -1019,6 +1019,14 @@ export function SshListDir(sessionID: string, dir: string): $CancellablePromise<
     return $Call.ByID(788459304, sessionID, dir);
 }
 
+/**
+ * SshLocalFileSize 返回本地文件大小。ZMODEM 发送前先拿大小填进 ZFILE 头，
+ * 之后按块读：几百 MB 的文件不能一次读完经 IPC 整个塞进内存。
+ */
+export function SshLocalFileSize(p: string): $CancellablePromise<number> {
+    return $Call.ByID(2980976247, p);
+}
+
 export function SshMkdir(sessionID: string, dir: string): $CancellablePromise<void> {
     return $Call.ByID(1239802288, sessionID, dir);
 }
@@ -1071,11 +1079,11 @@ export function SshPickSavePath(name: string, title: string): $CancellablePromis
 }
 
 /**
- * SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
- * 拿进前端：浏览器里没有文件系统，只能从这里过一道。
+ * SshReadLocalFileChunk 从本地文件的 offset 处最多读 length 字节，base64 返回。
+ * rz 上传时按 512KB 一块往前拿，内存里始终只有一块，不再有 64MB 那种大小上限。
  */
-export function SshReadLocalFile(p: string): $CancellablePromise<string> {
-    return $Call.ByID(3779934294, p);
+export function SshReadLocalFileChunk(p: string, offset: number, length: number): $CancellablePromise<string> {
+    return $Call.ByID(1715291395, p, offset, length);
 }
 
 export function SshRecordingDelete(id: string): $CancellablePromise<void> {
