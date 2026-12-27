@@ -70,3 +70,18 @@ func TestCtrlOriginBoundToWindow(t *testing.T) {
 		t.Error("窗口关闭后 Origin 记录应清掉")
 	}
 }
+
+// 控制端点的窗口编号只接受 32 位无符号范围，超出或被截断的输入不能当成有效窗口。
+func TestCtrlWinIDRange(t *testing.T) {
+	for _, in := range []string{"0", "1", "4294967295"} {
+		v, ok := ctrlWinID(in)
+		if !ok || v > 0xffffffff {
+			t.Fatalf("%q 应解析成功，得到 %v %v", in, v, ok)
+		}
+	}
+	for _, in := range []string{"", "-1", "abc", "4294967296", "18446744073709551615", "1.5"} {
+		if _, ok := ctrlWinID(in); ok {
+			t.Fatalf("%q 不应被接受", in)
+		}
+	}
+}

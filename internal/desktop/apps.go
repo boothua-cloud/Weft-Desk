@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"log"
 	"net/url"
 	"os/exec"
@@ -320,7 +321,7 @@ func (s *WeftService) openInWindow(a model.AppBookmark) error {
 func (s *WeftService) openAppWindow(name, target string) error {
 	// 自签证书在系统 WebView 里只会白屏，开窗前先探一次，有问题直接给说明页
 	if msg := s.tlsProbe(target); msg != "" {
-		w, err := s.newAppWindow(name, appLoadingHTML(name))
+		w, err := s.newAppWindow(name, appLoadingHTML(html.EscapeString(name)))
 		if err != nil {
 			return err
 		}
@@ -330,7 +331,7 @@ func (s *WeftService) openAppWindow(name, target string) error {
 		w.SetHTML(appTLSProblemHTML(name, target, msg, port, ctrlTokenFor(w.ID()), w.ID()))
 		return nil
 	}
-	w, err := s.newAppWindow(name, appLoadingHTML(name))
+	w, err := s.newAppWindow(name, appLoadingHTML(html.EscapeString(name)))
 	if err != nil {
 		return err
 	}

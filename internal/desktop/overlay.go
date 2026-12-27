@@ -111,13 +111,13 @@ func ensureControlServer(svc *WeftService) int {
 		guard := func(fn func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
 				q := r.URL.Query()
-				winID, err := strconv.ParseUint(q.Get("w"), 10, 64)
-				if err != nil || !ctrlTokenMatches(uint(winID), q.Get("t")) {
+				winID, ok := ctrlWinID(q.Get("w"))
+				if !ok || !ctrlTokenMatches(winID, q.Get("t")) {
 					http.Error(w, "forbidden", http.StatusForbidden)
 					return
 				}
 				if origin := r.Header.Get("Origin"); origin != "" {
-					if !ctrlOriginAllowed(uint(winID), origin) {
+					if !ctrlOriginAllowed(winID, origin) {
 						http.Error(w, "forbidden", http.StatusForbidden)
 						return
 					}
@@ -135,8 +135,11 @@ func ensureControlServer(svc *WeftService) int {
 		}
 		// 注入脚本每次加载先来报到：服务端只认它实际带的 Origin 头。
 		mux.HandleFunc("/hello", guard(func(w http.ResponseWriter, r *http.Request) {
-			winID, _ := strconv.ParseUint(r.URL.Query().Get("w"), 10, 64)
-			setCtrlOrigin(uint(winID), r.Header.Get("Origin"))
+			winID, ok := ctrlWinID(r.URL.Query().Get("w"))
+			if !ok {
+				return
+			}
+			setCtrlOrigin(winID, r.Header.Get("Origin"))
 			w.WriteHeader(http.StatusNoContent)
 		}))
 		action := func(name string) http.HandlerFunc {
@@ -311,7 +314,7 @@ func (s *WeftService) ctrlRetry(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = u.Host
 	}
-	win.SetHTML(appLoadingHTML(name))
+	win.SetHTML(appLoadingHTML(html.EscapeString(name)))
 	_, _ = w.Write([]byte("ok"))
 	go func(w application.Window, target string) {
 		time.Sleep(300 * time.Millisecond)
@@ -669,10 +672,19 @@ function save(a){
 	return strings.ReplaceAll(js, "{{ID}}", strconv.FormatUint(uint64(winID), 10))
 }
 
+// ctrlWinID 解析控制端点里的窗口编号：只接受 32 位无符号范围内的数。
+func ctrlWinID(raw string) (uint, bool) {
+	v, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || v > 0xffffffff {
+		return 0, false
+	}
+	return uint(v), true
+}
+
 // appLoadingHTML 是应用内窗口在目标站点加载前显示的过渡页。
 // 全部内联，不依赖外部资源，窗口一出现就能画出来。
-func appLoadingHTML(name string) string {
-	safe := html.EscapeString(name)
+// name 必须是调用方已经做过 HTML 转义的文本。
+func appLoadingHTML(safe string) string {
 	icon := ""
 	if len(Icon) > 0 {
 		icon = "data:image/png;base64," + base64.StdEncoding.EncodeToString(Icon)

@@ -39,7 +39,7 @@ func (s *WeftService) tlsProbe(raw string) string {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(2500 * time.Millisecond))
-	tc := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS10})
+	tc := tls.Client(conn, &tls.Config{ServerName: u.Hostname(), MinVersion: tls.VersionTLS12})
 	if err = tc.Handshake(); err == nil {
 		return ""
 	}

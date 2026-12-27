@@ -23,6 +23,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+# 默认只给读仓库的权限；只有 release job 需要写 Release，单独在那条 job 里提升
+permissions:
+  contents: read
+
 env:
   APP_VERSION: 1.2.9
   WAILS_VERSION: v3.2.0

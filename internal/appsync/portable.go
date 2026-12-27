@@ -119,7 +119,13 @@ func dropForeignPaths(hosts []model.SshHost) {
 			continue
 		}
 		if p := strings.TrimSpace(h.KeyPath); p != "" {
-			if _, err := os.Stat(expandHomePath(p)); err != nil {
+			expanded := expandHomePath(p)
+			home, err := os.UserHomeDir()
+			if err != nil || !strings.HasPrefix(expanded, home+string(filepath.Separator)) {
+				h.KeyPath = ""
+				continue
+			}
+			if _, err := os.Stat(expanded); err != nil {
 				h.KeyPath = ""
 			}
 		}

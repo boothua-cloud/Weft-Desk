@@ -338,7 +338,6 @@ func extractArchive(tarPath, dir string) (map[string]string, error) {
 	}
 	defer gz.Close()
 
-	want := map[string]bool{"weft": true, "weft-amd64": true, "weft-arm64": true}
 	files := map[string]string{}
 	tr := tar.NewReader(gz)
 	for {
@@ -349,8 +348,20 @@ func extractArchive(tarPath, dir string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		name := filepath.Base(h.Name)
-		if h.Typeflag != tar.TypeReg || !want[name] {
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		// 只按固定名字挑文件：落到磁盘的路径完全由这里的常量决定，
+		// 包里带目录、.. 或任何别的名字都碰不到。
+		var name string
+		switch filepath.Base(h.Name) {
+		case "weft":
+			name = "weft"
+		case "weft-amd64":
+			name = "weft-amd64"
+		case "weft-arm64":
+			name = "weft-arm64"
+		default:
 			continue
 		}
 		dst := filepath.Join(dir, name)

@@ -618,6 +618,7 @@ var en = map[string]string{
 	"请求编号和别的设备冲突了":  "The request ID conflicts with another device",
 	"请求里的文件序号不对":    "Invalid file index in the request",
 	"文件名和申请时说的不一致":  "The file name does not match the request",
+	"文件名不合法":        "Invalid file name",
 	"文件大小和申请时说的不一致": "The file size does not match the request",
 	"对方返回的内容看不懂，确认那台设备开着「文件互传」": "Could not read the reply; make sure File Transfer is on for that device",
 	"请求编号不对":  "Invalid request ID",

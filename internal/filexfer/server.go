@@ -381,12 +381,18 @@ func (s *Server) save(rawName string, body io.Reader) (string, int64, error) {
 // 用 O_EXCL 而不是「先 Stat 再创建」：两台设备同时发一个同名文件时，
 // Stat 都会说不存在，然后后者把前者覆盖掉。
 func reserve(dir, name string) (string, error) {
+	if !filepath.IsLocal(name) {
+		return "", lang.E("文件名不合法")
+	}
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
 	for i := 0; i < 1000; i++ {
 		cand := name
 		if i > 0 {
 			cand = fmt.Sprintf("%s (%d)%s", base, i, ext)
+		}
+		if !filepath.IsLocal(cand) {
+			return "", lang.E("文件名不合法")
 		}
 		path := filepath.Join(dir, cand)
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
@@ -403,7 +409,11 @@ func reserve(dir, name string) (string, error) {
 	for i := 0; i < 16; i++ {
 		suffix := make([]byte, 4)
 		_, _ = rand.Read(suffix)
-		path := filepath.Join(dir, base+"-"+hex.EncodeToString(suffix)+ext)
+		cand := base + "-" + hex.EncodeToString(suffix) + ext
+		if !filepath.IsLocal(cand) {
+			return "", lang.E("文件名不合法")
+		}
+		path := filepath.Join(dir, cand)
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
 			_ = f.Close()

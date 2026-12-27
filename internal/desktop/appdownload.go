@@ -35,7 +35,15 @@ func (s *WeftService) ctrlSaveUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit("下载应用文件", filepath.Base(path), nil)
-	_, _ = w.Write([]byte(lang.F("已保存到 下载/%s", filepath.Base(path))))
+	writePlain(w, lang.F("已保存到 下载/%s", filepath.Base(path)))
+}
+
+// writePlain 回纯文本结果：控制端点只给页面脚本读状态文字，
+// 明确标成 text/plain，别让浏览器按内容猜成 HTML。
+func writePlain(w http.ResponseWriter, s string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write([]byte(s))
 }
 
 // ctrlDownload 是 fetch 失败时的退路：Go 侧直连取一次。
@@ -73,7 +81,7 @@ func (s *WeftService) ctrlDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit("下载应用文件", filepath.Base(path), nil)
-	_, _ = w.Write([]byte(lang.F("已保存到 下载/%s", filepath.Base(path))))
+	writePlain(w, lang.F("已保存到 下载/%s", filepath.Base(path)))
 }
 
 // saveToDownloads 边读边写到「下载」文件夹，中途出错把半截文件删掉。

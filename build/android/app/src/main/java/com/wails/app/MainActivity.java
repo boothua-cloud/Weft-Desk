@@ -602,12 +602,48 @@ public class MainActivity extends AppCompatActivity {
      */
     @Nullable
     private String copyUriToCache(Uri uri) {
-        String name = "document";
+        // 只从显示名里认扩展名，落到缓存里的文件名由这里的固定前缀和白名单后缀组成，
+        // 不把提供方给的任意名字（可能带路径分隔符或 ..）直接拼进路径。
+        String ext = "";
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
-                if (idx >= 0 && cursor.getString(idx) != null) {
-                    name = new File(cursor.getString(idx)).getName();
+                if (idx >= 0) {
+                    String raw = cursor.getString(idx);
+                    if (raw != null) {
+                        int dot = raw.lastIndexOf('.');
+                        if (dot >= 0) {
+                            switch (raw.substring(dot + 1).toLowerCase(java.util.Locale.ROOT)) {
+                                case "jpg":
+                                case "jpeg":
+                                    ext = ".jpg";
+                                    break;
+                                case "png":
+                                    ext = ".png";
+                                    break;
+                                case "heic":
+                                    ext = ".heic";
+                                    break;
+                                case "gif":
+                                    ext = ".gif";
+                                    break;
+                                case "webp":
+                                    ext = ".webp";
+                                    break;
+                                case "mp4":
+                                    ext = ".mp4";
+                                    break;
+                                case "mov":
+                                    ext = ".mov";
+                                    break;
+                                case "webm":
+                                    ext = ".webm";
+                                    break;
+                                default:
+                                    break;
+                            }
+                        }
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -618,7 +654,7 @@ public class MainActivity extends AppCompatActivity {
             if (!dir.mkdirs()) {
                 return null;
             }
-            File out = new File(dir, name);
+            File out = new File(dir, "document" + ext);
             try (InputStream in = getContentResolver().openInputStream(uri);
                  OutputStream os = new FileOutputStream(out)) {
                 if (in == null) {
