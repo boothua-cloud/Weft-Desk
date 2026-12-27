@@ -8,6 +8,7 @@ import ProfileDialog from '../components/ProfileDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { joinList, t } from '../i18n'
+import { serverFeatures } from '../serverFeatures'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['refresh', 'notify'])
@@ -39,22 +40,27 @@ const serverVersion = computed(() => {
   if (!v || v === '未知版本') return ''
   return v.startsWith('v') ? v : 'v' + v
 })
-// 服务端信息：运行配置与当前凭据摘要，仅 headscale 0.30+ 能读到
+// 服务端信息：运行配置与当前凭据摘要，仅 headscale 0.30+ 能读到。
+// 旧版服务端根本不发请求，卡片也不显示。
+const features = computed(() => serverFeatures(props.state?.capabilities))
 const serverInfo = ref<ServerInfo | null>(null)
 const serverInfoBusy = ref(false)
 async function loadServerInfo() {
-  if (serverInfoBusy.value) return
+  if (serverInfoBusy.value || !features.value.v030) {
+    serverInfo.value = null
+    return
+  }
   serverInfoBusy.value = true
   try {
     serverInfo.value = await api.serverInfo()
   } catch {
-    // 旧版服务端没有这个接口，整块不显示
+    // 0.30 的早期测试版或权限不足时可能读不到，整块不显示
     serverInfo.value = null
   } finally {
     serverInfoBusy.value = false
   }
 }
-watch(() => [props.state?.endpoint, props.state?.capabilities?.apiStyle], loadServerInfo)
+watch(() => [props.state?.endpoint, features.value.v030], loadServerInfo)
 const newProfileName = ref('')
 const switching = ref('')
 // 行内重命名：点「重命名」把名字变成输入框，回车保存、Esc 取消
@@ -290,7 +296,7 @@ async function uninstallHelper() {
     </div>
 
     <!-- 服务端信息：headscale 0.30+ 的 /config、/me、/health 摘要 -->
-    <div v-if="serverInfo?.available" class="card" style="margin-bottom:14px">
+    <div v-if="features.v030 && serverInfo?.available" class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:10px">
         <div>
           <span style="font-size:11.5px">{{ t('服务端信息') }}</span>

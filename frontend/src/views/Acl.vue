@@ -10,6 +10,7 @@ import PortField from '../components/PortField.vue'
 import TokenField from '../components/TokenField.vue'
 import { useConfirm } from '../confirm'
 import { diffStat, keepContext, lineDiff, type DiffLine } from '../diff'
+import { serverFeatures } from '../serverFeatures'
 import {
   applyFix,
   auditAcl,
@@ -91,6 +92,8 @@ const devices = ref<Device[]>([])
 const users = ref<User[]>([])
 
 const readOnly = computed(() => props.state?.capabilities?.canManageACL === false)
+// 按服务端版本决定展示哪些策略功能：grants / nodeAttrs 是 headscale 0.26 起的
+const features = computed(() => serverFeatures(props.state?.capabilities))
 // 策略里 hosts 定义的别名。dst 只能写「服务端认得的名字」，
 // 别名和真实设备名一起作为白名单参与校验，也直接列进目标选择器
 const hostAliases = computed<string[]>(() =>
@@ -932,6 +935,9 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
 
     <!-- 组与标签：定义放一页，两边各占一半，加人加标签不用挤 -->
     <div v-else-if="mode === 'scope' && form" class="acl-scroll">
+      <div v-if="!features.grants" class="notice info acl-notice">
+        {{ t('当前服务端版本不支持 grants 与 nodeAttrs（需要 0.26 及以上），这两项不显示；原文里的内容仍原样保留。') }}
+      </div>
       <div class="scope-grid">
         <section class="acl-card">
           <div class="acl-head">
@@ -1069,6 +1075,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
           </template>
         </section>
 
+        <template v-if="features.grants">
         <section class="acl-card">
           <div class="acl-head">
             <div>
@@ -1209,6 +1216,7 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             </p>
           </template>
         </section>
+        </template>
       </div>
     </div>
 

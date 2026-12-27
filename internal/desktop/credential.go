@@ -327,6 +327,8 @@ func defaultCapabilities() model.Capabilities {
 	return model.Capabilities{
 		APIStyle: "v1 REST", CanCreateUser: true,
 		CanManageAPIKeys: true, CanManageACL: true,
+		// 版本相关的功能位先关着，探测到服务端版本后再打开：
+		// 否则连旧版服务端时会先亮出一排不支持的入口。
 	}
 }
 

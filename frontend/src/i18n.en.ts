@@ -2684,4 +2684,5 @@ export const EN: Record<string, Translation> = {
   '置顶这台设备': 'Pin this device',
   '置顶这个出口节点': 'Pin this exit node',
   '给设备加 cache-network-maps 后，重启时先用上次缓存的设备列表，控制面暂时连不上也能看到在线设备。': 'Give devices cache-network-maps to reuse the cached device list after a restart, so online devices remain visible while the control plane is unreachable.',
+  '当前服务端版本不支持 grants 与 nodeAttrs（需要 0.26 及以上），这两项不显示；原文里的内容仍原样保留。': 'This server version does not support grants or nodeAttrs (0.26 or later is required), so these two sections are hidden; existing content in the source is kept as is.',
 }

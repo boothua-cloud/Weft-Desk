@@ -597,6 +597,7 @@ func (c *HeadscaleCP) Probe() (model.Capabilities, error) {
 	if c.useV0() {
 		cap.APIStyle = "v0 API"
 	}
+	cap.ApplyServerVersion(cap.Version)
 	key := c.bearer()
 	if key == "" {
 		return cap, lang.Errf("未配置管理 API Key：在服务器上运行 `headscale api keys create`（0.29 及以前用 `headscale apikeys create`），把结果填到「管理 API Key」（不是节点注册用的 Auth Key）")

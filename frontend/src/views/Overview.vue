@@ -6,8 +6,11 @@ import TrafficChart from '../components/TrafficChart.vue'
 import { reloadTick } from '../bus'
 import { useEsc } from '../esc'
 import { duration, joinList, t } from '../i18n'
+import { serverFeatures } from '../serverFeatures'
 
 const props = defineProps<{ state: State | null }>()
+// 待批准、节点检查、客户端过旧这些提示只有 headscale 0.30+ 才有这些字段
+const features = computed(() => serverFeatures(props.state?.capabilities))
 const emit = defineEmits(['refresh', 'notify', 'navigate'])
 const apps = ref<AppBookmark[]>([])
 const audit = ref<AuditEvent[]>([])
@@ -151,38 +154,40 @@ const alerts = computed<Alert[]>(() => {
   const now = Date.now()
 
   // headscale 0.30：待批准设备、节点健康检查、客户端版本过旧
-  const pendingApproval = devices.value.filter(d => d.approved === false)
-  for (const d of pendingApproval) {
-    out.push({
-      id: 'approve-' + d.id, level: 'warn',
-      text: t('{name} 等待批准后才能加入网络', { name: d.name }),
-      sub: [d.user, d.hostname, d.os].filter(Boolean).join(' · '), page: 'devices', action: '去处理',
-    })
-  }
-  for (const d of devices.value) {
-    if (d.problems && d.problems.length) {
+  if (features.value.v030) {
+    const pendingApproval = devices.value.filter(d => d.approved === false)
+    for (const d of pendingApproval) {
       out.push({
-        id: 'problem-' + d.id, level: 'bad',
-        text: t('{name} 节点检查未通过', { name: d.name }),
-        sub: d.problems.join('、'), page: 'devices', action: '去处理',
+        id: 'approve-' + d.id, level: 'warn',
+        text: t('{name} 等待批准后才能加入网络', { name: d.name }),
+        sub: [d.user, d.hostname, d.os].filter(Boolean).join(' · '), page: 'devices', action: '去处理',
       })
     }
-  }
-  const oldClients = devices.value.filter(d => {
-    if (!d.clientVersion) return false
-    const v = d.clientVersion.replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map(x => parseInt(x, 10) || 0)
-    const min = [1, 86, 0]
-    for (let i = 0; i < 3; i++) {
-      if ((v[i] || 0) !== min[i]) return (v[i] || 0) < min[i]
+    for (const d of devices.value) {
+      if (d.problems && d.problems.length) {
+        out.push({
+          id: 'problem-' + d.id, level: 'bad',
+          text: t('{name} 节点检查未通过', { name: d.name }),
+          sub: d.problems.join('、'), page: 'devices', action: '去处理',
+        })
+      }
     }
-    return false
-  })
-  if (oldClients.length) {
-    out.push({
-      id: 'oldclient', level: 'warn',
-      text: t('{n} 台设备客户端低于 v1.86.0', { n: oldClients.length }),
-      sub: t('无法连接 headscale 0.30 及以上服务端，请尽快升级'), page: 'devices', action: '去处理',
+    const oldClients = devices.value.filter(d => {
+      if (!d.clientVersion) return false
+      const v = d.clientVersion.replace(/^v/i, '').split(/[.+-]/).slice(0, 3).map(x => parseInt(x, 10) || 0)
+      const min = [1, 86, 0]
+      for (let i = 0; i < 3; i++) {
+        if ((v[i] || 0) !== min[i]) return (v[i] || 0) < min[i]
+      }
+      return false
     })
+    if (oldClients.length) {
+      out.push({
+        id: 'oldclient', level: 'warn',
+        text: t('{n} 台设备客户端低于 v1.86.0', { n: oldClients.length }),
+        sub: t('无法连接 headscale 0.30 及以上服务端，请尽快升级'), page: 'devices', action: '去处理',
+      })
+    }
   }
 
   for (const d of devices.value) {

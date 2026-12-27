@@ -126,6 +126,12 @@ func (s *WeftService) ensureServerVersion() {
 		if v := strings.TrimSpace(cap.Version); v != "" && v != "未知版本" {
 			s.cap.Version = v
 		}
+		// API 形态和版本一起更新：界面靠这几个功能位决定展示哪些入口，
+		// 只填版本不填 apiStyle 会让 0.30 服务端的新功能一直藏着。
+		if cap.APIStyle != "" {
+			s.cap.APIStyle = cap.APIStyle
+		}
+		s.cap.ApplyServerVersion(s.cap.Version)
 	}()
 }
 

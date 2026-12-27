@@ -7,6 +7,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { reloadTick, pendingDeviceQuery } from '../bus'
 import { joinList, t } from '../i18n'
+import { serverFeatures } from '../serverFeatures'
 
 // bare：放进设置里时，页签由外面那排统一给，这里不再自己画一遍
 const props = defineProps<{ tab: string; state: State | null; bare?: boolean }>()
@@ -88,7 +89,7 @@ const deviceStat = computed(() => {
 const deviceSummary = computed(() => {
   const online = devices.value.filter(d => d.status === '在线').length
   const expired = devices.value.filter(d => d.status === '已过期').length
-  const pending = devices.value.filter(d => d.approved === false).length
+  const pending = isV0.value ? devices.value.filter(d => d.approved === false).length : 0
   return { online, expired, pending, offline: devices.value.length - online - expired }
 })
 // headscale 0.30 起要求客户端不低于 v1.86.0，低于它的设备连不上新服务端
@@ -102,9 +103,11 @@ function verLower(a: string, b: string): boolean {
   }
   return false
 }
-const outdatedDevices = computed(() => devices.value.filter(d => d.clientVersion && verLower(d.clientVersion, '1.86.0')))
-const upgradeable = computed(() => devices.value.filter(d => d.updateAvailable))
-const isV0 = computed(() => props.state?.capabilities?.apiStyle === 'v0 API')
+const isV0 = computed(() => serverFeatures(props.state?.capabilities).v030)
+const outdatedDevices = computed(() =>
+  isV0.value ? devices.value.filter(d => d.clientVersion && verLower(d.clientVersion, '1.86.0')) : [],
+)
+const upgradeable = computed(() => (isV0.value ? devices.value.filter(d => d.updateAvailable) : []))
 // headscale 节点健康检查的代码翻成人话，认不出的原样显示
 function problemText(p: string): string {
   const map: Record<string, string> = {
@@ -872,7 +875,7 @@ function splitList(v: string) {
               @click="keyword=''; statusFilter=''; userFilter=''; tagFilter=''">{{ t('清空条件') }}</button>
 
       <span v-if="tab === 'devices'" class="faint" style="margin-left:auto;font-size:11px">
-        {{ t('在线 {on} · 离线 {off} · 过期 {exp} · 共 {n} 台', { on: deviceSummary.online, off: deviceSummary.offline, exp: deviceSummary.expired, n: devices.length }) }}<template v-if="deviceSummary.pending"> · {{ t('待批准 {n}', { n: deviceSummary.pending }) }}</template><template v-if="upgradeable.length"> · {{ t('可升级 {n}', { n: upgradeable.length }) }}</template>
+        {{ t('在线 {on} · 离线 {off} · 过期 {exp} · 共 {n} 台', { on: deviceSummary.online, off: deviceSummary.offline, exp: deviceSummary.expired, n: devices.length }) }}<template v-if="isV0 && deviceSummary.pending"> · {{ t('待批准 {n}', { n: deviceSummary.pending }) }}</template><template v-if="isV0 && upgradeable.length"> · {{ t('可升级 {n}', { n: upgradeable.length }) }}</template>
       </span>
       <span v-else class="faint" style="margin-left:auto;font-size:11px">
         {{ t('{n} 条记录', { n: tab === 'keys' ? shownKeys.length : shownApiKeys.length }) }}
@@ -880,7 +883,7 @@ function splitList(v: string) {
     </div>
 
     <!-- 设备 -->
-    <div v-if="tab === 'devices' && outdatedDevices.length" class="notice warn" style="margin-bottom:10px;flex-shrink:0">
+    <div v-if="tab === 'devices' && isV0 && outdatedDevices.length" class="notice warn" style="margin-bottom:10px;flex-shrink:0">
       {{ t('{n} 台设备的客户端低于 v1.86.0，无法连接 headscale 0.30 及以上服务端，请尽快升级', { n: outdatedDevices.length }) }}
     </div>
     <div class="card table-scroll" style="padding:0;position:relative" v-if="tab === 'devices'">
@@ -903,11 +906,13 @@ function splitList(v: string) {
             </button></td>
             <td>
               <div class="cell-main">{{ d.name }}
-                <span v-if="d.approved === false" class="tag red">{{ t('待批准') }}</span>
-                <span v-if="d.updateAvailable" class="tag amber">{{ t('可升级') }}</span>
-                <span v-if="d.problems && d.problems.length" class="tag red" :title="d.problems.map(problemText).join('、')">{{ t('有异常') }}</span>
+                <template v-if="isV0">
+                  <span v-if="d.approved === false" class="tag red">{{ t('待批准') }}</span>
+                  <span v-if="d.updateAvailable" class="tag amber">{{ t('可升级') }}</span>
+                  <span v-if="d.problems && d.problems.length" class="tag red" :title="d.problems.map(problemText).join('、')">{{ t('有异常') }}</span>
+                </template>
               </div>
-              <div class="cell-sub">{{ d.registerMethod }} · {{ d.hostname }}<template v-if="d.clientVersion"> · {{ d.clientVersion }}</template></div>
+              <div class="cell-sub">{{ d.registerMethod }} · {{ d.hostname }}<template v-if="isV0 && d.clientVersion"> · {{ d.clientVersion }}</template></div>
             </td>
             <td>{{ d.user || '—' }}</td>
             <td class="mono" style="font-size:11px;line-height:1.5">
@@ -1140,25 +1145,25 @@ function splitList(v: string) {
         <template v-if="drawer === 'device' && sel">
           <div class="kv"><span>{{ t('节点 ID') }}</span><b class="mono">{{ sel.id }}</b></div>
           <div class="kv"><span>{{ t('主机名') }}</span><b>{{ sel.hostname || '—' }}</b></div>
-          <div class="kv"><span>{{ t('客户端版本') }}</span><b>{{ sel.clientVersion || '—' }}
-            <span v-if="sel.updateAvailable" class="tag amber" style="margin-left:5px">{{ t('可升级') }}</span></b></div>
-          <div v-if="sel.os" class="kv"><span>{{ t('系统') }}</span><b>{{ sel.os }}</b></div>
           <template v-if="isV0">
+            <div class="kv"><span>{{ t('客户端版本') }}</span><b>{{ sel.clientVersion || '—' }}
+              <span v-if="sel.updateAvailable" class="tag amber" style="margin-left:5px">{{ t('可升级') }}</span></b></div>
+            <div v-if="sel.os" class="kv"><span>{{ t('系统') }}</span><b>{{ sel.os }}</b></div>
             <div class="kv"><span>{{ t('设备批准') }}</span><b>
               <span class="tag" :class="sel.approved ? 'green' : 'amber'">{{ sel.approved ? t('已批准') : t('待批准') }}</span>
               <button class="btn ghost sm" style="margin-left:6px" :disabled="locked" @click="setApproval(!sel.approved)">
                 {{ sel.approved ? t('取消批准') : t('批准设备') }}
               </button>
             </b></div>
+            <div v-if="sel.problems && sel.problems.length" class="notice warn" style="margin-top:10px">
+              <b>{{ t('节点检查未通过') }}</b>
+              <div v-for="p in sel.problems" :key="p" style="margin-top:4px">· {{ problemText(p) }}</div>
+            </div>
+            <div v-if="sel.attributes && Object.keys(sel.attributes).length" class="field">
+              <label class="field-label">{{ t('节点属性') }}</label>
+              <div v-for="(v, k) in sel.attributes" :key="k" class="kv"><span class="mono">{{ k }}</span><b class="mono" style="font-size:10.5px">{{ v || '—' }}</b></div>
+            </div>
           </template>
-          <div v-if="sel.problems && sel.problems.length" class="notice warn" style="margin-top:10px">
-            <b>{{ t('节点检查未通过') }}</b>
-            <div v-for="p in sel.problems" :key="p" style="margin-top:4px">· {{ problemText(p) }}</div>
-          </div>
-          <div v-if="sel.attributes && Object.keys(sel.attributes).length" class="field">
-            <label class="field-label">{{ t('节点属性') }}</label>
-            <div v-for="(v, k) in sel.attributes" :key="k" class="kv"><span class="mono">{{ k }}</span><b class="mono" style="font-size:10.5px">{{ v || '—' }}</b></div>
-          </div>
           <div class="kv"><span>IP</span><b class="mono">{{ sel.ips?.join(', ') || sel.ip || '—' }}</b></div>
           <div class="kv"><span>{{ t('成员') }}</span><b>{{ sel.user || '—' }}</b></div>
           <div class="kv"><span>{{ t('注册方式') }}</span><b>{{ sel.registerMethod || '—' }}</b></div>

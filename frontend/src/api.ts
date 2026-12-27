@@ -34,6 +34,10 @@ export interface Capabilities {
   canManageACL: boolean
   canManageOAuth: boolean
   database: boolean
+  // headscale 0.30+：设备批准、远程更新客户端、服务端信息等
+  apiV0?: boolean
+  // headscale 0.26+：策略支持 grants 与 nodeAttrs
+  policyGrants?: boolean
   probeMessage: string
 }
 export interface PeerInfo {

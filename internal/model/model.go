@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -108,7 +109,60 @@ type Capabilities struct {
 	CanManageACL     bool   `json:"canManageACL"`
 	CanManageOAuth   bool   `json:"canManageOAuth"`
 	Database         bool   `json:"database"` // 服务端数据库连通性
-	ProbeMessage     string `json:"probeMessage"`
+	// APIv0 表示服务端是 headscale 0.30 及以上（提供 /api/headscale/v0）。
+	// 设备批准、远程更新客户端、节点健康检查、服务端信息都依赖它。
+	APIv0 bool `json:"apiV0"`
+	// PolicyGrants 表示服务端版本支持策略里的 grants 与 nodeAttrs（0.26 起）。
+	PolicyGrants bool   `json:"policyGrants"`
+	ProbeMessage string `json:"probeMessage"`
+}
+
+// ApplyServerVersion 按服务端版本和 API 形态填写功能位。
+// 界面据此决定展示哪些功能：旧版服务端不出现它不支持的入口。
+func (c *Capabilities) ApplyServerVersion(v string) {
+	if c.APIStyle == "v0 API" {
+		c.APIv0 = true
+	}
+	maj, min, ok := serverMajorMinor(v)
+	if ok {
+		if maj > 0 || min >= 30 {
+			c.APIv0 = true
+		}
+		if maj > 0 || min >= 26 {
+			c.PolicyGrants = true
+		}
+	}
+	// v0 是 0.30 起才有的，自然包含 grants / nodeAttrs
+	if c.APIv0 {
+		c.PolicyGrants = true
+	}
+}
+
+// serverMajorMinor 从 "0.30.0-beta.1" 这种版本串里取主、次版本号，认不出时 ok=false。
+func serverMajorMinor(v string) (maj, min int, ok bool) {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if v == "" || v == "未知版本" {
+		return 0, 0, false
+	}
+	parts := strings.SplitN(v, ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, false
+	}
+	a, err1 := strconv.Atoi(leadingDigits(parts[0]))
+	b, err2 := strconv.Atoi(leadingDigits(parts[1]))
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return a, b, true
+}
+
+// leadingDigits 取开头的数字：主版本号前面可能带别的标记，不是数字就算认不出。
+func leadingDigits(s string) string {
+	i := 0
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	return s[:i]
 }
 
 type State struct {
