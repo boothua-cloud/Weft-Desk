@@ -194,6 +194,34 @@ func (s *WeftService) SaveForward(ctx context.Context, raw string) error {
 	if r.Kind == "" {
 		r.Kind = "custom"
 	}
+	// 保存前先把本地端口的冲突都查出来：和别的规则撞了、或者被别的程序占了，
+	// 都在这里拦下，不要等 sync 起监听失败后才报。
+	if r.Enabled {
+		rules, _ := s.store.ListForwards()
+		for _, other := range rules {
+			if other.ID != r.ID && other.Enabled && other.LocalPort == r.LocalPort {
+				return lang.Errf("本地端口 %d 已被转发规则「%s」占用", r.LocalPort, other.Name)
+			}
+		}
+		s.mu.Lock()
+		on, bind := s.forwardOn, s.cfg.ForwardBind
+		s.mu.Unlock()
+		// 同一条规则同端口已经在监听时不能再试听，否则会把自己判成占用
+		ours := false
+		if on {
+			for _, other := range rules {
+				if other.ID == r.ID && other.Enabled && other.LocalPort == r.LocalPort {
+					ours = true
+					break
+				}
+			}
+		}
+		if !ours {
+			if err := checkPortFree(bind, r.LocalPort); err != nil {
+				return err
+			}
+		}
+	}
 	// 经过滤规则必须指向一台还在的服务器，否则连的永远是错的
 	viaName := ""
 	if r.ViaHostID != "" {
@@ -254,6 +282,23 @@ func (s *WeftService) SetForwardOptions(ctx context.Context, autoForward, socksE
 	}
 	if socksPort < 1 || socksPort > 65535 {
 		return lang.Errf("SOCKS5 端口必须是 1–65535")
+	}
+	if socksEnabled {
+		rules, _ := s.store.ListForwards()
+		for _, r := range rules {
+			if r.Enabled && r.LocalPort == socksPort {
+				return lang.Errf("SOCKS5 端口 %d 已被转发规则「%s」占用", socksPort, r.Name)
+			}
+		}
+		s.mu.Lock()
+		oldPort, oldSocks, oldOn, bind := s.cfg.SocksPort, s.cfg.SocksEnabled, s.forwardOn, s.cfg.ForwardBind
+		s.mu.Unlock()
+		// 之前就在听同一个端口的不试听：那正是自己
+		if oldPort != socksPort || !oldSocks || !oldOn {
+			if err := checkPortFree(bind, socksPort); err != nil {
+				return err
+			}
+		}
 	}
 	s.mu.Lock()
 	c := s.cfg
@@ -364,4 +409,15 @@ func (s *WeftService) TestPeer(ctx context.Context, host string, port int, via s
 	_ = conn.Close()
 	return lang.F("%s:%d 连接成功，耗时 %v（%s）",
 		host, port, time.Since(start).Round(time.Millisecond), label), nil
+}
+
+// checkPortFree 试听一下本地端口，确认没被别的进程占着。
+func checkPortFree(bind string, port int) error {
+	addr := net.JoinHostPort(netio.NormalizeBind(bind), strconv.Itoa(port))
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return lang.Errf("本地端口 %d 已被占用，先关掉占用它的程序或换一个端口", port)
+	}
+	_ = ln.Close()
+	return nil
 }

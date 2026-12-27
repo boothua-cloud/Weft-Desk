@@ -358,6 +358,8 @@ export interface AppBookmark {
   browser: boolean
   // 打开方式：window（应用内） / browser（浏览器标签）
   openMode: string
+  // 打开时自动启动的转发规则 id，空表示不启动
+  forwardId?: string
   updatedAt: string
   // 最近一次打开的时间，只在本机有意义，不参与同步
   lastOpen: string
@@ -744,6 +746,8 @@ export const api = {
   exportDiag: (): Promise<string> => WeftService.ExportDiagBundle(),
   testPeer: (host: string, port: number, via: string) => WeftService.TestPeer(host, port, via),
   diagnose: (ip: string, port: number) => parse<DiagReport>((WeftService as any).Diagnose(ip, port)),
+  // 按自由输入的目标检查可达性：设备名 / 100.x / 带端口 / 应用地址
+  probeTarget: (target: string) => parse<DiagReport>((WeftService as any).DiagnoseTarget(target)),
   selfCheck: () => parse<SelfReport>((WeftService as any).SelfCheck()),
   peerPorts: () => parse<PeerPort[]>((WeftService as any).PeerPorts()),
   // 单次 disco 探测，给延迟曲线用。失败也走返回值（ms = -1），不抛错
@@ -765,6 +769,8 @@ export const api = {
   setDeviceTags: (id: string, tags: string) => WeftService.SetDeviceTags(id, tags),
   expireDevice: (id: string) => WeftService.ExpireDevice(id),
   disableDeviceExpiry: (id: string) => WeftService.DisableDeviceExpiry(id),
+  setDeviceExpiry: (id: string, days: number) => WeftService.SetDeviceExpiry(id, days),
+  moveDevice: (id: string, user: string) => WeftService.MoveDevice(id, user),
   approveRoutes: (id: string, name: string, routes: string) => WeftService.ApproveRoutes(id, name, routes),
   updateDeviceClient: (id: string) => parse<string>(WeftService.UpdateDeviceClient(id)),
   setDeviceApproval: (id: string, approved: boolean) => WeftService.SetDeviceApproval(id, approved),
@@ -796,6 +802,8 @@ export const api = {
 
   // 授权 Key
   authKeys: () => parse<Cached<AuthKey>>(WeftService.ListAuthKeys()),
+  authKeyNotes: () => parse<Record<string, string>>(WeftService.AuthKeyNotes()),
+  setAuthKeyNote: (id: string, note: string) => WeftService.SetAuthKeyNote(id, note),
   createAuthKey: (user: string, reusable: boolean, ephemeral: boolean, days: number, tags: string) =>
     WeftService.CreateAuthKey(user, reusable, ephemeral, days, tags),
   expireAuthKey: (id: string) => WeftService.ExpireAuthKey(id),

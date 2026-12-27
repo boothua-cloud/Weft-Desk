@@ -113,6 +113,31 @@ func (s *WeftService) CreateAuthKey(ctx context.Context, user string, reusable, 
 	return key, nil
 }
 
+// AuthKeyNotes 返回本地存的授权 Key 备注，键是 Key 的 ID。
+// headscale 不记这把 Key 给了谁，备注只存在本机。
+func (s *WeftService) AuthKeyNotes(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	notes, err := s.store.ListKV("authkey_note:")
+	if err != nil {
+		return "", err
+	}
+	return wrapOne(notes)
+}
+
+// SetAuthKeyNote 写一把授权 Key 的备注；传空串就是删掉备注。
+func (s *WeftService) SetAuthKeyNote(ctx context.Context, id, note string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	note = strings.TrimSpace(note)
+	if len([]rune(note)) > 120 {
+		return lang.E("备注最多 120 个字")
+	}
+	return s.store.SetKV("authkey_note:"+id, note)
+}
+
 func (s *WeftService) ExpireAuthKey(ctx context.Context, id string) error {
 	if !s.callerAllowed(ctx) {
 		return errNotMainWindow

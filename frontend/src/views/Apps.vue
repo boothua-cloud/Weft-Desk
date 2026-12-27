@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { api, type State, type AppBookmark, type IconFailure, type ScanHost, type ScanOpen, type ScanView } from '../api'
+import { api, type State, type AppBookmark, type ForwardRule, type IconFailure, type ScanHost, type ScanOpen, type ScanView } from '../api'
 import { useEsc } from '../esc'
 import Pick from '../components/Pick.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -24,7 +24,21 @@ const groups = computed(() => {
 })
 const drawer = ref(false)
 const { root: drawerRoot } = useEsc(() => { drawer.value = false })
-const form = ref<AppBookmark>({ id: '', name: '', url: '', group: t('常用'), icon: '#0F6E56', iconData: '', iconError: '', browser: false, openMode: 'window', updatedAt: '', lastOpen: '' })
+const form = ref<AppBookmark>({ id: '', name: '', url: '', group: t('常用'), icon: '#0F6E56', iconData: '', iconError: '', browser: false, openMode: 'window', forwardId: '', updatedAt: '', lastOpen: '' })
+// 转发规则清单：书签可以绑一条，打开时先把它启起来
+const forwardRules = ref<ForwardRule[]>([])
+const forwardOptions = computed(() => [
+  { value: '', label: t('不自动启动') },
+  ...forwardRules.value.map((r) => ({ value: r.id, label: `${r.name} · ${r.localPort} → ${r.targetPort}` })),
+])
+// Pick 要 string，而 forwardId 是可选的：包一层，空值给空串
+const forwardModel = computed({
+  get: () => form.value.forwardId ?? '',
+  set: (v: string) => { form.value.forwardId = v },
+})
+async function loadForwardRules() {
+  try { forwardRules.value = (await api.forwards()).rules ?? [] } catch { /* 取不到就只显示「不自动启动」 */ }
+}
 // 记下进抽屉时的地址：保存后只有「新建」或「地址变了」才重新抓图标，
 // 改个名字就重新抓一遍，等于每次编辑都多等几秒
 const editingUrl = ref('')
@@ -155,15 +169,16 @@ async function load() {
   try { apps.value = await api.apps() }
   catch (err: any) { emit('notify', t('读取应用失败：') + (err?.message ?? err)) }
 }
-onMounted(load)
+onMounted(() => { void load(); void loadForwardRules() })
 watch(reloadTick, load)
 
 function openForm(a?: AppBookmark) {
   form.value = a
     ? { ...a }
-    : { id: '', name: '', url: '', group: t('常用'), icon: colors[0], iconData: '', iconError: '', browser: false, openMode: 'window', updatedAt: '', lastOpen: '' }
+    : { id: '', name: '', url: '', group: t('常用'), icon: colors[0], iconData: '', iconError: '', browser: false, openMode: 'window', forwardId: '', updatedAt: '', lastOpen: '' }
   editingUrl.value = a?.url ?? ''
   drawer.value = true
+  void loadForwardRules()
 }
 async function submit() {
   if (!form.value.name || !form.value.url) {
@@ -513,6 +528,11 @@ function openLabel(a: AppBookmark) {
               </span>
             </button>
           </div>
+        </div>
+        <div class="field">
+          <label class="field-label">{{ t('打开时自动启动转发') }}</label>
+          <Pick v-model="forwardModel" :options="forwardOptions" />
+          <div class="faint" style="font-size:10.5px;margin-top:5px">{{ t('适合数据库、管理后台这类要先建隧道的应用') }}</div>
         </div>
         <div class="field"><label class="field-label">{{ t('分组') }}</label><input class="input" v-model="form.group" :placeholder="t('常用')" /></div>
         <div class="field">

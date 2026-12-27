@@ -5,6 +5,7 @@ package engine
 import (
 	"errors"
 	"log"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -92,11 +93,13 @@ func ReleaseSingleInstance() {
 // 让第二个实例把第一个实例的窗口叫出来，这条路永远留着。
 const showWindowPipe = `\\.\pipe\WeftDesk.ShowWindow`
 
-// ServeShowRequests 在当前实例里守着管道，每收到一次连接就把窗口叫出来。
+// ServeShowRequests 在当前实例里守着管道：收到 "show" 就把窗口叫出来，
+// 收到 weft:// 链接就交给 onURL 去打开。
 //
 // 管道给 Everyone 完全访问：普通实例要能唤醒管理员实例，反过来也一样。
-// 这里只做「显示窗口」一件事，能被同机任意用户触发，没有其他副作用。
-func ServeShowRequests(onShow func()) {
+// 只做「显示窗口」和「打开 weft:// 链接」两件事，能被同机任意用户触发，
+// 没有其他副作用。
+func ServeShowRequests(onShow func(), onURL func(string)) {
 	if onShow == nil {
 		return
 	}
@@ -124,11 +127,17 @@ func ServeShowRequests(onShow func()) {
 				continue
 			}
 
-			var buf [16]byte
+			var buf [2048]byte
 			var n uint32
 			_ = windows.ReadFile(h, buf[:], &n, nil)
 			_ = windows.DisconnectNamedPipe(h)
 			_ = windows.CloseHandle(h)
+			msg := strings.TrimSpace(string(buf[:n]))
+			if strings.HasPrefix(strings.ToLower(msg), "weft://") && onURL != nil {
+				log.Printf("[boot] 收到另一个实例转来的链接")
+				onURL(msg)
+				continue
+			}
 			log.Printf("[boot] 收到另一个实例的唤醒请求")
 			onShow()
 		}
@@ -138,6 +147,17 @@ func ServeShowRequests(onShow func()) {
 // NotifyExistingInstance 让已经跑着的那个实例把窗口显示出来。
 // 返回 false 表示连不上（对方是旧版本，或者管道还没就绪），调用方退回弹窗提示。
 func NotifyExistingInstance() bool {
+	return SendToExistingInstance("show")
+}
+
+// SendToExistingInstance 把一条短消息（"show" 或 weft:// 链接）交给已经跑着的实例。
+func SendToExistingInstance(msg string) bool {
+	if msg == "" {
+		msg = "show"
+	}
+	if len(msg) > 2000 {
+		return false
+	}
 	h, err := windows.CreateFile(
 		windows.StringToUTF16Ptr(showWindowPipe),
 		windows.GENERIC_WRITE,
@@ -148,7 +168,7 @@ func NotifyExistingInstance() bool {
 	}
 	defer windows.CloseHandle(h)
 	var n uint32
-	return windows.WriteFile(h, []byte("show"), &n, nil) == nil
+	return windows.WriteFile(h, []byte(msg), &n, nil) == nil
 }
 
 // NotifyExistingInstanceWithin 给唤醒加一个上限：对方主线程卡住时不能让新进程干等着。

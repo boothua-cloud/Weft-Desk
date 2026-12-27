@@ -124,6 +124,131 @@ func diagTargets() []engine.DiagTarget {
 	return out
 }
 
+// DiagnoseTarget 按自由输入的目标做一次可达性检查：设备名、100.x、或带上端口，
+// 也可以直接贴一个应用地址。只是把输入解析成 IP + 端口，检查本身仍走 Diagnose。
+func (s *WeftService) DiagnoseTarget(ctx context.Context, target string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	host, port, ok := splitDiagTarget(target)
+	if !ok {
+		return "", lang.E("填设备名或 100.x 地址，可以带端口，例如 ubuntu:8080")
+	}
+	addr, err := s.resolveDiagHost(ctx, host)
+	if err != nil {
+		return "", err
+	}
+	return s.Diagnose(ctx, addr.String(), port)
+}
+
+// splitDiagTarget 把「设备名 / 100.x / 设备名:端口 / 应用地址」拆成主机和端口。
+// 不写端口按 22 算，和「临时端口」的默认保持一致。
+func splitDiagTarget(raw string) (string, int, bool) {
+	t := strings.TrimSpace(raw)
+	if t == "" {
+		return "", 0, false
+	}
+	// 贴的是应用地址就按浏览器实际连的端口算
+	if strings.Contains(t, "://") {
+		u, err := url.Parse(t)
+		if err != nil || u.Host == "" {
+			return "", 0, false
+		}
+		port := 443
+		if u.Scheme == "http" {
+			port = 80
+		}
+		if ps := u.Port(); ps != "" {
+			n, err := strconv.Atoi(ps)
+			if err != nil || n <= 0 || n > 65535 {
+				return "", 0, false
+			}
+			port = n
+		}
+		return u.Hostname(), port, u.Hostname() != ""
+	}
+	if a, err := netip.ParseAddr(t); err == nil {
+		return a.String(), 22, true
+	}
+	if h, ps, err := net.SplitHostPort(t); err == nil {
+		n, err := strconv.Atoi(ps)
+		if err != nil || n <= 0 || n > 65535 {
+			return "", 0, false
+		}
+		return strings.Trim(h, "[]"), n, true
+	}
+	// 没写端口的主机名；带空格、斜杠的多半是没贴全的地址
+	if !strings.ContainsAny(t, " \t/") {
+		return t, 22, true
+	}
+	return "", 0, false
+}
+
+// resolveDiagHost 把主机名换成 100.x：先查对端列表（名字或短名），
+// 再用系统解析兜底（MagicDNS 的正向解析走隧道）。优先取 tailnet 地址。
+func (s *WeftService) resolveDiagHost(ctx context.Context, host string) (netip.Addr, error) {
+	if a, err := netip.ParseAddr(host); err == nil {
+		return a.Unmap(), nil
+	}
+	short := host
+	if i := strings.IndexByte(short, '.'); i > 0 {
+		short = short[:i]
+	}
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng != nil {
+		if pr, ok := eng.(interface{ Peers() []model.PeerInfo }); ok {
+			var match netip.Addr
+			for _, p := range pr.Peers() {
+				if p.IP == "" {
+					continue
+				}
+				a, err := netip.ParseAddr(p.IP)
+				if err != nil {
+					continue
+				}
+				if strings.EqualFold(p.Name, host) {
+					match = a.Unmap()
+					break
+				}
+				if !match.IsValid() && (strings.EqualFold(p.Name, short) || strings.EqualFold(strings.Split(p.Name, ".")[0], short)) {
+					match = a.Unmap()
+				}
+			}
+			if match.IsValid() {
+				return match, nil
+			}
+		}
+	}
+	lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if ips, err := net.DefaultResolver.LookupNetIP(lctx, "ip", host); err == nil && len(ips) > 0 {
+		var first netip.Addr
+		for _, a := range ips {
+			a = a.Unmap()
+			if inTailnetAddr(a) {
+				return a, nil
+			}
+			if !first.IsValid() {
+				first = a
+			}
+		}
+		if first.IsValid() {
+			return first, nil
+		}
+	}
+	return netip.Addr{}, lang.Errf("找不到设备 %q，检查名字是否写对，或改用它的 100.x 地址", host)
+}
+
+// inTailnetAddr 判断地址是否落在 tailnet 常用的两段：100.64.0.0/10 与 fd7a:115c:a1e0::/48。
+func inTailnetAddr(a netip.Addr) bool {
+	if a.Is4() {
+		return netip.MustParsePrefix("100.64.0.0/10").Contains(a)
+	}
+	return netip.MustParsePrefix("fd7a:115c:a1e0::/48").Contains(a)
+}
+
 // ---------- 界面诊断 ----------
 
 // Diagnose 实测一台设备：链路、ACL 放行、目标端口。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
@@ -98,6 +99,37 @@ func (s *WeftService) ExpireDevice(ctx context.Context, id string) error {
 		return err
 	}
 	s.audit("设备登出", id, nil)
+	return nil
+}
+
+// SetDeviceExpiry 把设备密钥的到期时间设成 days 天后。days 只接受 1 到 3650，
+// 传 0 或负数由调用方改用 DisableDeviceExpiry。
+func (s *WeftService) SetDeviceExpiry(ctx context.Context, id string, days int) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	if days <= 0 || days > 3650 {
+		return lang.Errf("到期天数要在 1 到 3650 之间：%d", days)
+	}
+	until := time.Now().AddDate(0, 0, days)
+	if err := s.cp.SetDeviceExpiry(id, until); err != nil {
+		s.audit("设置设备到期", fmt.Sprintf("%s %d 天后", id, days), err)
+		return err
+	}
+	s.audit("设置设备到期", fmt.Sprintf("%s %d 天后", id, days), nil)
+	return nil
+}
+
+// MoveDevice 把设备迁移到另一个成员。user 传成员的数字 ID。
+func (s *WeftService) MoveDevice(ctx context.Context, id, user string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	if err := s.cp.MoveDevice(id, user); err != nil {
+		s.audit("迁移设备", id+" → 成员 "+user, err)
+		return err
+	}
+	s.audit("迁移设备", id+" → 成员 "+user, nil)
 	return nil
 }
 

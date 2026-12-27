@@ -563,7 +563,9 @@ function maybeProbe(next: State) {
 watch(page, (p) => {
   if (p === 'overview' && state.value?.connected) requestProbe(true)
 })
-async function refresh() {
+// 失败时返回 false，由轮询循环决定退避；提示 30 秒内只说一次，断网时别刷屏
+let lastRefreshErrAt = 0
+async function refresh(): Promise<boolean> {
   try {
     const next = await api.state()
     const prev = state.value
@@ -571,7 +573,14 @@ async function refresh() {
     if (next?.platform) setPlatform(next.platform)
     if (prev) announceNetwork(prev, next)
     maybeProbe(next)
-  } catch (e: any) { notify(t('读取状态失败：{e}', { e: e?.message ?? e })) }
+    return true
+  } catch (e: any) {
+    if (Date.now() - lastRefreshErrAt > 30000) {
+      lastRefreshErrAt = Date.now()
+      notify(t('读取状态失败：{e}', { e: e?.message ?? e }))
+    }
+    return false
+  }
 }
 const spinning = ref(false)
 // 刷完之后打个勾。状态本来就每 3 秒轮询一次，点一下看不出区别，
@@ -612,12 +621,13 @@ const syncAsk = ref<SyncRequest | null>(null)
 const syncAskBusy = ref(false)
 let syncTimer: number | undefined
 
-async function pollSyncInbox() {
-  if (syncAsk.value) return
+async function pollSyncInbox(): Promise<boolean> {
+  if (syncAsk.value) return true
   try {
     const list = await api.syncInbox()
     if (list.length) syncAsk.value = list[0]
-  } catch { /* 隧道没起来时读不到，下一轮再说 */ }
+    return true
+  } catch { /* 隧道没起来时读不到，下一轮再说 */ return false }
 }
 
 async function answerSync(allow: boolean) {
@@ -643,12 +653,65 @@ async function answerSync(allow: boolean) {
 const fileAsk = ref<FileRequest | null>(null)
 const fileAskBusy = ref(false)
 
-async function pollFileInbox() {
-  if (fileAsk.value) return
+async function pollFileInbox(): Promise<boolean> {
+  if (fileAsk.value) return true
   try {
     const list = await api.fileXferInbox()
     if (list.length) fileAsk.value = list[0]
-  } catch { /* 隧道没起来时读不到，下一轮再说 */ }
+    return true
+  } catch { /* 隧道没起来时读不到，下一轮再说 */ return false }
+}
+
+// ---------- 自适应轮询 ----------
+// 前台每 3 秒一轮；窗口切到后台降到 15 秒，连续失败逐次翻倍最长 30 秒。
+// 切回前台立刻补一轮，后台期间不再空转请求。
+const POLL_BASE = 3000
+const POLL_HIDDEN = 15000
+const POLL_MAX = 30000
+let refreshFails = 0
+let inboxFails = 0
+let refreshPending = false
+let pollStopped = false
+
+function nextPollDelay(base: number, fails: number) {
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return POLL_HIDDEN
+  if (fails <= 0) return base
+  return Math.min(POLL_MAX, base * Math.pow(2, Math.min(fails, 4)))
+}
+async function refreshTick() {
+  if (pollStopped) return
+  if (!refreshPending) {
+    refreshPending = true
+    const ok = await refresh()
+    refreshPending = false
+    refreshFails = ok ? 0 : refreshFails + 1
+  }
+  if (pollStopped) return
+  pollTimer = window.setTimeout(refreshTick, nextPollDelay(POLL_BASE, refreshFails))
+}
+async function inboxTick() {
+  if (pollStopped) return
+  const [a, b] = await Promise.all([pollSyncInbox(), pollFileInbox()])
+  inboxFails = a && b ? 0 : inboxFails + 1
+  if (pollStopped) return
+  syncTimer = window.setTimeout(inboxTick, nextPollDelay(POLL_BASE, inboxFails))
+}
+function startPoll() {
+  pollStopped = false
+  window.clearTimeout(pollTimer)
+  window.clearTimeout(syncTimer)
+  pollTimer = window.setTimeout(refreshTick, nextPollDelay(POLL_BASE, 0))
+  syncTimer = window.setTimeout(inboxTick, nextPollDelay(POLL_BASE, 0))
+}
+function onVisibility() {
+  if (pollStopped) return
+  window.clearTimeout(pollTimer)
+  window.clearTimeout(syncTimer)
+  const active = document.visibilityState === 'visible'
+  if (active) { refreshFails = 0; inboxFails = 0 }
+  const delay = active ? 50 : POLL_HIDDEN
+  pollTimer = window.setTimeout(refreshTick, delay)
+  syncTimer = window.setTimeout(inboxTick, delay)
 }
 
 async function answerFile(allow: boolean) {
@@ -761,7 +824,8 @@ onMounted(async () => {
       notify(t('{peer} 传来了{what}', { peer: d?.peer || t('对方设备'), what }))
     })
   } catch { /* 忽略 */ }
-  syncTimer = window.setInterval(() => { pollSyncInbox(); pollFileInbox() }, 3000)
+  document.addEventListener('visibilitychange', onVisibility)
+  startPoll()
 
   // 窗口此刻还是隐藏的：先把窗口叫出来，#boot 已在 DOM 里，第一帧就是启动动画，
   // 用户看不到 WebView 加载期间那块没有任何内容的底色。
@@ -775,7 +839,6 @@ onMounted(async () => {
   loadProfiles()
   window.addEventListener('weft:profiles-changed', loadProfiles)
   const first = refresh()
-  pollTimer = window.setInterval(refresh, 3000)
   await Promise.race([first, new Promise((r) => window.setTimeout(r, 2500))])
   // 状态到手之后才知道该不该问：没配过的新机器才弹向导
   maybeSetup()
@@ -805,8 +868,10 @@ onUnmounted(() => {
   try { offFileAsk?.() } catch { /* 忽略 */ }
   try { offFileIn?.() } catch { /* 忽略 */ }
   try { offData?.() } catch { /* 忽略 */ }
-  window.clearInterval(pollTimer)
-  window.clearInterval(syncTimer)
+  pollStopped = true
+  document.removeEventListener('visibilitychange', onVisibility)
+  window.clearTimeout(pollTimer)
+  window.clearTimeout(syncTimer)
   window.clearTimeout(refreshFlash)
   offNavigate?.()
 })

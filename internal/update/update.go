@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"hash"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -877,10 +877,25 @@ func linuxPrefersRPM() bool {
 
 // downloadFile 下载并落到 dst。wantDigest 是发布方给的 `sha256:...`，
 // 非空就必须比对通过；为空只能按字节数判断，调用方需要自己决定敢不敢执行。
+// 同目录下的 `<dst>.part` 是上次没下完的残包：在的话带 Range 续传，
+// 传完并校验通过后才改名成 dst。中断时保留残包，下次接着下。
 func downloadFile(ctx context.Context, url, dst string, size int64, wantDigest string, onProgress func(written, total int64, rate float64)) error {
+	tmp := dst + ".part"
+	have := int64(0)
+	if st, err := os.Stat(tmp); err == nil && st.Size() > 0 {
+		have = st.Size()
+		// 残包已经不比目标小：不是同一个版本或已损坏，丢掉重下
+		if size > 0 && have >= size {
+			_ = os.Remove(tmp)
+			have = 0
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
+	}
+	if have > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", have))
 	}
 	client := &http.Client{Timeout: 15 * time.Minute}
 	resp, err := client.Do(req)
@@ -888,47 +903,79 @@ func downloadFile(ctx context.Context, url, dst string, size int64, wantDigest s
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+		// 服务端没按 Range 返回（不支持或文件变了）：从头写
+		have = 0
+	case http.StatusPartialContent:
+		// 206 才说明服务端接了续传
+	default:
 		return lang.Errf("下载失败：HTTP %d", resp.StatusCode)
 	}
-	if size == 0 {
-		size = resp.ContentLength
+	if size == 0 && resp.ContentLength >= 0 {
+		size = have + resp.ContentLength
 	}
-	tmp := dst + ".part"
-	f, err := os.Create(tmp)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
 	}
-	var h hash.Hash
-	var out io.Writer = f
-	if wantDigest != "" {
-		h = sha256.New()
-		out = io.MultiWriter(f, h)
+	if err := f.Truncate(have); err != nil {
+		_ = f.Close()
+		return err
 	}
-	written, err := copyWithProgress(ctx, out, resp.Body, size, onProgress)
+	if _, err := f.Seek(have, io.SeekStart); err != nil {
+		_ = f.Close()
+		return err
+	}
+	progress := onProgress
+	if progress != nil {
+		if have > 0 {
+			progress(have, size, 0)
+			base := have
+			progress = func(n, total int64, rate float64) { onProgress(base+n, total, rate) }
+		}
+	}
+	n, err := copyWithProgress(ctx, f, resp.Body, size, progress)
 	cerr := f.Close()
 	if err != nil {
-		_ = os.Remove(tmp)
+		// 网络断了或主动取消：残包留着，下次续传
 		return err
 	}
 	if cerr != nil {
-		_ = os.Remove(tmp)
 		return cerr
 	}
-	if size > 0 && written != size {
-		_ = os.Remove(tmp)
-		return lang.Errf("下载不完整：%d/%d 字节", written, size)
+	total := have + n
+	if size > 0 && total != size {
+		return lang.Errf("下载不完整：%d/%d 字节", total, size)
 	}
-	if h != nil {
-		got := "sha256:" + hex.EncodeToString(h.Sum(nil))
+	if strings.TrimSpace(wantDigest) != "" {
+		got, herr := fileSHA256(tmp)
+		if herr != nil {
+			return herr
+		}
 		if !strings.EqualFold(got, strings.TrimSpace(wantDigest)) {
 			_ = os.Remove(tmp)
 			return lang.Errf("安装包校验不通过，已丢弃：发布方 %s，实际 %s", wantDigest, got)
 		}
 	} else {
-		log.Printf("[update] 发布信息里没有 sha256，只能按大小校验（%d 字节）", written)
+		log.Printf("[update] 发布信息里没有 sha256，只能按大小校验（%d 字节）", total)
 	}
 	return os.Rename(tmp, dst)
+}
+
+// fileSHA256 算整个文件的摘要。续传时前面的字节是上一次写的，
+// 所以传完统一从磁盘读一遍，不接着旧哈希流算。
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func copyWithProgress(ctx context.Context, dst io.Writer, src io.Reader, total int64, onProgress func(written, total int64, rate float64)) (int64, error) {

@@ -30,7 +30,7 @@ const cacheInfo = ref<{ updatedAt: string; error?: string } | null>(null)
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
 
 // 抽屉：新建 Key / 设备详情 / 注册设备 / 批准认证 / 新建 API Key
-type Drawer = '' | 'key' | 'device' | 'register' | 'auth' | 'apikey' | 'debug' | 'user' | 'useredit'
+type Drawer = '' | 'key' | 'device' | 'register' | 'auth' | 'apikey' | 'debug' | 'user' | 'useredit' | 'keynote'
 const drawer = ref<Drawer>('')
 const generated = ref('')
 const newUser = ref('')
@@ -44,6 +44,13 @@ const reg = ref({ user: '', key: '' })
 const auth = ref({ user: '', authID: '' })
 const debugForm = ref({ user: '', key: '', name: '', routes: '' })
 const apiKeyForm = ref({ days: 90 })
+// 授权 Key 的备注存在本机；headscale 不记这把 Key 给了谁
+const keyNotes = ref<Record<string, string>>({})
+const noteKey = ref<AuthKey | null>(null)
+const noteText = ref('')
+const expiryDays = ref(30)
+const moveTo = ref('')
+const expiryChoices = computed(() => [7, 30, 90, 180, 365].map((d) => ({ value: d, label: d + t(' 天') })))
 
 const userOptions = computed(() => users.value.map((u) => ({ value: u.name, label: u.rawName || u.name })))
 const statusOptions = computed(() => {
@@ -127,6 +134,16 @@ function problemText(p: string): string {
 function statOf(u: User) {
   return deviceStat.value.get(u.rawName || u.name) ?? { total: 0, online: 0 }
 }
+// 成员名下设备里最近的一次在线时间，没有设备或都没上线就留空
+function lastActiveOf(u: User): string {
+  const who = u.rawName || u.name
+  let best = ''
+  for (const d of devices.value) {
+    if ((d.user || '') !== who) continue
+    if (d.lastSeen && d.lastSeen > best) best = d.lastSeen
+  }
+  return best
+}
 const allTags = computed(() => {
   const set = new Set<string>()
   devices.value.forEach(d => splitList(d.tags).forEach(t => set.add(t)))
@@ -179,6 +196,7 @@ async function load() {
     else if (props.tab === 'keys') {
       const r = await api.authKeys(); keys.value = r.items; noteCache(r)
       if (!users.value.length) users.value = (await api.users()).items
+      try { keyNotes.value = (await api.authKeyNotes()) ?? {} } catch { /* 备注只在本机，读不到就先空着 */ }
     } else {
       const r = await api.apiKeys(); apiKeys.value = r.items; noteCache(r)
     }
@@ -249,6 +267,7 @@ function openDevice(d: Device) {
     expiry: d.expiry,
   }
   checkedRoutes.value = new Set(splitList(d.approvedRoutes || ''))
+  moveTo.value = users.value.find(u => (u.rawName || u.name) === (d.user || ''))?.name ?? ''
   drawer.value = 'device'
 }
 
@@ -302,6 +321,43 @@ async function cancelExpiry() {
   await run(t('取消到期'), async () => {
     await api.disableDeviceExpiry(sel.value!.id)
     await refreshSel()
+  })
+}
+
+// 把到期时间设到 N 天后。headscale 的批量接口只有「立即到期 / 取消到期」，
+// 单台设未来时间走同一个 expire 接口带 expiry 参数。
+async function setExpiry() {
+  if (!sel.value) return
+  const days = expiryDays.value || 30
+  await run(t('设置有效期'), async () => {
+    await api.setDeviceExpiry(sel.value!.id, days)
+    await refreshSel()
+  })
+}
+async function renewDev() {
+  if (!sel.value) return
+  await run(t('续 30 天'), async () => {
+    await api.setDeviceExpiry(sel.value!.id, 30)
+    await refreshSel()
+  })
+}
+function moveDevice() {
+  if (!sel.value) return
+  const d = sel.value
+  const target = users.value.find(u => u.name === moveTo.value)
+  if (!target) return
+  askConfirm({
+    title: t('把设备迁移到 {user}？', { user: target.rawName || target.name }),
+    desc: t('{name}\n设备的归属会改到新成员名下，ACL 里按成员写的规则会跟着变。', { name: d.givenName || d.name || d.id }),
+    ok: t('迁移'),
+    action: async () => {
+      try {
+        await api.moveDevice(d.id, target.id)
+        emit('notify', t('已迁移'))
+        await refreshSel()
+        await load()
+      } catch (err: any) { emit('notify', t('迁移失败：') + (err?.message ?? err)) }
+    },
   })
 }
 async function updateClient() {
@@ -480,6 +536,24 @@ function deleteKey(k: AuthKey) {
       } catch (err: any) { emit('notify', t('删除失败：') + (err?.message ?? err)) }
     },
   })
+}
+
+function openKeyNote(k: AuthKey) {
+  noteKey.value = k
+  noteText.value = keyNotes.value[k.id] || ''
+  drawer.value = 'keynote'
+}
+async function saveKeyNote() {
+  if (!noteKey.value) return
+  busy.value = true
+  try {
+    const v = noteText.value.trim()
+    await api.setAuthKeyNote(noteKey.value.id, v)
+    keyNotes.value = { ...keyNotes.value, [noteKey.value.id]: v }
+    drawer.value = ''
+    emit('notify', t('备注已保存'))
+  } catch (err: any) { emit('notify', t('保存失败：') + (err?.message ?? err)) }
+  finally { busy.value = false }
 }
 
 // ---------- API Key ----------
@@ -821,6 +895,20 @@ async function copyKey() {
   try { await api.clipboardWrite(generated.value); emit('notify', t('已复制')) }
   catch { emit('notify', t('复制失败，请手动选中')) }
 }
+// 建完 Key 顺手拼一段接入说明，直接发给对方就能照着填
+function inviteText(): string {
+  const url = props.state?.controlPlane || ''
+  return [
+    t('云栈接入信息'),
+    t('服务端地址：') + url,
+    t('授权 Key：') + generated.value,
+    t('在客户端「设置 → 连接」里填这两项即可接入。'),
+  ].join('\n')
+}
+async function copyInvite() {
+  try { await api.clipboardWrite(inviteText()); emit('notify', t('接入说明已复制，直接发给对方即可')) }
+  catch { emit('notify', t('复制失败，请手动选中')) }
+}
 function statusTag(s: string) {
   if (s === '在线' || s === '有效' || s === '正常') return 'green'
   if (s === '待授权' || s === '已使用') return 'amber'
@@ -984,7 +1072,7 @@ function splitList(v: string) {
                    stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.3 4.9 8.8 9.6 3.4"/></svg>
             </button></th>
             <th style="width:24%">{{ t('成员 / 命名空间') }}</th><th>{{ t('显示名称') }}</th><th>{{ t('邮箱') }}</th>
-            <th style="width:100px">{{ t('设备') }}</th><th>{{ t('创建时间') }}</th><th style="width:150px"></th>
+            <th style="width:100px">{{ t('设备') }}</th><th>{{ t('最后活跃') }}</th><th>{{ t('创建时间') }}</th><th style="width:150px"></th>
           </tr></thead>
           <tbody>
             <tr v-for="u in users" :key="u.id" :class="{ 'picked-row': picked.has(u.id) }">
@@ -1007,6 +1095,7 @@ function splitList(v: string) {
                 </button>
                 <span v-else class="faint">0</span>
               </td>
+              <td>{{ lastActiveOf(u) || '—' }}</td>
               <td>{{ u.createdAt || '—' }}</td>
               <td class="row" style="justify-content:flex-end">
                 <template v-if="editingUser === u.id">
@@ -1019,7 +1108,7 @@ function splitList(v: string) {
                 </template>
               </td>
             </tr>
-            <tr v-if="!users.length"><td colspan="7">
+            <tr v-if="!users.length"><td colspan="8">
               <div class="empty-state">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="12" cy="8" r="3.2"/><path d="M5 19c1.2-3.2 3.8-4.6 7-4.6s5.8 1.4 7 4.6"/></svg>
                 <b>{{ t('还没有成员') }}</b>
@@ -1046,7 +1135,7 @@ function splitList(v: string) {
             <svg v-if="allPicked" viewBox="0 0 12 12" fill="none" stroke="#fff" stroke-width="1.8"
                  stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 6.3 4.9 8.8 9.6 3.4"/></svg>
           </button></th>
-          <th>Key</th><th>{{ t('成员') }}</th><th>{{ t('类型') }}</th><th>{{ t('到期') }}</th><th>{{ t('创建时间') }}</th><th>{{ t('状态') }}</th><th style="width:120px"></th>
+          <th>Key</th><th>{{ t('成员') }}</th><th>{{ t('类型') }}</th><th>{{ t('到期') }}</th><th>{{ t('创建时间') }}</th><th>{{ t('状态') }}</th><th style="width:170px"></th>
         </tr></thead>
         <tbody>
           <tr v-for="k in shownKeys" :key="k.id" :class="{ 'picked-row': picked.has(k.id) }">
@@ -1061,12 +1150,14 @@ function splitList(v: string) {
                 {{ k.reusable ? t('可复用') : (k.used ? t('已用掉') : t('未使用')) }}
                 <template v-if="k.aclTags"> · {{ k.aclTags }}</template>
               </div>
+              <div v-if="keyNotes[k.id]" class="cell-sub" style="color:var(--brand)">{{ t('备注：') }}{{ keyNotes[k.id] }}</div>
             </td>
             <td>{{ k.user || '—' }}</td>
             <td>{{ k.reusable ? t('可复用') : t('一次性') }}<span v-if="k.ephemeral" class="tag amber" style="margin-left:5px">{{ t('临时节点') }}</span></td>
             <td>{{ k.expires || '—' }}</td><td>{{ k.created || '—' }}</td>
             <td><span class="tag" :class="statusTag(k.status)">{{ t(k.status) }}</span></td>
             <td class="row" style="justify-content:flex-end">
+              <button class="btn ghost sm" :title="t('这把 Key 发给谁了，只记在本机')" @click="openKeyNote(k)">{{ t('备注') }}</button>
               <button class="btn ghost sm" :disabled="stale || (k.status !== '有效' && k.status !== '已使用')"
                       :title="t('立即作废，无法恢复；已注册的节点不受影响')"
                       @click="expireKey(k)">{{ t('吊销') }}</button>
@@ -1146,7 +1237,8 @@ function splitList(v: string) {
               : drawer === 'auth' ? t('认证请求') : drawer === 'debug' ? t('调试建节点')
                   : drawer === 'apikey' ? t('新建 API Key')
                   : drawer === 'user' ? t('新建成员')
-                    : drawer === 'useredit' ? t('编辑成员') : t('新建授权 Key') }}
+                    : drawer === 'useredit' ? t('编辑成员')
+                    : drawer === 'keynote' ? t('授权 Key 备注') : t('新建授权 Key') }}
           </b>
           <button class="btn ghost sm" @click="close">✕</button>
         </div>
@@ -1207,6 +1299,23 @@ function splitList(v: string) {
                 <button class="switch" :class="{ on: checkedRoutes.has(r) }" @click="toggleRoute(r)"></button>
               </div>
               <button class="btn sm" style="margin-top:8px" :disabled="locked" @click="saveRoutes">{{ t('保存路由') }}</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">{{ t('设置有效期') }}</label>
+            <div class="row" style="flex-wrap:wrap">
+              <div style="width:104px"><Pick v-model="expiryDays" :options="expiryChoices" /></div>
+              <button class="btn sm" :disabled="locked" @click="setExpiry">{{ t('设置有效期') }}</button>
+              <button class="btn sm" :disabled="locked" @click="renewDev">{{ t('续 30 天') }}</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label">{{ t('所属成员') }}</label>
+            <div class="row">
+              <Pick v-model="moveTo" :options="userOptions" :placeholder="t('选择成员')" />
+              <button class="btn sm" :disabled="locked || !moveTo" @click="moveDevice">{{ t('迁移') }}</button>
             </div>
           </div>
 
@@ -1347,6 +1456,20 @@ function splitList(v: string) {
           </template>
         </template>
 
+        <!-- 授权 Key 备注 -->
+        <template v-else-if="drawer === 'keynote' && noteKey">
+          <div class="notice info" style="margin-bottom:14px">{{ t('备注只记在本机，不会同步到服务端。') }}</div>
+          <div class="kv"><span>Key</span><b class="mono" style="font-size:10.5px">{{ noteKey.key }}</b></div>
+          <div class="field">
+            <label class="field-label">{{ t('备注') }}</label>
+            <input class="input" v-model="noteText" maxlength="120" :placeholder="t('这把 Key 给了谁，比如 张三的笔记本')"
+                   @keyup.enter="saveKeyNote" @keyup.esc="close" />
+          </div>
+          <button class="btn primary" style="width:100%;height:38px;margin-top:8px" :disabled="locked" @click="saveKeyNote">
+            {{ busy ? t('保存中…') : t('保存') }}
+          </button>
+        </template>
+
         <!-- 新建授权 Key -->
         <template v-else>
           <template v-if="!generated">
@@ -1379,6 +1502,7 @@ function splitList(v: string) {
             <div class="notice warn" style="margin-bottom:14px">{{ t('仅显示一次，关闭后无法再查看明文。') }}</div>
             <textarea class="area mono" rows="4" readonly :value="generated" style="height:auto"></textarea>
             <button class="btn" style="width:100%;margin-top:10px" @click="copyKey">{{ t('复制') }}</button>
+            <button class="btn" style="width:100%;margin-top:10px" @click="copyInvite">{{ t('复制接入说明') }}</button>
             <button class="btn primary" style="width:100%;margin-top:10px;height:38px" @click="close">{{ t('我已保存，关闭') }}</button>
           </template>
         </template>

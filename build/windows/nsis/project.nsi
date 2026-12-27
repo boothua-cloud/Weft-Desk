@@ -423,6 +423,11 @@ Function DoInstall
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
     WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
+    ; weft:// 链接交给本应用打开（当前用户注册，不需要管理员）
+    WriteRegStr HKCU "Software\Classes\weft" "" "URL:Weft Protocol"
+    WriteRegStr HKCU "Software\Classes\weft" "URL Protocol" ""
+    WriteRegStr HKCU "Software\Classes\weft\DefaultIcon" "" "$INSTDIR\${PRODUCT_EXECUTABLE},0"
+    WriteRegStr HKCU "Software\Classes\weft\shell\open\command" "" "$\"$INSTDIR\${PRODUCT_EXECUTABLE}$\" $\"%1$\""
     ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
     IntFmt $0 "0x%08X" $0
     WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
@@ -487,6 +492,7 @@ Section "uninstall"
     RMDir /r "$0\Weft"
     no_programdata:
 
+    DeleteRegKey HKCU "Software\Classes\weft"
     !insertmacro wails.unassociateFiles
     !insertmacro wails.unassociateCustomProtocols
 

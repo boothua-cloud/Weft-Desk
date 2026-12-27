@@ -8,6 +8,7 @@ Terminal=false
 Type=Application
 Icon=weft
 Categories=Utility;
+MimeType=x-scheme-handler/weft;
 StartupWMClass=weft
 
  

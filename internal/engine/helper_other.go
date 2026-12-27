@@ -38,7 +38,10 @@ func NotifyAlreadyRunning() {}
 
 // ServeShowRequests / NotifyExistingInstance 只服务 Windows 的单实例唤醒。
 // macOS 点 Dock 图标本来就会把窗口叫回来，Linux 由桌面环境合并启动。
-func ServeShowRequests(func()) {}
+func ServeShowRequests(func(), func(string)) {}
+
+// SendToExistingInstance 只在 Windows 有单实例唤醒管道，其他平台由系统合并启动。
+func SendToExistingInstance(string) bool { return false }
 
 func NotifyExistingInstanceWithin(time.Duration) bool { return false }
 

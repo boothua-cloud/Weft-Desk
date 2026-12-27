@@ -364,6 +364,9 @@ type AppBookmark struct {
 	//   - browser：系统浏览器里开一个普通标签
 	// 空值按 window 处理，旧数据里的 Browser=true 归一成 browser。
 	OpenMode string `json:"openMode"`
+	// ForwardID 指向一条端口转发规则：打开这个应用时自动把这条转发启动起来。
+	// 有些内网服务只认固定端口，转发没开应用就打不开。
+	ForwardID string `json:"forwardId"`
 	// UpdatedAt 用于设备间同步时判断哪边的改动更新，RFC3339。
 	UpdatedAt string `json:"updatedAt"`
 	// LastOpen 是最近一次打开的时间，只在本机有意义，不参与同步。

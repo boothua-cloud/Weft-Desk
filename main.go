@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
@@ -88,8 +89,13 @@ func main() {
 			return
 		}
 	} else if !engine.AcquireSingleInstance() {
-		// 已经有一个在跑。优先请它把窗口叫出来：托盘图标被系统藏起来、
-		// 窗口又收起了的时候，弹一句「已经在运行」等于把用户锁在门外。
+		// 已经有一个在跑。如果这次是点 weft:// 链接拉起来的，先把链接转给它；
+		// 否则请它把窗口叫出来：托盘图标被系统藏起来、窗口又收起了的时候，
+		// 弹一句「已经在运行」等于把用户锁在门外。
+		if link := firstDeepLinkArg(os.Args[1:]); link != "" && engine.SendToExistingInstance(link) {
+			log.Printf("[boot] 已有实例在运行，已把链接转过去，本次启动退出")
+			return
+		}
 		if engine.NotifyExistingInstanceWithin(1500 * time.Millisecond) {
 			log.Printf("[boot] 已有实例在运行，已请它显示主窗口，本次启动退出")
 			return
@@ -141,4 +147,14 @@ func setupLogFile() {
 	// 之前把 stderr 放前面，结果「双击启动时日志一个字都没有」。
 	log.SetOutput(io.MultiWriter(f, os.Stderr))
 	log.SetFlags(log.LstdFlags)
+}
+
+// firstDeepLinkArg 从启动参数里找第一个 weft:// 链接。
+func firstDeepLinkArg(args []string) string {
+	for _, a := range args {
+		if len(a) >= 7 && strings.EqualFold(a[:7], "weft://") {
+			return a
+		}
+	}
+	return ""
 }

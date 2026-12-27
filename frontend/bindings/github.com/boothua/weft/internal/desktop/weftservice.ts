@@ -146,6 +146,14 @@ export function AuditVerify(): $CancellablePromise<string> {
 }
 
 /**
+ * AuthKeyNotes 返回本地存的授权 Key 备注，键是 Key 的 ID。
+ * headscale 不记这把 Key 给了谁，备注只存在本机。
+ */
+export function AuthKeyNotes(): $CancellablePromise<string> {
+    return $Call.ByID(3079404847);
+}
+
+/**
  * BackfillIPs 为历史节点补齐缺失的 IP，返回受影响节点数。
  */
 export function BackfillIPs(confirmed: boolean): $CancellablePromise<number> {
@@ -287,6 +295,14 @@ export function DeleteUsers(ids: string[] | null): $CancellablePromise<string> {
  */
 export function Diagnose(ip: string, port: number): $CancellablePromise<string> {
     return $Call.ByID(3276116841, ip, port);
+}
+
+/**
+ * DiagnoseTarget 按自由输入的目标做一次可达性检查：设备名、100.x、或带上端口，
+ * 也可以直接贴一个应用地址。只是把输入解析成 IP + 端口，检查本身仍走 Diagnose。
+ */
+export function DiagnoseTarget(target: string): $CancellablePromise<string> {
+    return $Call.ByID(1867846012, target);
 }
 
 /**
@@ -533,6 +549,13 @@ export function ListPolicyTemplates(): $CancellablePromise<string> {
 
 export function ListUsers(): $CancellablePromise<string> {
     return $Call.ByID(1508020035);
+}
+
+/**
+ * MoveDevice 把设备迁移到另一个成员。user 传成员的数字 ID。
+ */
+export function MoveDevice(id: string, user: string): $CancellablePromise<void> {
+    return $Call.ByID(4001303362, id, user);
 }
 
 export function OpenApp(id: string): $CancellablePromise<void> {
@@ -865,6 +888,13 @@ export function SetAdvertise(routes: string, serveExit: boolean): $CancellablePr
 }
 
 /**
+ * SetAuthKeyNote 写一把授权 Key 的备注；传空串就是删掉备注。
+ */
+export function SetAuthKeyNote(id: string, note: string): $CancellablePromise<void> {
+    return $Call.ByID(2725836332, id, note);
+}
+
+/**
  * SetCredential 单独把服务端凭证写入系统钥匙串，绝不进 SQLite。
  */
 export function SetCredential(kind: string, value: string): $CancellablePromise<void> {
@@ -876,6 +906,14 @@ export function SetCredential(kind: string, value: string): $CancellablePromise<
  */
 export function SetDeviceApproval(id: string, approved: boolean): $CancellablePromise<void> {
     return $Call.ByID(3733474870, id, approved);
+}
+
+/**
+ * SetDeviceExpiry 把设备密钥的到期时间设成 days 天后。days 只接受 1 到 3650，
+ * 传 0 或负数由调用方改用 DisableDeviceExpiry。
+ */
+export function SetDeviceExpiry(id: string, days: number): $CancellablePromise<void> {
+    return $Call.ByID(1192798094, id, days);
 }
 
 export function SetDeviceTags(id: string, tags: string): $CancellablePromise<void> {

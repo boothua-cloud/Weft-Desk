@@ -409,8 +409,13 @@ const impGroups = computed(() => SCOPES
   .map(s => ({ ...s, items: impItems.value.filter(i => i.scope === s.id) }))
   .filter(g => g.items.length))
 
+// 导出文件里还会带服务端列表与策略快照，导入结果里要能认出这两类
+const EXTRA_SCOPE_LABELS: Record<string, string> = {
+  profiles: tr('服务端列表'),
+  policy: tr('策略快照'),
+}
 function scopeLabel(id: string) {
-  return SCOPES.find(s => s.id === id)?.label ?? id
+  return SCOPES.find(s => s.id === id)?.label ?? EXTRA_SCOPE_LABELS[id] ?? id
 }
 
 function openPreview(r: any, pw: string) {

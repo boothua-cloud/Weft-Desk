@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS apps (
   icon_data TEXT NOT NULL DEFAULT '', icon_error TEXT NOT NULL DEFAULT '',
   last_open TEXT NOT NULL DEFAULT '',
   browser INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
-  open_mode TEXT NOT NULL DEFAULT ''
+  open_mode TEXT NOT NULL DEFAULT '', forward_id TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS policy_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL, etag TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL
@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS ai_send_log (
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN last_open TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN icon_error TEXT NOT NULL DEFAULT ''`)
 	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN open_mode TEXT NOT NULL DEFAULT ''`)
+	_, _ = s.db.Exec(`ALTER TABLE apps ADD COLUMN forward_id TEXT NOT NULL DEFAULT ''`)
 	// 转发规则记改动时间，设备间同步时按它判断留哪一份
 	_, _ = s.db.Exec(`ALTER TABLE forwards ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`)
 	// 终端服务器同样：同步时要判断同一台机器哪边的配置更新
@@ -292,7 +293,7 @@ func (s *Store) SaveConfig(c model.Config) error {
 }
 
 func (s *Store) ListApps() ([]model.AppBookmark, error) {
-	rows, err := s.db.Query(`SELECT id,name,url,grp,icon,icon_data,icon_error,browser,open_mode,updated_at,last_open FROM apps ORDER BY sort`)
+	rows, err := s.db.Query(`SELECT id,name,url,grp,icon,icon_data,icon_error,browser,open_mode,updated_at,last_open,forward_id FROM apps ORDER BY sort`)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +303,7 @@ func (s *Store) ListApps() ([]model.AppBookmark, error) {
 		var a model.AppBookmark
 		var browser int
 		if err = rows.Scan(&a.ID, &a.Name, &a.URL, &a.Group, &a.Icon, &a.IconData, &a.IconError,
-			&browser, &a.OpenMode, &a.UpdatedAt, &a.LastOpen); err != nil {
+			&browser, &a.OpenMode, &a.UpdatedAt, &a.LastOpen, &a.ForwardID); err != nil {
 			return nil, err
 		}
 		a.Browser = browser != 0
@@ -332,11 +333,12 @@ func (s *Store) SaveAppRaw(a model.AppBookmark) error {
 	if model.UsesBrowser(a.OpenMode) {
 		browser = 1
 	}
-	_, err := s.db.Exec(`INSERT INTO apps(id,name,url,grp,icon,browser,open_mode,sort,updated_at)
-      VALUES(?,?,?,?,?,?,?, (SELECT COALESCE(MAX(sort),0)+1 FROM apps), ?)
+	_, err := s.db.Exec(`INSERT INTO apps(id,name,url,grp,icon,browser,open_mode,sort,updated_at,forward_id)
+      VALUES(?,?,?,?,?,?,?, (SELECT COALESCE(MAX(sort),0)+1 FROM apps), ?, ?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name,url=excluded.url,grp=excluded.grp,
-        icon=excluded.icon,browser=excluded.browser,open_mode=excluded.open_mode,updated_at=excluded.updated_at`,
-		a.ID, a.Name, a.URL, a.Group, a.Icon, browser, a.OpenMode, a.UpdatedAt)
+        icon=excluded.icon,browser=excluded.browser,open_mode=excluded.open_mode,updated_at=excluded.updated_at,
+        forward_id=excluded.forward_id`,
+		a.ID, a.Name, a.URL, a.Group, a.Icon, browser, a.OpenMode, a.UpdatedAt, a.ForwardID)
 	return err
 }
 
@@ -628,6 +630,16 @@ func (s *Store) GetPolicyVersion(id int64) (string, error) {
 		return "", lang.Errf("这一版已经不在了")
 	}
 	return body, nil
+}
+
+// LatestPolicy 返回最近一次保存的策略原文，一条都没有时返回空串。
+func (s *Store) LatestPolicy() (string, error) {
+	var body string
+	err := s.db.QueryRow(`SELECT content FROM policy_history ORDER BY id DESC LIMIT 1`).Scan(&body)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return body, err
 }
 
 // PrunePolicyHistory 只留最近 keep 版。策略文件不大，留着占不了多少地方，

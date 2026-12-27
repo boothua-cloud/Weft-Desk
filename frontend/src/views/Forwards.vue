@@ -41,6 +41,25 @@ const kinds = [
   { value: 'postgres', label: 'PostgreSQL' }, { value: 'redis', label: 'Redis' },
   { value: 'rdp', label: 'RDP' }, { value: 'custom', label: t('自定义') },
 ]
+// 常用服务的一键填充：只填类型和端口，目标地址和名称仍由用户确认
+const presets = [
+  { label: 'SSH', kind: 'ssh', targetPort: 22, localPort: 2222 },
+  { label: 'MySQL', kind: 'mysql', targetPort: 3306, localPort: 3306 },
+  { label: 'PostgreSQL', kind: 'postgres', targetPort: 5432, localPort: 5432 },
+  { label: 'Redis', kind: 'redis', targetPort: 6379, localPort: 6379 },
+  { label: 'RDP', kind: 'rdp', targetPort: 3389, localPort: 3389 },
+  { label: 'HTTP', kind: 'custom', targetPort: 80, localPort: 8080 },
+  { label: 'HTTPS', kind: 'custom', targetPort: 443, localPort: 8443 },
+]
+function applyPreset(p: typeof presets[number]) {
+  const used = new Set((view.value?.rules ?? []).map((r) => r.localPort))
+  let lp = p.localPort
+  while (used.has(lp) && lp < 65535) lp++
+  form.value.kind = p.kind
+  form.value.targetPort = p.targetPort
+  form.value.localPort = lp
+  if (!form.value.name.trim()) form.value.name = p.label
+}
 const statusMap = computed(() => {
   const m: Record<string, any> = {}
   for (const s of view.value?.statuses ?? []) m[s.id] = s
@@ -247,6 +266,13 @@ function fmtBytes(n?: number): string {
         <div class="spread" style="margin-bottom:18px">
           <b style="font-size:14px">{{ form.id ? t('编辑规则') : t('新建规则') }}</b>
           <button class="btn ghost sm" @click="drawer = false">✕</button>
+        </div>
+        <div v-if="!form.id" class="field">
+          <label class="field-label">{{ t('常用预设') }}</label>
+          <div class="row" style="gap:6px;flex-wrap:wrap">
+            <button v-for="p in presets" :key="p.label" type="button" class="btn sm ghost" @click="applyPreset(p)">{{ p.label }} · {{ p.targetPort }}</button>
+          </div>
+          <div class="faint" style="font-size:10.5px;margin-top:5px">{{ t('点一下自动填好类型和端口，本地端口冲突时自动顺延') }}</div>
         </div>
         <div class="field"><label class="field-label">{{ t('名称') }}</label><input class="input" v-model="form.name" :placeholder="t('生产数据库')" /></div>
         <div class="field">

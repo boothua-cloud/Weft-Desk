@@ -6,6 +6,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net"
 	"os"
@@ -296,6 +297,12 @@ func (s *WeftService) ExportConfig(ctx context.Context, scopes, keys []string, p
 	if err != nil {
 		return "", err
 	}
+	// 换机迁移还差两样：服务端列表（只有连接参数，密钥在钥匙串里不随文件走）
+	// 和最近一次策略快照。跟着同一份加密文件走，不另外再导一次
+	plain, err = s.attachBackupExtras(plain)
+	if err != nil {
+		return "", err
+	}
 	data, err := appsync.Seal(plain, password)
 	if err != nil {
 		return "", err
@@ -324,6 +331,98 @@ func (s *WeftService) ExportConfig(ctx context.Context, scopes, keys []string, p
 		Added: f.Count(),
 	})
 	return path, nil
+}
+
+// backupFile 是配置文件里多出来的两段：服务端列表与策略快照。
+// 复用 appsync.PortFile 的字段，旧版本读到多出来的键会直接忽略。
+type backupFile struct {
+	appsync.PortFile
+	Profiles []model.Profile `json:"profiles,omitempty"`
+	Policy   string          `json:"policy,omitempty"`
+}
+
+// attachBackupExtras 把服务端列表与最近策略快照并进导出内容。
+// 凭证（管理密钥、注册 Key）不在 Profile 里，只存在系统钥匙串，不会被带走。
+func (s *WeftService) attachBackupExtras(plain []byte) ([]byte, error) {
+	var f appsync.PortFile
+	if err := json.Unmarshal(plain, &f); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	profiles := append([]model.Profile(nil), s.cfg.Profiles...)
+	s.mu.Unlock()
+	out := backupFile{PortFile: f, Profiles: profiles}
+	if p, err := s.store.LatestPolicy(); err == nil {
+		out.Policy = p
+	}
+	return json.MarshalIndent(out, "", "  ")
+}
+
+// restoreBackupExtras 把文件里的服务端列表与策略快照并进本机。
+// 服务端按地址或 ID 去重，已有的不覆盖；策略快照只追加到历史，不主动推给服务端。
+func (s *WeftService) restoreBackupExtras(plain []byte) (profilesAdded int, policyAdded bool) {
+	var f backupFile
+	if err := json.Unmarshal(plain, &f); err != nil {
+		return 0, false
+	}
+	if len(f.Profiles) > 0 {
+		s.mu.Lock()
+		cfg := s.cfg
+		s.mu.Unlock()
+		for _, p := range f.Profiles {
+			p.BaseURL = strings.TrimSpace(p.BaseURL)
+			if p.BaseURL == "" {
+				continue
+			}
+			dup := false
+			for _, ex := range cfg.Profiles {
+				if ex.BaseURL == p.BaseURL || (p.ID != "" && ex.ID == p.ID) {
+					dup = true
+					break
+				}
+			}
+			if dup {
+				continue
+			}
+			if p.ID == "" || func() bool {
+				for _, ex := range cfg.Profiles {
+					if ex.ID == p.ID {
+						return true
+					}
+				}
+				return false
+			}() {
+				p.ID = fmt.Sprintf("p%d", time.Now().UnixNano()+int64(profilesAdded))
+			}
+			if p.ControlPlane == "" {
+				p.ControlPlane = "headscale"
+			}
+			if p.Tailnet == "" {
+				p.Tailnet = "-"
+			}
+			if p.AuthMode == "" {
+				p.AuthMode = "apikey"
+			}
+			cfg.Profiles = append(cfg.Profiles, p)
+			profilesAdded++
+		}
+		if profilesAdded > 0 {
+			if err := s.store.SaveConfig(cfg); err != nil {
+				log.Printf("[sync] 导入服务端列表失败: %v", err)
+				profilesAdded = 0
+			} else {
+				s.mu.Lock()
+				s.cfg = cfg
+				s.mu.Unlock()
+			}
+		}
+	}
+	if text := strings.TrimSpace(f.Policy); text != "" {
+		if err := s.store.AddPolicyHistory(text, "import"); err == nil {
+			policyAdded = true
+		}
+	}
+	return profilesAdded, policyAdded
 }
 
 // fillHostSecrets 把钥匙串里的密码、私钥口令填进导出的那份。
@@ -520,6 +619,18 @@ func (s *WeftService) ImportConfig(ctx context.Context, path, password string) (
 		return "", err
 	}
 	s.adoptHostSecrets(plain)
+	if pAdd, polAdd := s.restoreBackupExtras(plain); pAdd > 0 || polAdd {
+		if pAdd > 0 {
+			res.Scopes = append(res.Scopes, model.SyncScopeResult{Scope: "profiles", Added: pAdd, Total: pAdd})
+			res.Added += pAdd
+			res.Total += pAdd
+		}
+		if polAdd {
+			res.Scopes = append(res.Scopes, model.SyncScopeResult{Scope: "policy", Added: 1, Total: 1})
+			res.Added++
+			res.Total++
+		}
+	}
 	var scopes []string
 	for _, one := range res.Scopes {
 		scopes = append(scopes, one.Scope)

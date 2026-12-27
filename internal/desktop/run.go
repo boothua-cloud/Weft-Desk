@@ -15,6 +15,7 @@ import (
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Options 是根包交给桌面层的启动参数。
@@ -222,10 +223,30 @@ func Run(opt Options) error {
 	svc.mu.Unlock()
 	ui.bind()
 
-	// 第二个实例被单实例锁挡下之前，会先通过这个管道请当前实例显示窗口。
-	// 窗口收起、托盘图标又被系统藏起来时，这是唯一还能把界面叫回来的路。
+	// weft:// 链接：macOS 由系统把链接当事件送进已运行的实例；
+	// Windows / Linux 冷启动时从命令行参数拿，已在运行时由第二实例经管道转过来。
+	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(e *application.ApplicationEvent) {
+		if e == nil || e.Context() == nil {
+			return
+		}
+		if raw := strings.TrimSpace(e.Context().URL()); raw != "" {
+			go func() { _ = svc.openDeepLink(raw) }()
+		}
+	})
+	if link := FirstDeepLink(os.Args[1:]); link != "" {
+		go func() {
+			time.Sleep(900 * time.Millisecond)
+			_ = svc.openDeepLink(link)
+		}()
+	}
+
+	// 第二个实例被单实例锁挡下之前，会先通过这个管道请当前实例显示窗口，
+	// 或者把 weft:// 链接转过来。窗口收起、托盘图标又被系统藏起来时，
+	// 这是唯一还能把界面叫回来的路。
 	engine.ServeShowRequests(func() {
 		application.InvokeAsync(func() { ui.showWindow() })
+	}, func(raw string) {
+		go func() { _ = svc.openDeepLink(raw) }()
 	})
 
 	// 连接时权限不足会以管理员身份重启自己并带上 --elevate-connect，

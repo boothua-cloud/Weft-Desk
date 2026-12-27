@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/url"
 	"os/exec"
 	"runtime"
@@ -263,11 +264,43 @@ func (s *WeftService) OpenApp(ctx context.Context, id string) error {
 
 // openInWindow 走应用内 WebView，地址原样加载：TUN 已接管路由，10.x / 100.x
 // 都能直接到，不需要在中间套一层本地代理。
+// startAppForward 在打开应用前把它绑定的转发规则启用并启动转发。
+// 规则被删了或不存在就当没绑，不拦着应用打开。
+func (s *WeftService) startAppForward(a model.AppBookmark) {
+	if a.ForwardID == "" {
+		return
+	}
+	rules, err := s.store.ListForwards()
+	if err != nil {
+		return
+	}
+	for i, r := range rules {
+		if r.ID != a.ForwardID {
+			continue
+		}
+		if !r.Enabled {
+			r.Enabled = true
+			if err := s.store.SaveForward(r, i); err != nil {
+				log.Printf("[app] 启动绑定转发失败: %v", err)
+				return
+			}
+		}
+		s.mu.Lock()
+		s.forwardOn = true
+		s.mu.Unlock()
+		if err := s.syncForwards(); err != nil {
+			log.Printf("[app] 启动绑定转发失败: %v", err)
+		}
+		return
+	}
+}
+
 func (s *WeftService) openInWindow(a model.AppBookmark) error {
 	target, err := appTargetURL(a.URL)
 	if err != nil {
 		return err
 	}
+	s.startAppForward(a)
 	if err := s.openAppWindow(a.Name, target); err != nil {
 		return err
 	}
@@ -345,6 +378,7 @@ func (s *WeftService) OpenInBrowser(ctx context.Context, id string) error {
 		if err != nil {
 			return err
 		}
+		s.startAppForward(a)
 		_ = s.store.MarkAppOpened(id)
 		return openSystemURL(openURL)
 	}

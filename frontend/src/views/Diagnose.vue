@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, type State, type PeerInfo, type DiagReport, type SelfReport, type PeerPort, type PingSample } from '../api'
 import { reloadTick } from '../bus'
 import LatencyChart from '../components/LatencyChart.vue'
+import DiagReportCard from '../components/DiagReportCard.vue'
 import Topology from '../components/Topology.vue'
 import { t } from '../i18n'
 import { isPinned, togglePin } from '../pins'
@@ -19,6 +20,28 @@ const failures = ref<Record<string, string>>({})
 const self = ref<SelfReport | null>(null)
 const selfBusy = ref(false)
 const ports = ref<PeerPort[]>([])
+
+// 自由输入的目标检查：设备名或 100.x 都行，端口不写按 22
+const targetInput = ref('')
+const targetBusy = ref(false)
+const targetErr = ref('')
+const targetRep = ref<DiagReport | null>(null)
+async function probeTarget() {
+  const raw = targetInput.value.trim()
+  if (!raw || targetBusy.value) return
+  targetBusy.value = true
+  targetErr.value = ''
+  try {
+    const r = await api.probeTarget(raw)
+    targetRep.value = { ...r, hints: r.hints ?? [] }
+    emit('notify', raw + ' ' + (r.dialErr ? t('不通') : t('通路正常')))
+  } catch (err: any) {
+    targetRep.value = null
+    targetErr.value = String(err?.message ?? err)
+  } finally {
+    targetBusy.value = false
+  }
+}
 
 const peers = computed(() => props.state?.peers ?? [])
 const onlineCount = computed(() => peers.value.filter((p) => p.online).length)
@@ -298,27 +321,6 @@ function isActive(p: PeerInfo, s: PeerPort): boolean {
   return !!r && r.port === s.port
 }
 
-// 结论用颜色分：全通绿、部分通黄、不通红
-function verdictTone(r: DiagReport): string {
-  if (!r.dialErr) return r.pingLost === 3 ? 'warn' : 'ok'
-  if (!r.online) return 'bad'
-  return 'bad'
-}
-
-// 抖动 = 三次探测里最慢减最快。这里原来放的是「收发」，可那是这台设备
-// 开机以来的累计流量：摆在一个 3 毫秒的探测旁边，等于说「ping 传了 39 KB」。
-function jitter(p: PeerInfo): number {
-  const r = reports.value[p.ip]
-  if (!r || r.pingMs < 0 || r.pingWorst < 0) return 0
-  return Math.max(0, Math.round(r.pingWorst - r.pingMs))
-}
-
-function jitterText(p: PeerInfo): string {
-  const r = reports.value[p.ip]
-  if (!r || r.pingMs < 0) return '—'
-  return jitter(p) + ' ms'
-}
-
 // 没配管理 Key 就改不了策略，别让人去点一个改不了的页面。
 function hintList(r: DiagReport): string[] {
   if (props.state?.hasApiKey) return r.hints
@@ -464,6 +466,20 @@ watch(reloadTick, () => {
         </div>
       </div>
 
+      <div class="probe-bar">
+        <span class="probe-label">{{ t('查目标') }}</span>
+        <input
+          v-model="targetInput"
+          class="input mono"
+          :placeholder="t('设备名或 100.x，可带端口，如 ubuntu:8080')"
+          @keyup.enter="probeTarget"
+        />
+        <button class="btn sm primary" :disabled="!targetInput.trim() || targetBusy || !state?.connected" @click="probeTarget">
+          <span v-if="targetBusy" class="spinner"></span>{{ targetBusy ? t('检查中…') : t('检查') }}
+        </button>
+      </div>
+      <div v-if="targetErr" class="notice warn" style="margin-top:8px">{{ targetErr }}</div>
+
       <div v-if="!state?.connected" class="notice warn diag-notice">
         {{ t('还没连上，自检结果如下。') }}
       </div>
@@ -474,6 +490,14 @@ watch(reloadTick, () => {
     </div>
 
     <div class="diag-scroll">
+      <div v-if="targetRep" class="card tight target-card">
+        <div class="target-head">
+          <b>{{ targetRep.name || targetRep.ip }}</b>
+          <span class="mono faint">{{ targetRep.ip }} · {{ targetRep.port }}</span>
+        </div>
+        <DiagReportCard :r="targetRep" :has-api-key="state?.hasApiKey" @navigate="(v: string) => emit('navigate', v)" />
+      </div>
+
       <!-- 本机自检：连不上时这一块是唯一有内容的东西 -->
       <div class="card tight self-card">
         <div class="self-head">
@@ -658,75 +682,12 @@ watch(reloadTick, () => {
 
         <LatencyChart v-if="watchIP === p.ip" :samples="samples" :capacity="CAP" />
 
-        <div v-if="reports[p.ip]" class="report">
-          <div class="verdict" :class="verdictTone(reports[p.ip])">
-            <span class="verdict-dot"></span>
-            <span>{{ reports[p.ip].verdict }}</span>
-          </div>
-
-          <div class="facts">
-            <div class="fact">
-              <span>{{ t('端口') }}</span>
-              <b class="mono">{{ reports[p.ip].port }}</b>
-            </div>
-            <div class="fact">
-              <span>{{ t('路径') }}</span>
-              <!-- 直连时对端挂在哪个 DERP 区域没有意义，只会让人以为在走中继 -->
-              <b>{{ reports[p.ip].path }}<template v-if="reports[p.ip].path === 'DERP' && reports[p.ip].relay"> · {{ reports[p.ip].relay }}</template></b>
-            </div>
-            <div class="fact">
-              <span>{{ t('握手') }}</span>
-              <b>{{ t(reports[p.ip].handshake) }}</b>
-            </div>
-            <div class="fact">
-              <span>{{ t('探测延迟') }}</span>
-              <b>{{ reports[p.ip].pingMs >= 0 ? Math.round(reports[p.ip].pingMs) + ' ms' : '—' }}</b>
-            </div>
-            <div class="fact">
-              <span>{{ t('抖动') }}</span>
-              <b :class="{ bad: jitter(p) > 50 }">{{ jitterText(p) }}</b>
-            </div>
-            <div class="fact">
-              <span>{{ t('丢包') }}</span>
-              <b :class="{ bad: reports[p.ip].pingLost }">{{ reports[p.ip].pingLost }} / 3</b>
-            </div>
-            <div class="fact">
-              <span>{{ t('拨测') }}</span>
-              <b :class="{ bad: reports[p.ip].dialErr }">
-                {{ reports[p.ip].dialErr ? t('失败') : Math.round(reports[p.ip].dialMs) + ' ms' }}
-              </b>
-            </div>
-            <!-- ACL 只在没连上的时候才有解释价值。已连上就说明放行了，
-                 再去说「规则里没找到这条」只会让人以为出了问题。
-                 refused 更硬：对端回了拒绝，包已经到过对端，ACL 必然放行。 -->
-            <div v-if="reports[p.ip].dialErr" class="fact">
-              <span>ACL</span>
-              <b v-if="reports[p.ip].dialCode === 'refused'" class="ok">{{ t('已放行') }}</b>
-              <b v-else-if="!reports[p.ip].aclChecked" class="faint">{{ t('没读到') }}</b>
-              <b v-else-if="reports[p.ip].aclState === 'allow'">{{ t('放行了这个端口') }}</b>
-              <b v-else-if="reports[p.ip].aclState === 'deny'" class="bad"
-                 :title="reports[p.ip].aclNote">{{ t('规则中没有这一条') }}</b>
-              <b v-else class="warn" :title="reports[p.ip].aclNote">{{ t('判不了') }}</b>
-            </div>
-            <div v-if="reports[p.ip].version" class="fact wide">
-              <span>{{ t('对端版本') }}</span>
-              <b class="mono">{{ reports[p.ip].version }}</b>
-            </div>
-          </div>
-
-          <ul v-if="reports[p.ip].hints?.length" class="hints">
-            <li v-for="(h, i) in hintList(reports[p.ip])" :key="i">{{ h }}</li>
-          </ul>
-
-          <div class="report-foot">
-            <span class="faint">{{ t('检查于 {at}', { at: reports[p.ip].at.slice(11, 19) }) }}</span>
-            <!-- 只在「规则里确实没有」且不是对端主动拒绝时才给这个入口。
-                 refused 说明 ACL 没拦，给按钮等于让人去修一条好规则。 -->
-            <button v-if="state?.hasApiKey && reports[p.ip].dialCode !== 'refused'
-                          && reports[p.ip].aclState === 'deny'"
-                    class="link-btn" @click="emit('navigate', 'acl')">{{ t('去看策略') }}</button>
-          </div>
-        </div>
+        <DiagReportCard
+          v-if="reports[p.ip]"
+          :r="reports[p.ip]"
+          :has-api-key="state?.hasApiKey"
+          @navigate="(v: string) => emit('navigate', v)"
+        />
       </div>
     </div>
   </div>
@@ -885,43 +846,11 @@ watch(reloadTick, () => {
 }
 .derp-bar i.via { display: block; height: 100%; background: var(--warn); }
 
-.report {
-  margin-top: 12px;
-  padding-top: 11px;
-  border-top: 1px dashed var(--line-soft);
-}
-.verdict {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-}
-.verdict-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--muted);
-  flex: none;
-}
-.verdict.ok { color: var(--brand); }
-.verdict.ok .verdict-dot { background: var(--brand); }
-.verdict.warn { color: var(--warn); }
-.verdict.warn .verdict-dot { background: var(--warn); }
-.verdict.bad { color: var(--danger); }
-.verdict.bad .verdict-dot { background: var(--danger); }
-
-/* 自检字段用固定三列，而不是 flex 自动折行。
-   数值一变宽（25 ms → 1.2 s、版本号多一位），flex 会把后面的项挤到下一行，
-   整张卡的高度跟着变，下面的卡片一起上下跳。格子固定，数字只在自己的格里变。 */
 .facts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px 18px;
   margin-top: 10px;
-}
-.report .facts {
-  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
 }
 .fact {
   display: flex;
@@ -959,11 +888,15 @@ watch(reloadTick, () => {
 .hints.problems.warn { color: var(--warn); }
 .hints.problems.warn li::marker { color: var(--warn); }
 
-.report-foot {
+.probe-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   margin-top: 10px;
-  font-size: 10.5px;
 }
+.probe-label { font-size: 11px; color: var(--faint); flex: none; }
+.probe-bar .input { flex: 1; min-width: 0; font-size: 11.5px; }
+.target-card { margin-bottom: 10px; }
+.target-head { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; }
+.target-head .mono { font-size: 11px; }
 </style>

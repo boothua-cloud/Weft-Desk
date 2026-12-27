@@ -64,6 +64,10 @@ type ControlPlane interface {
 	SetDeviceTags(id string, tags []string) error
 	ExpireDevice(id string) error
 	DisableExpiry(id string) error
+	// SetDeviceExpiry 把节点密钥的到期时间设到未来某个时刻。
+	SetDeviceExpiry(id string, until time.Time) error
+	// MoveDevice 把设备改归到另一个成员，userID 是成员的数字 ID。
+	MoveDevice(id, userID string) error
 	ApproveRoutes(id string, routes []string) error
 	// UpdateDeviceClient 让在线节点立即更新客户端，需要 headscale 0.30+。
 	UpdateDeviceClient(id string) error
@@ -713,6 +717,28 @@ func (c *HeadscaleCP) ExpireDevice(id string) error {
 	q.Set("expiry", time.Now().UTC().Format(time.RFC3339))
 	_, err := DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/expire?"+q.Encode()),
 		c.bearer(), nil, nil)
+	return err
+}
+
+// SetDeviceExpiry 把节点密钥的到期时间设到未来某个时刻。
+// 和 ExpireDevice 同一个接口，到期时间走 query 参数；0.30 仍保留 /api/v1。
+func (c *HeadscaleCP) SetDeviceExpiry(id string, until time.Time) error {
+	q := url.Values{}
+	q.Set("expiry", until.UTC().Format(time.RFC3339))
+	_, err := DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/expire?"+q.Encode()),
+		c.bearer(), nil, nil)
+	return err
+}
+
+// MoveDevice 把设备改归到另一个成员。接口在 /api/v1/node/{id}/user，
+// 请求体里的 user 是成员的数字 ID。
+func (c *HeadscaleCP) MoveDevice(id, userID string) error {
+	uid, err := strconv.ParseUint(strings.TrimSpace(userID), 10, 64)
+	if err != nil {
+		return lang.Errf("成员 ID 不是数字：%s", userID)
+	}
+	_, err = DoJSON("POST", c.url("/api/v1/node/"+url.PathEscape(id)+"/user"),
+		c.bearer(), map[string]any{"user": uid}, nil)
 	return err
 }
 
