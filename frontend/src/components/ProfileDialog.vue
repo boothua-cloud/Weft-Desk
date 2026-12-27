@@ -30,8 +30,6 @@ const revealErr = ref<Record<string, string>>({})
 // 「留空不改」没法表达「删掉」，所以清空要单独打标记，保存时告诉后端真的删
 const clearApi = ref(false)
 const clearAuth = ref(false)
-// 内容滚动后才给吸顶标题加分割线，静止时保持原来的样子
-const scrolled = ref(false)
 
 watch(
   () => props.profile,
@@ -47,7 +45,6 @@ watch(
     revealErr.value = {}
     clearApi.value = false
     clearAuth.value = false
-    scrolled.value = false
   },
   { immediate: true },
 )
@@ -119,14 +116,21 @@ async function save() {
 
 <template>
   <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
-    <div class="modal pf" :class="{ scrolled }" @scroll.passive="scrolled = ($event.target as HTMLElement).scrollTop > 4">
+    <div class="modal pf">
+      <!-- 仿设置窗口：顶栏单独固定，只有中间表单滚动 -->
       <header class="pf-head">
-        <button class="modal-x" @click="emit('close')">✕</button>
         <h2>{{ profile?.id ? t('编辑服务端') : t('新增服务端') }}</h2>
-        <p class="pf-lead">
-          {{ profile?.id ? t('保存后立即重连') : t('每个服务端有独立的节点身份') }}
-        </p>
+        <button class="pf-x" :title="t('关闭')" @click="emit('close')">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
       </header>
+
+      <div class="pf-body">
+      <p class="pf-lead">
+        {{ profile?.id ? t('保存后立即重连') : t('每个服务端有独立的节点身份') }}
+      </p>
 
       <section class="pf-sec">
         <div class="pf-grid">
@@ -218,7 +222,7 @@ async function save() {
           </p>
         </div>
       </section>
-
+      </div>
 
       <footer class="pf-foot">
         <button class="btn" @click="emit('close')">{{ t('取消') }}</button>
@@ -239,20 +243,48 @@ async function save() {
   display: flex;
   flex-direction: column;
   gap: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
 }
-/* 标题吸顶：滚动内容从它底下过，关闭按钮跟着一起固定 */
+/* 顶栏常驻：标题和关闭按钮不随表单滚动，带常态分割线，样式对齐设置窗口 */
 .pf-head {
-  position: sticky; top: 0; z-index: 3;
-  padding: 28px 30px 14px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px 13px 30px;
+  border-bottom: 1px solid var(--line-soft);
   background: var(--surface);
-  border-bottom: 1px solid transparent;
-  transition: border-color .15s;
 }
-.modal.pf.scrolled .pf-head { border-bottom-color: var(--line-soft); }
-.pf-head .modal-x { right: 14px; top: 13px; }
-.pf-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
-.pf-lead { margin: 7px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.65; }
-.pf-sec { display: flex; flex-direction: column; gap: 16px; padding: 20px 30px 0; }
+.pf-head h2 { margin: 0; flex: 1; font-size: 13.5px; font-weight: 650; }
+.pf-x {
+  width: 28px; height: 28px;
+  display: grid; place-items: center;
+  border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted);
+  cursor: pointer;
+  transition: background .14s, color .14s;
+}
+.pf-x:hover { background: var(--surface-3); color: var(--text); }
+.pf-x svg { width: 13px; height: 13px; }
+.pf-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 20px;
+  padding: 16px 30px 6px;
+  scrollbar-gutter: stable;
+}
+.pf-body::-webkit-scrollbar { width: 12px; }
+.pf-body::-webkit-scrollbar-track { background: transparent; }
+.pf-body::-webkit-scrollbar-thumb {
+  background: rgba(120, 132, 150, .38);
+  border-radius: 999px;
+  border: 4px solid transparent;
+  background-clip: content-box;
+}
+.pf-body::-webkit-scrollbar-thumb:hover { background: rgba(120, 132, 150, .62); border: 4px solid transparent; background-clip: content-box; }
+:global(html[data-theme="dark"]) .pf-body::-webkit-scrollbar-thumb { background: rgba(190, 205, 225, .28); border: 4px solid transparent; background-clip: content-box; }
+.pf-lead { margin: -4px 0 0; font-size: 11.5px; color: var(--faint); line-height: 1.65; }
+.pf-sec { display: flex; flex-direction: column; gap: 16px; }
 .pf-sec-title {
   font-size: 10.5px; color: var(--faint); letter-spacing: .08em;
   text-transform: uppercase; margin-bottom: -2px;
@@ -278,7 +310,13 @@ async function save() {
   gap: 16px; padding-top: 18px; border-top: 1px solid var(--line-soft);
 }
 .pf-switch-title { font-size: 11.5px; }
-.pf-foot { display: flex; justify-content: flex-end; gap: 9px; padding: 22px 30px 24px; }
+.pf-foot {
+  flex: none;
+  display: flex; justify-content: flex-end; gap: 9px;
+  padding: 14px 30px 18px;
+  border-top: 1px solid var(--line-soft);
+  background: var(--surface);
+}
 
 @media (max-width: 620px) {
   .pf-grid { grid-template-columns: 1fr; }

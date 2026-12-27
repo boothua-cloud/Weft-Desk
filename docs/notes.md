@@ -124,3 +124,4 @@ Windows 注意点：
 - 界面助手悬浮球（`.ai-fab`）可拖动：位置存 `localStorage` 的 `weft.ai.fab`（`{x, y}` 为左上角，夹在窗口内留 8px 边距），没有记录时才用 CSS 默认的右下角；拖动超过 4px 才算拖、不触发点击，靠左 150px 内给按钮加 `.tip-right` 把「问我点什么」气泡翻到右侧。窗口缩放时 `onFabResize` 重新夹紧位置
 - 快捷键的平台显示统一走 `shortcuts.ts` 的 `isMac`（computed：以后端 `state.platform` 为准，`setPlatform` 在 `App.vue` 刷新/连接拿到 state 时调用，未到时回退 UA）。模板里别写死 ⌘：用 `formatChord('mod+shift+c')`；特殊键名在 `KEY_NAME_MAC` / `KEY_NAME_PC` 分开，`Terminal.vue` 和 `InfoDialog.vue` 也从 `shortcuts.ts` 导入 `isMac`，不要各写一份 UA 判断
 - 「编辑服务端」弹窗（`ProfileDialog.vue`）：`.modal.pf` 去掉自身 padding 改成 0，`.pf-head` 用 `position: sticky; top: 0` 吸顶、背景 `var(--surface)` 挡住滚过的内容，`.modal-x` 挪进 header 里跟着固定；header、各 `.pf-sec`、`.pf-foot` 各自写横向 padding 30px；弹窗滚动超过 4px 时加 `.scrolled` 给标题栏显示底部分割线
+- 弹窗顶栏统一参考设置窗口（SettingsWindow 的 `.set-head`：窄条、左标题 `13px` 加粗、右细线 SVG 关闭、底部分割线常驻、不滚）。`ProfileDialog.vue` 拆成 `.pf-head` / `.pf-body`（唯一滚动区）/ `.pf-foot`（固定）；`InfoDialog.vue` 的帮助手册把关闭按钮放进 `.help-head`（`.help-x`），关于弹窗仍用圆形的 `.modal-x`

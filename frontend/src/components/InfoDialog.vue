@@ -68,7 +68,7 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
 <template>
   <div ref="root" data-esc class="modal-mask" @click.self="emit('close')">
     <div class="modal" :class="{ 'modal-wide': kind === 'help' }">
-      <button class="modal-x" @click="emit('close')">✕</button>
+      <button v-if="kind !== 'help'" class="modal-x" @click="emit('close')">✕</button>
 
       <!-- 关于 -->
       <template v-if="kind === 'about'">
@@ -93,6 +93,11 @@ const quitHint = computed(() => (isMac.value ? '⌘Q' : t('托盘菜单「退出
       <template v-else>
         <header class="help-head">
           <h2 class="help-title">{{ t('帮助手册') }}</h2>
+          <button class="help-x" :title="t('关闭')" @click="emit('close')">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
         </header>
         <div class="help-body" ref="helpBody" @scroll.passive="trackHelp">
           <nav class="help-toc">
