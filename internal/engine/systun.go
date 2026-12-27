@@ -78,6 +78,9 @@ type systemTUNEngine struct {
 	// peerCache 是最近一次成功读到的对端列表。Status 偶尔超时或报错，
 	// 有了它就不用把整列设备清空再等三秒长回来。
 	peerCache []model.PeerInfo
+	// authRetried 记录这一轮连接是否已经用 Auth Key 强制重登录过一次，
+	// 免得 Auth Key 本身失效时在「重试」和「等授权」之间打转。
+	authRetried bool
 }
 
 func newSystemTUNEngine() *systemTUNEngine {
@@ -437,7 +440,11 @@ func (e *systemTUNEngine) ListenTailnet(port int) (net.Listener, error) {
 	return nil, lang.E("等了 90 秒节点还没上线")
 }
 
-func (e *systemTUNEngine) Up(c model.Config) error {
+func (e *systemTUNEngine) Up(c model.Config) error { return e.up(c, false) }
+
+// up 起一轮节点。forceLogin 为真时带 TSNET_FORCE_LOGIN 启动，配合 Auth Key
+// 重新注册节点；只由 authKeyRetry 内部调用。
+func (e *systemTUNEngine) up(c model.Config, forceLogin bool) error {
 	e.mu.Lock()
 	if e.srv != nil {
 		e.mu.Unlock()
@@ -449,6 +456,9 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		return lang.Errf("正在请求管理员授权，请稍候…")
 	}
 	e.starting = true
+	if !forceLogin {
+		e.authRetried = false
+	}
 	e.cfg = c
 	e.mu.Unlock()
 	defer func() {
@@ -498,10 +508,12 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 		envknob.Setenv("TS_DEBUG_NEVER_DIRECT_UDP", "1")
 	}
 
-	srv := &tsnet.Server{
+	authKey := strings.TrimSpace(secret.Get(secret.Auth))
+	var srv *tsnet.Server
+	srv = &tsnet.Server{
 		Dir:       dir,
 		Hostname:  host,
-		AuthKey:   secret.Get(secret.Auth),
+		AuthKey:   authKey,
 		Ephemeral: false,
 		// 固定 UDP 端口（官方 tailscaled 的默认值）：端口不变，路由器上的 UPnP/NAT-PMP
 		// 映射和手动端口转发才能一直有效；以前每次启动换随机端口，映射跟着重建，
@@ -512,6 +524,10 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 			msg := fmt.Sprintf(format, args...)
 			log.Printf("[tsnet] %s", msg)
 			if u := loginURLRe.FindString(msg); u != "" {
+				// 配了 Auth Key 还想让人去浏览器，先把链接收下来自动重登录
+				if e.authKeyRetry(srv, c) {
+					return
+				}
 				u = cleanAuthURL(u)
 				e.mu.Lock()
 				if e.loginURL != u {
@@ -528,13 +544,23 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 			srv.ControlURL = u
 		}
 	}
-	if err := srv.Start(); err != nil {
+	// tsnet 只在「首次入网」时自动用 Auth Key；节点过期、服务端删过设备、
+	// 或上次停在浏览器授权，它会转成交互登录要链接。强制登录时把 Auth Key
+	// 重新发一遍，服务端认了就直接上线，不用再去浏览器点。
+	startErr := func() error {
+		if forceLogin && authKey != "" {
+			envknob.Setenv("TSNET_FORCE_LOGIN", "1")
+			defer envknob.Setenv("TSNET_FORCE_LOGIN", "0")
+		}
+		return srv.Start()
+	}()
+	if startErr != nil {
 		router.Cleanup()
 		RestoreResolver()
 		e.mu.Lock()
-		e.lastErr = lang.F("启动内嵌节点失败：%s", err)
+		e.lastErr = lang.F("启动内嵌节点失败：%s", startErr)
 		e.mu.Unlock()
-		return lang.Errf("启动内嵌节点失败：%w", err)
+		return lang.Errf("启动内嵌节点失败：%w", startErr)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -551,10 +577,45 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	e.since = time.Time{}
 	e.mu.Unlock()
 
-	go e.watchAuthURL(ctx, srv)
+	go e.watchAuthURL(ctx, srv, c)
 	go e.watchProxyTUN(ctx)
 	go e.waitUp(ctx, srv, dev, router, sn)
 	return nil
+}
+
+// authKeyRetry 在「配了 Auth Key 却仍被要求网页授权」时，拆掉这一轮并用
+// Auth Key 强制重新登录一次。节点过期、服务端删过设备、上次浏览器授权
+// 只做了一半都会走到这里。一轮连接只自动试一次：Auth Key 本身失效
+// （被用完、过期）时仍把授权链接交给界面，让用户知道需要换 Key。
+func (e *systemTUNEngine) authKeyRetry(srv *tsnet.Server, cfg model.Config) bool {
+	if strings.TrimSpace(secret.Get(secret.Auth)) == "" {
+		return false
+	}
+	e.mu.Lock()
+	if e.srv == nil || e.srv != srv || e.authRetried {
+		e.mu.Unlock()
+		return false
+	}
+	e.authRetried = true
+	e.loginURL = ""
+	e.mu.Unlock()
+
+	hlog("被要求网页授权，改用已保存的 Auth Key 自动重新登录")
+	go func() {
+		// 等当前通知处理先返回，再拆掉重建，别在回调里关自己
+		time.Sleep(150 * time.Millisecond)
+		e.mu.Lock()
+		cur := e.srv
+		e.mu.Unlock()
+		if cur != srv {
+			return
+		}
+		_ = e.Down()
+		if err := e.up(cfg, true); err != nil {
+			hlog("用 Auth Key 自动重新登录失败：%v", err)
+		}
+	}()
+	return true
 }
 
 // watchAuthURL 订阅引擎的登录通知，把「需要网页授权」的地址交给界面。
@@ -562,7 +623,7 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 // 之前是靠抓日志正则，headscale 自建跑在 http 上时一个都抓不到——链接是
 // http://host/register/xxx，正则只写了 https。BrowseToURL 是引擎自己给的，
 // 不依赖日志格式，日志正则留作兜底。
-func (e *systemTUNEngine) watchAuthURL(ctx context.Context, srv *tsnet.Server) {
+func (e *systemTUNEngine) watchAuthURL(ctx context.Context, srv *tsnet.Server, cfg model.Config) {
 	lc, err := srv.LocalClient()
 	if err != nil {
 		log.Printf("[system] 订阅登录通知失败: %v", err)
@@ -580,6 +641,10 @@ func (e *systemTUNEngine) watchAuthURL(ctx context.Context, srv *tsnet.Server) {
 			return
 		}
 		if n.BrowseToURL != nil && *n.BrowseToURL != "" {
+			// 有 Auth Key 就先用它自动重新登录，不急着把人送去浏览器
+			if e.authKeyRetry(srv, cfg) {
+				return
+			}
 			u := cleanAuthURL(*n.BrowseToURL)
 			e.mu.Lock()
 			if e.srv == srv && e.loginURL != u {
