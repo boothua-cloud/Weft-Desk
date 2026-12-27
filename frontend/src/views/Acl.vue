@@ -206,6 +206,27 @@ const approverSuggestions = computed(() => [
   ...memberTokens.value,
 ])
 
+// grants / nodeAttrs 的常用取值
+const tagSuggestions = computed(() =>
+  (form.value?.tagOwners ?? []).map((t) => tagKey(t.name)).filter(Boolean),
+)
+const grantIpSuggestions = ['*', 'tcp:22', 'tcp:80', 'tcp:443', 'udp:53', 'tcp:8000-8100']
+const capExample = '{"tailscale.com/cap/drive": [{"shares": ["docs"]}]}'
+const nodeAttrSuggestions = [
+  'randomize-client-port',
+  'drive:share',
+  'drive:access',
+  'disable-ipv4',
+  'suggest-exit-node',
+  'disable-web-client',
+  'nextdns:no-device-info',
+]
+
+// 校验/保存结果里的多行文本（服务端策略错误、测试失败条目）拆成一行一条显示
+const checkLines = computed(() =>
+  (check.value?.text ?? '').split('\n').map((x) => x.trim()).filter(Boolean),
+)
+
 function syncEdits() {
   dstEdits.value = (form.value?.acls ?? []).map((r) => groupDst(r.dst))
 }
@@ -577,6 +598,14 @@ function removeRule(i: number) {
   dstEdits.value.splice(i, 1)
 }
 
+function addGrant() {
+  form.value?.grants.push({ src: [], dst: [], ip: [], via: [], app: '', extra: {} })
+}
+
+function addNodeAttr() {
+  form.value?.nodeAttrs.push({ target: [], attr: [], extra: {} })
+}
+
 function setDstHosts(i: number, gi: number, hosts: string[]) {
   const g = dstEdits.value[i]
   if (!g || !g[gi]) return
@@ -739,7 +768,13 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
         </div>
       </div>
       <div v-if="check" class="notice acl-notice" :class="check.kind === 'ok' ? 'info' : 'warn'">
-        {{ check.text }}
+        <template v-if="checkLines.length > 1">
+          <div>{{ checkLines[0] }}</div>
+          <ul class="check-lines">
+            <li v-for="(ln, li) in checkLines.slice(1)" :key="li">{{ ln }}</li>
+          </ul>
+        </template>
+        <template v-else>{{ check.text }}</template>
       </div>
       <div v-if="hadComments" class="notice warn acl-notice">
         {{ t('保存会去掉 HuJSON 注释。') }}
@@ -1030,6 +1065,144 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
             <p class="card-hint">
               {{ t('写人和组只对这个人名下的设备生效；写标签对打了这个标签的设备生效。') }}
             </p>
+          </template>
+        </section>
+
+        <section class="acl-card">
+          <div class="acl-head">
+            <div>
+              <h3 class="sec">{{ t('授权') }} <span class="acl-count">{{ form.grants.length }}</span></h3>
+              <div class="acl-sub">
+                {{ t('一条授权写清来源、目标，以及放行的端口或应用能力。') }}
+              </div>
+            </div>
+          </div>
+          <div v-if="!form.grantsEditable" class="acl-empty">
+            {{ t('原文的 {field} 写法不认识，表单不接。去源码里改。', { field: 'grants' }) }}
+          </div>
+          <template v-else>
+            <div v-if="!form.grants.length" class="acl-empty">{{ t('还没有授权') }}</div>
+            <div v-for="(g, gi) in form.grants" :key="'gr' + gi" class="scope-item">
+              <div class="acl-item-top">
+                <span class="rule-label">{{ t('授权 {n}', { n: gi + 1 }) }}</span>
+                <button class="acl-del" :title="t('删掉这条授权')" :disabled="readOnly" @click="form.grants.splice(gi, 1)">×</button>
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('来源') }}</span>
+                <TokenField
+                  mode="src"
+                  :model-value="g.src"
+                  :groups="form.groups"
+                  :tags="form.tagOwners"
+                  :peers="peers"
+                  :members="memberTokens"
+                  :disabled="readOnly"
+                  @update:model-value="g.src = $event"
+                  @create="onCreate"
+                />
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('目标') }}</span>
+                <TokenField
+                  mode="dst"
+                  :model-value="g.dst"
+                  :groups="form.groups"
+                  :tags="form.tagOwners"
+                  :peers="peers"
+                  :members="memberTokens"
+                  :hosts="hostAliases"
+                  :routes="subnetRoutes"
+                  :disabled="readOnly"
+                  @update:model-value="g.dst = $event"
+                />
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('端口') }}</span>
+                <ChipsInput
+                  v-model="g.ip"
+                  :suggestions="grantIpSuggestions"
+                  :placeholder="t('tcp:80、udp:53、80-90 或 *，回车')"
+                  :disabled="readOnly"
+                />
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('经由') }}</span>
+                <ChipsInput
+                  v-model="g.via"
+                  :suggestions="tagSuggestions"
+                  :display="tokenLabel"
+                  :placeholder="t('走哪台网关，写 tag:，回车')"
+                  :disabled="readOnly"
+                />
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('应用能力') }}</span>
+                <input
+                  v-model="g.app"
+                  class="input mono"
+                  spellcheck="false"
+                  :placeholder="t('JSON，如 {example}', { example: capExample })"
+                  :disabled="readOnly"
+                />
+              </div>
+              <div v-if="Object.keys(g.extra).length" class="acl-note">
+                {{ t('这条授权还有界面不改的字段：{fields}，保存时原样写回。', { fields: Object.keys(g.extra).join('、') }) }}
+              </div>
+            </div>
+            <button v-if="!readOnly" type="button" class="link-btn" @click="addGrant">
+              {{ t('+ 新建授权') }}
+            </button>
+          </template>
+        </section>
+
+        <section class="acl-card">
+          <div class="acl-head">
+            <div>
+              <h3 class="sec">{{ t('节点属性') }} <span class="acl-count">{{ form.nodeAttrs.length }}</span></h3>
+              <div class="acl-sub">
+                {{ t('给匹配到的设备挂上能力，如随机客户端端口、文件共享。') }}
+              </div>
+            </div>
+          </div>
+          <div v-if="!form.nodeAttrsEditable" class="acl-empty">
+            {{ t('原文的 {field} 写法不认识，表单不接。去源码里改。', { field: 'nodeAttrs' }) }}
+          </div>
+          <template v-else>
+            <div v-if="!form.nodeAttrs.length" class="acl-empty">{{ t('还没有节点属性') }}</div>
+            <div v-for="(a, ai) in form.nodeAttrs" :key="'na' + ai" class="scope-item">
+              <div class="acl-item-top">
+                <span class="rule-label">{{ t('属性 {n}', { n: ai + 1 }) }}</span>
+                <button class="acl-del" :title="t('删掉这条节点属性')" :disabled="readOnly" @click="form.nodeAttrs.splice(ai, 1)">×</button>
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('目标') }}</span>
+                <TokenField
+                  mode="src"
+                  :model-value="a.target"
+                  :groups="form.groups"
+                  :tags="form.tagOwners"
+                  :peers="peers"
+                  :members="memberTokens"
+                  :disabled="readOnly"
+                  @update:model-value="a.target = $event"
+                />
+              </div>
+              <div class="rule-row">
+                <span class="rule-label">{{ t('属性') }}</span>
+                <ChipsInput
+                  v-model="a.attr"
+                  :suggestions="nodeAttrSuggestions"
+                  :placeholder="t('randomize-client-port、drive:share，回车')"
+                  :disabled="readOnly"
+                />
+              </div>
+              <div v-if="Object.keys(a.extra).length" class="acl-note">
+                {{ t('这条节点属性还有界面不改的字段：{fields}，保存时原样写回。', { fields: Object.keys(a.extra).join('、') }) }}
+              </div>
+            </div>
+            <button v-if="!readOnly" type="button" class="link-btn" @click="addNodeAttr">
+              {{ t('+ 新建节点属性') }}
+            </button>
           </template>
         </section>
       </div>
@@ -1734,6 +1907,12 @@ function applyTemplate(kind: 'open' | 'self' | 'admin') {
 .approve-row { display: flex; flex-direction: column; gap: 5px; padding: 6px 0; }
 .approve-row + .approve-row { border-top: 1px dashed var(--line-soft); }
 .approve-row .rule-label { font-size: 11px; color: var(--muted); }
+.scope-item { border-top: 1px dashed var(--line-soft); padding: 8px 0 6px; display: flex; flex-direction: column; gap: 6px; }
+.scope-item:first-of-type { border-top: none; }
+.scope-item .rule-row { display: flex; flex-direction: column; gap: 5px; }
+.scope-item .rule-label { font-size: 11px; color: var(--muted); }
+.check-lines { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+.check-lines li { margin: 0; }
 .scope-grid .acl-card code {
   padding: 1px 4px;
   border-radius: 4px;

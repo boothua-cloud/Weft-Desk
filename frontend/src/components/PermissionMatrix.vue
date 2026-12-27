@@ -168,7 +168,7 @@ const allCols = computed<Col[]>(() => {
 })
 
 // 空策略（没写 acls）在 headscale 里是全放行，不能画成一片灰
-const openAll = computed(() => !props.form.hasAclsKey && props.form.acls.length === 0)
+const openAll = computed(() => !props.form.hasAclsKey && props.form.acls.length === 0 && props.form.grants.length === 0)
 
 // 设备一多，矩阵就成了一面墙。默认只留「规则里提到过」的人和设备：
 // 没被任何规则提到的那些，对谁都不可达，折起来不影响结论，

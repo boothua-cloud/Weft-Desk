@@ -1024,15 +1024,19 @@ func v0PolicyErr(err error) error {
 				Message string `json:"message"`
 				Line    *int   `json:"line"`
 			} `json:"policyErrors"`
-			FailedTests []struct {
-				Kind  string `json:"kind"`
-				Index int    `json:"index"`
-				Src   string `json:"src"`
-				Dst   string `json:"dst"`
-				User  string `json:"user"`
-				Want  string `json:"want"`
-				Got   string `json:"got"`
+			PolicyErrorCount int `json:"policyErrorCount"`
+			FailedTests      []struct {
+				Kind  string  `json:"kind"`
+				Index int     `json:"index"`
+				Src   string  `json:"src"`
+				Dst   string  `json:"dst"`
+				User  *string `json:"user"`
+				Want  string  `json:"want"`
+				Got   string  `json:"got"`
+				Line  *int    `json:"line"`
 			} `json:"failedTests"`
+			FailedTestCount int `json:"failedTestCount"`
+			TestsNotRun     int `json:"testsNotRun"`
 		}
 		if len(p.Details) > 0 {
 			_ = json.Unmarshal(p.Details, &det)
@@ -1045,12 +1049,25 @@ func v0PolicyErr(err error) error {
 				lines = append(lines, e.Message)
 			}
 		}
+		if det.PolicyErrorCount > len(det.PolicyErrors) {
+			lines = append(lines, lang.F("还有 %d 条策略错误未列出", det.PolicyErrorCount-len(det.PolicyErrors)))
+		}
 		for _, t := range det.FailedTests {
 			who := t.Src + " → " + t.Dst
-			if t.User != "" {
-				who += "（" + t.User + "）"
+			if t.User != nil && *t.User != "" {
+				who += "（" + *t.User + "）"
 			}
-			lines = append(lines, lang.F("%s 测试第 %d 条未通过：期望 %s，实际 %s", strings.ToUpper(t.Kind), t.Index+1, t.Want, t.Got))
+			where := ""
+			if t.Line != nil {
+				where = lang.F("第 %d 行 ", *t.Line)
+			}
+			lines = append(lines, lang.F("%s%s 测试第 %d 条未通过（%s）：期望 %s，实际 %s", where, strings.ToUpper(t.Kind), t.Index+1, who, t.Want, t.Got))
+		}
+		if det.FailedTestCount > len(det.FailedTests) {
+			lines = append(lines, lang.F("还有 %d 条测试未通过未列出", det.FailedTestCount-len(det.FailedTests)))
+		}
+		if det.TestsNotRun > 0 {
+			lines = append(lines, lang.F("另有 %d 条测试因策略错误没有运行", det.TestsNotRun))
 		}
 		if len(lines) == 0 {
 			return lang.Errf("策略校验没通过：%s", p.Detail)

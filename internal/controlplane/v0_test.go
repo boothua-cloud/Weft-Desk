@@ -200,8 +200,15 @@ func TestV0ErrorMapping(t *testing.T) {
 	}
 	policyInvalid := `{"code":"policy_invalid","status":422,"detail":"The policy is not valid.","details":{
 		"policyErrors":[{"message":"unexpected token","line":3,"column":5}],
-		"failedTests":[{"kind":"acl","index":0,"src":"alice@","dst":"bob@","want":"accept","got":"deny"}]}}`
-	if got := v0PolicyErr(mk(422, policyInvalid)).Error(); !strings.Contains(got, "第 3 行：unexpected token") || !strings.Contains(got, "期望 accept，实际 deny") {
+		"policyErrorCount":2,
+		"failedTests":[{"kind":"acl","index":0,"src":"alice@","dst":"bob@","user":null,"want":"accept","got":"deny","line":12},
+		{"kind":"ssh","index":1,"src":"alice@","dst":"10.0.0.2:22","user":"root","want":"check","got":"deny"}],
+		"failedTestCount":3,"testsNotRun":1}}`
+	if got := v0PolicyErr(mk(422, policyInvalid)).Error(); !strings.Contains(got, "第 3 行：unexpected token") ||
+		!strings.Contains(got, "第 12 行 ACL 测试第 1 条未通过（alice@ → bob@）：期望 accept，实际 deny") ||
+		!strings.Contains(got, "SSH 测试第 2 条未通过（alice@ → 10.0.0.2:22（root））") ||
+		!strings.Contains(got, "还有 1 条策略错误未列出") || !strings.Contains(got, "还有 1 条测试未通过未列出") ||
+		!strings.Contains(got, "另有 1 条测试因策略错误没有运行") {
 		t.Fatalf("policy_invalid: %v", got)
 	}
 	if got := v0PolicyErr(mk(422, `{"code":"policy_read_only","status":422,"detail":"x","details":{"path":"/etc/headscale/acl.hujson"}}`)).Error(); !strings.Contains(got, "/etc/headscale/acl.hujson") {

@@ -34,10 +34,31 @@ export interface AclApprovers {
   exitNode: string[]
 }
 
+/** grants：一条「来源 → 目标能做到什么」的授权。ip 写端口（tcp:80 / *），via 指定走的网关，app 写能力（原样 JSON 文本） */
+export interface AclGrant {
+  src: string[]
+  dst: string[]
+  ip: string[]
+  via: string[]
+  app: string
+  extra: Record<string, unknown>
+}
+
+/** nodeAttrs：给匹配到的节点附加能力属性（如 nextdns、funnel、randomize-client-port） */
+export interface AclNodeAttr {
+  target: string[]
+  attr: string[]
+  extra: Record<string, unknown>
+}
+
 export interface AclForm {
   groups: AclEntry[]
   tagOwners: AclEntry[]
   acls: AclRule[]
+  grants: AclGrant[]
+  grantsEditable: boolean
+  nodeAttrs: AclNodeAttr[]
+  nodeAttrsEditable: boolean
   hosts: AclHost[]
   /** 原文的 hosts 不是「名字 → 字符串」，表单不接，原样留在 extra 里 */
   hostsEditable: boolean
@@ -263,12 +284,68 @@ function readApprovers(raw: unknown): {
   return { value, rest, editable: true }
 }
 
+// grants 每条至少要有 src / dst 两个字符串数组；带额外字段（如 ip、via、app）
+// 时类型不对就整段不接，留在 extra 里原样保存
+function readGrants(raw: unknown): { entries: AclGrant[]; editable: boolean } {
+  if (raw === undefined) return { entries: [], editable: true }
+  if (!Array.isArray(raw)) return { entries: [], editable: false }
+  const entries: AclGrant[] = []
+  for (const g of raw) {
+    if (!isObject(g)) return { entries: [], editable: false }
+    for (const k of ['src', 'dst', 'ip', 'via']) {
+      if (g[k] !== undefined && !isStringArray(g[k])) return { entries: [], editable: false }
+    }
+    let app = ''
+    if (g.app !== undefined) {
+      if (!isObject(g.app)) return { entries: [], editable: false }
+      app = JSON.stringify(g.app)
+    }
+    const extra: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(g)) {
+      if (k === 'src' || k === 'dst' || k === 'ip' || k === 'via' || k === 'app') continue
+      extra[k] = v
+    }
+    entries.push({
+      src: g.src ? [...(g.src as string[])] : [],
+      dst: g.dst ? [...(g.dst as string[])] : [],
+      ip: g.ip ? [...(g.ip as string[])] : [],
+      via: g.via ? [...(g.via as string[])] : [],
+      app,
+      extra,
+    })
+  }
+  return { entries, editable: true }
+}
+
+function readNodeAttrs(raw: unknown): { entries: AclNodeAttr[]; editable: boolean } {
+  if (raw === undefined) return { entries: [], editable: true }
+  if (!Array.isArray(raw)) return { entries: [], editable: false }
+  const entries: AclNodeAttr[] = []
+  for (const a of raw) {
+    if (!isObject(a)) return { entries: [], editable: false }
+    if (a.target !== undefined && !isStringArray(a.target)) return { entries: [], editable: false }
+    if (a.attr !== undefined && !isStringArray(a.attr)) return { entries: [], editable: false }
+    const extra: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(a)) {
+      if (k === 'target' || k === 'attr') continue
+      extra[k] = v
+    }
+    entries.push({
+      target: a.target ? [...(a.target as string[])] : [],
+      attr: a.attr ? [...(a.attr as string[])] : [],
+      extra,
+    })
+  }
+  return { entries, editable: true }
+}
+
 export function parseAcl(text: string): ParseResult {
   if (!text.trim()) {
     return {
       ok: true,
       form: {
         groups: [], tagOwners: [], acls: [],
+        grants: [], grantsEditable: true, nodeAttrs: [], nodeAttrsEditable: true,
         hosts: [], hostsEditable: true,
         approvers: { routes: [], exitNode: [] }, approversRest: {}, approversEditable: true,
         extra: {}, hadComments: false, hasAclsKey: false, hasIPRules: false,
@@ -293,12 +370,16 @@ export function parseAcl(text: string): ParseResult {
 
   const hosts = readHosts(root.hosts)
   const approvers = readApprovers(root.autoApprovers)
+  const grants = readGrants(root.grants)
+  const nodeAttrs = readNodeAttrs(root.nodeAttrs)
 
   const extra: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(root)) {
     if (k === 'groups' || k === 'tagOwners' || k === 'acls') continue
     if (k === 'hosts' && hosts.editable) continue
     if (k === 'autoApprovers' && approvers.editable) continue
+    if (k === 'grants' && grants.editable) continue
+    if (k === 'nodeAttrs' && nodeAttrs.editable) continue
     extra[k] = v
   }
 
@@ -308,6 +389,10 @@ export function parseAcl(text: string): ParseResult {
       groups: groups.entries,
       tagOwners: tagOwners.entries,
       acls: rules.rules,
+      grants: grants.entries,
+      grantsEditable: grants.editable,
+      nodeAttrs: nodeAttrs.entries,
+      nodeAttrsEditable: nodeAttrs.editable,
       hosts: hosts.entries,
       hostsEditable: hosts.editable,
       approvers: approvers.value,
@@ -373,6 +458,27 @@ export function serializeAcl(form: AclForm): string {
       // dst 留空且原规则用 ip 字段时不写 dst，避免伪造出一个空目标
       if (r.dst.length || !('ip' in r.extra)) rule.dst = r.dst
       return Object.assign(rule, r.extra)
+    })
+  }
+
+  if (form.grantsEditable && form.grants.length) {
+    out.grants = form.grants.map((g) => {
+      const row: Record<string, unknown> = {}
+      if (g.src.length) row.src = [...g.src]
+      if (g.dst.length) row.dst = [...g.dst]
+      if (g.ip.length) row.ip = [...g.ip]
+      if (g.via.length) row.via = [...g.via]
+      if (g.app.trim()) {
+        try { row.app = JSON.parse(g.app) } catch { /* 校验会标红，服务端也会拒 */ }
+      }
+      return Object.assign(row, g.extra)
+    })
+  }
+
+  if (form.nodeAttrsEditable && form.nodeAttrs.length) {
+    out.nodeAttrs = form.nodeAttrs.map((a) => {
+      const row: Record<string, unknown> = { target: [...a.target], attr: [...a.attr] }
+      return Object.assign(row, a.extra)
     })
   }
 
@@ -569,6 +675,113 @@ export function validateAcl(form: AclForm, ctx: ValidateCtx = {}): AclIssue[] {
       }
     }
   })
+
+  // grants：0.30 起的另一套「谁能访问谁」，可带端口（ip）、网关（via）和能力（app）。
+  // 服务端编译一条 grants 失败时会直接丢掉这条、不报错，所以常见写错在这里先挑出来。
+  const IP_PROTOS = new Set([
+    '*', 'icmp', 'igmp', 'ipv4', 'ip-in-ip', 'tcp', 'egp', 'igp',
+    'udp', 'gre', 'esp', 'ah', 'ipv6-icmp', 'sctp', 'fc',
+  ])
+  const portPartOk = (s: string): boolean => {
+    if (s === '*') return true
+    const m = /^(\d{1,5})(?:-(\d{1,5}))?$/.exec(s)
+    if (!m) return false
+    const a = Number(m[1])
+    const b = m[2] === undefined ? a : Number(m[2])
+    return a >= 1 && a <= 65535 && b >= a && b <= 65535
+  }
+  const ipEntryOk = (s: string): boolean => {
+    const v = s.trim()
+    if (!v) return false
+    if (v === '*') return true
+    const i = v.indexOf(':')
+    if (i < 0) return portPartOk(v)
+    return IP_PROTOS.has(v.slice(0, i)) && portPartOk(v.slice(i + 1))
+  }
+  const aliasKnown = (tok: string): boolean => {
+    if (!tok) return true
+    if (tok === '*' || tok.startsWith('autogroup:') || IP_LIKE.test(tok)) return true
+    if (tok.startsWith('group:')) return groupNames.has(tok)
+    if (tok.startsWith('tag:')) return tagNames.has(tok)
+    if (knownDst.has(tok) || members.has(tok)) return true
+    return !known.size
+  }
+  const checkGrantAlias = (at: string, pos: string, tok: string) => {
+    if (!tok) return
+    if (tok.startsWith('group:') && !groupNames.has(tok)) {
+      issues.push({ level: 'warn', text: tr('{at}的{pos}引用了没定义的 {tok}', { at: at, pos: pos, tok: tok }) })
+      return
+    }
+    if (tok.startsWith('tag:') && !tagNames.has(tok)) {
+      issues.push({ level: 'warn', text: tr('{at}的{pos}引用了 tagOwners 里没有的 {tok}', { at: at, pos: pos, tok: tok }) })
+      return
+    }
+    if (!aliasKnown(tok)) {
+      issues.push({ level: 'warn', text: tr('{at}的{pos}「{tok}」{why}', { at: at, pos: pos, tok: tokenLabel(tok), why: unknownMember(tok) }) })
+    }
+  }
+  if (form.grantsEditable) {
+    form.grants.forEach((g, i) => {
+      const at = tr('第 {n} 条授权', { n: i + 1 })
+      if (!g.src.length) issues.push({ level: 'error', text: tr('{at}没有来源', { at: at }) })
+      if (!g.dst.length) issues.push({ level: 'error', text: tr('{at}没有目标', { at: at }) })
+      for (const s of g.src) checkGrantAlias(at, tr('来源'), s.trim())
+      for (const d of g.dst) checkGrantAlias(at, tr('目标'), d.trim())
+      if (!g.ip.length && !g.app.trim()) {
+        issues.push({ level: 'warn', text: tr('{at}既没写 ip 也没写 app，服务端不会放行任何流量', { at: at }) })
+      }
+      for (const ip of g.ip) {
+        if (!ipEntryOk(ip)) {
+          issues.push({ level: 'warn', text: tr('{at}的 ip「{v}」写法不对，应为 tcp:80、80-90 或 * 这样的一段', { at: at, v: ip }) })
+        }
+      }
+      for (const v of g.via) {
+        if (!v.startsWith('tag:')) {
+          issues.push({ level: 'error', text: tr('{at}的 via 只能写标签，如 tag:gateway', { at: at }) })
+        } else if (!tagNames.has(v)) {
+          issues.push({ level: 'warn', text: tr('{at}的 via 引用了 tagOwners 里没有的 {v}', { at: at, v: v }) })
+        }
+      }
+      if (g.app.trim()) {
+        let ok = false
+        try {
+          const v = JSON.parse(g.app)
+          ok = !!v && typeof v === 'object' && !Array.isArray(v)
+        } catch { ok = false }
+        if (!ok) issues.push({ level: 'error', text: tr('{at}的 app 不是合法的 JSON 对象', { at: at }) })
+      }
+    })
+  }
+
+  // nodeAttrs：给匹配到的节点挂能力属性（如 randomize-client-port、drive:share）。
+  if (form.nodeAttrsEditable) {
+    form.nodeAttrs.forEach((a, i) => {
+      const at = tr('第 {n} 条节点属性', { n: i + 1 })
+      if (!a.target.length) issues.push({ level: 'error', text: tr('{at}没有目标', { at: at }) })
+      if (!a.attr.length) issues.push({ level: 'warn', text: tr('{at}没写 attr', { at: at }) })
+      for (const tg of a.target) {
+        const tok = tg.trim()
+        if (!tok) continue
+        if (tok.startsWith('group:') && !groupNames.has(tok)) {
+          issues.push({ level: 'warn', text: tr('{at}的目标引用了没定义的 {tok}', { at: at, tok: tok }) })
+        } else if (tok.startsWith('tag:') && !tagNames.has(tok)) {
+          issues.push({ level: 'warn', text: tr('{at}的目标引用了 tagOwners 里没有的 {tok}', { at: at, tok: tok }) })
+        } else if (!aliasKnown(tok)) {
+          issues.push({ level: 'warn', text: tr('{at}的目标「{tok}」{why}', { at: at, tok: tokenLabel(tok), why: unknownMember(tok) }) })
+        }
+      }
+      for (const raw of a.attr) {
+        const v = raw.trim()
+        if (!v) continue
+        if (v === 'funnel') {
+          issues.push({ level: 'warn', text: tr('{at}的 funnel 属性 headscale 还不支持，会被服务端拒掉', { at: at }) })
+        }
+        if (v.startsWith('nextdns:') && v !== 'nextdns:no-device-info' && !/^[A-Za-z0-9._-]{1,64}$/.test(v.slice(8))) {
+          issues.push({ level: 'warn', text: tr('{at}的 nextdns 配置名「{v}」不合法，只能含字母、数字、点、下划线和短横线', { at: at, v: v.slice(8) }) })
+        }
+      }
+    })
+  }
 
   // 子网路由最容易漏：dst 只写了设备/标签，网段没写，客户端就收不到这条路由。
   // 这条提示正好对应「配完 ACL 后访问不到内网」这个现象。
@@ -889,6 +1102,8 @@ const AUTOGROUP_LABEL: Record<string, string> = {
   'autogroup:member': '所有成员',
   'autogroup:self': '本人设备',
   'autogroup:admin': '所有管理员',
+  'autogroup:internet': '互联网出口',
+  'autogroup:tagged': '打了标签的设备',
 }
 
 // headscale 的 ACL 里，人一律写成「用户名@」：解析器只检查有没有 @，
@@ -994,6 +1209,29 @@ export function accessPorts(form: AclForm, srcOwned: Set<string>, dstOwned: Set<
       ports.push(...e.ports)
     }
   }
+  // grants 也能放行流量：只看带 ip 的授权，app 能力不算端口
+  for (const g of form.grants) {
+    const srcHit = g.src.some((s) => {
+      if (s === 'autogroup:self') return self
+      if (s === '*' || s === 'autogroup:member' || s === 'autogroup:admin') return true
+      if (s === 'autogroup:tagged') return [...srcOwned].some((v) => v.startsWith('tag:'))
+      return srcOwned.has(s)
+    })
+    if (!srcHit) continue
+    const dstHit = g.dst.some((d) => {
+      if (d === 'autogroup:self') return self
+      if (d === '*') return true
+      return dstOwned.has(d)
+    })
+    if (!dstHit) continue
+    for (const ip of g.ip) {
+      const v = ip.trim()
+      if (!v) continue
+      if (v === '*') { ports.push('*'); continue }
+      const i = v.lastIndexOf(':')
+      ports.push(i >= 0 ? v.slice(i + 1) : v)
+    }
+  }
   return normalizePorts(ports)
 }
 
@@ -1059,6 +1297,13 @@ export function collectSymbols(form: AclForm): string[] {
     const host = v.includes(':') ? v.slice(0, v.lastIndexOf(':')) : v
     if (host.startsWith('group:') || host.startsWith('tag:')) set.add(host)
   }))
+  form.grants.forEach((g) => {
+    for (const v of [...g.src, ...g.dst]) {
+      const tok = v.trim()
+      if (tok.startsWith('group:') || tok.startsWith('tag:')) set.add(tok)
+    }
+    for (const v of g.via) if (v.startsWith('tag:')) set.add(v)
+  })
   form.groups.forEach((g) => g.values.forEach((v) => set.add(v)))
   return [...set].sort()
 }
