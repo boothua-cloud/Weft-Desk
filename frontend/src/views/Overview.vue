@@ -512,8 +512,8 @@ async function fetchAuth() {
 
     <!-- 指标：四张卡各答一件事，不跟下面的卡片重复。
          在线设备这张顺手把直连/中继拆开，比一个总数有用 -->
-    <div :class="hasAPIKey ? 'grid4' : 'grid3'" style="margin-bottom:14px">
-      <div class="card">
+    <div class="card stat-strip" :class="{ 'cols-3': !hasAPIKey }">
+      <div class="stat-cell">
         <div class="metric-top">
           <div class="stat-label" style="margin:0">{{ t('在线设备') }}</div>
           <div class="metric-ico">
@@ -528,7 +528,7 @@ async function fetchAuth() {
         </div>
       </div>
 
-      <div class="card">
+      <div class="stat-cell">
         <div class="metric-top">
           <div class="stat-label" style="margin:0">{{ t('子网路由') }}</div>
           <div class="metric-ico">
@@ -541,7 +541,7 @@ async function fetchAuth() {
         <div class="stat-sub">{{ skipped.length ? t('{n} 段与本机冲突已跳过', { n: skipped.length }) : t('全部按最长前缀生效') }}</div>
       </div>
 
-      <div class="card">
+      <div class="stat-cell">
         <div class="metric-top">
           <div class="stat-label" style="margin:0">{{ t('运行时长') }}</div>
           <div class="metric-ico">
@@ -554,7 +554,7 @@ async function fetchAuth() {
         <div class="stat-sub">{{ state?.connected ? t('隧道保持中') : t('未运行') }}</div>
       </div>
 
-      <div v-if="hasAPIKey" class="card">
+      <div v-if="hasAPIKey" class="stat-cell">
         <div class="metric-top">
           <div class="stat-label" style="margin:0">{{ t('管理密钥') }}</div>
           <button v-if="state?.configured" class="btn sm ghost" :disabled="renewing" @click="openRenew">
