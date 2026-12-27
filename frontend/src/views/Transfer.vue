@@ -3,7 +3,7 @@
 //
 // 左边三类各一行（开关决定这次搬不搬），右边是当前这一类的明细，
 // 勾哪条搬哪条。动作就三个：读取对方、推送、取回，都在顶部一行。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
   api, type State, type AppBookmark, type ForwardRule, type SshHost,
   type SyncInfo, type SyncItem, type SyncPreview, type SyncLog,
@@ -167,6 +167,41 @@ async function load() {
   }
 }
 
+// 本机监听要等隧道连上才起来；页面打开时读的那一次会停在「还没连上」，
+// 连上后必须重读。监听刚起步的几秒里没就绪就隔一会再问，别让状态一直旧着。
+let infoTimer: ReturnType<typeof setTimeout> | undefined
+let infoTries = 0
+let infoLoading = false
+async function refreshInfo() {
+  if (infoLoading) return
+  infoLoading = true
+  let si: SyncInfo | null = null
+  try {
+    si = await api.syncInfo()
+    info.value = si
+  } catch {
+    // 读不到就维持上一次的状态，等下次触发
+  } finally {
+    infoLoading = false
+  }
+  if (!si) return
+  if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
+  const waiting = si.enabled && !!props.state?.connected && !si.listening && !si.firewall
+  if (waiting && infoTries < 12) {
+    infoTries++
+    infoTimer = setTimeout(() => { void refreshInfo() }, 1500)
+  }
+}
+// 用字符串做键：状态每 3 秒整个换新，数组每次都是新引用，会白白每 3 秒读一次
+watch(
+  () => `${props.state?.connected ? 1 : 0}|${props.state?.selfIP ?? ''}`,
+  () => {
+    if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
+    infoTries = 0
+    void refreshInfo()
+  },
+)
+
 async function loadLog() {
   try {
     logs.value = await api.syncLog()
@@ -176,6 +211,7 @@ async function loadLog() {
 }
 
 onMounted(() => { load(); loadLog() })
+onUnmounted(() => { if (infoTimer) clearTimeout(infoTimer) })
 watch(tab, (t) => { if (t === 'log') loadLog() })
 
 function toggleScope(id: ScopeID) {

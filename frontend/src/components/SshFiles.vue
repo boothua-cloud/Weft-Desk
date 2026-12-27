@@ -110,6 +110,8 @@ function onListMouseDown(e: MouseEvent) {
   const rows = Array.from(list.querySelectorAll<HTMLElement>('.fp-row'))
     .map((el) => ({ path: el.dataset.path || '', rect: el.getBoundingClientRect() }))
     .filter((r) => r.path)
+  // 框选是叠加的：拖动只把碰到的行加进来，不会把已经勾好的取消
+  const base = new Set(selected.value)
 
   const update = (ev: MouseEvent) => {
     const dx = ev.clientX - x0
@@ -127,7 +129,7 @@ function onListMouseDown(e: MouseEvent) {
     box.value = rect
     const right = rect.left + rect.width
     const bottom = rect.top + rect.height
-    const next = new Set<string>()
+    const next = new Set(base)
     for (const r of rows) {
       if (r.rect.left < right && r.rect.right > rect.left && r.rect.top < bottom && r.rect.bottom > rect.top) {
         next.add(r.path)
