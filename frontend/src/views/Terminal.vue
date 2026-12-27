@@ -761,6 +761,16 @@ function makeTerm(tab: Tab) {
           size,
           read: async (offset: number, length: number) =>
             b64ToBytes(await api.sshReadLocalFileChunk(path, offset, length)),
+          // rz 上传快路径：后端读块、编 ZMODEM 子包并直接写进 SSH 通道，
+          // 数据不再经过 JS 编码和 base64
+          sendChunk: async (offset: number, length: number, frameEnd: boolean) => {
+            const r = await api.sshZmodemSendData(tab.sessionId, path, offset, length, frameEnd)
+            return {
+              sent: r.sent,
+              end: r.end,
+              tail: r.tail ? b64ToBytes(r.tail) : new Uint8Array(0),
+            }
+          },
         }
       } catch (e) {
         onZmProgress(tab.id, { dir: 'upload', name, done: 0, total: 0, state: 'fail' })

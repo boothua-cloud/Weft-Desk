@@ -1258,6 +1258,19 @@ export function SshWrite(sessionID: string, data: string): $CancellablePromise<v
 }
 
 /**
+ * SshZmodemSendData 把本地文件 [offset, offset+length) 编码成 ZMODEM 数据子包
+ * 直接写进 SSH 通道。frameEnd 为 true 时这一帧以 ZCRCW 收尾（前端等 ZACK），
+ * 否则帧还没结束，只发 ZCRCG 再接下一块。
+ * 
+ * 返回 JSON：{"sent": 实际读到的字节数, "end": 这一帧是否已经收尾,
+ * "tail": 最后 64 个已发字节的 base64}。tail 给前端认「远端退出后的回显」，
+ * 免得对端不在了还把剩下的文件倒进终端。
+ */
+export function SshZmodemSendData(sessionID: string, path: string, offset: number, length: number, frameEnd: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2293322095, sessionID, path, offset, length, frameEnd);
+}
+
+/**
  * StableRelease 查最近一个正式版，供「回到正式版」显示目标版本。
  */
 export function StableRelease(): $CancellablePromise<string> {

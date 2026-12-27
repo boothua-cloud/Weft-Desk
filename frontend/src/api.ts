@@ -1004,6 +1004,17 @@ export const api = {
   sshLocalFileSize: (p: string) => (WeftService as any).SshLocalFileSize(p) as Promise<number>,
   sshReadLocalFileChunk: (p: string, offset: number, length: number) =>
     (WeftService as any).SshReadLocalFileChunk(p, offset, length) as Promise<string>,
+  // rz 上传快路径：后端读文件、编 ZMODEM 子包并直接写进 SSH 通道，前端只拿结果。
+  // frameEnd=true 时这一块以 ZCRCW 收尾（对端会回 ZACK），返回 {sent,end,tail}
+  sshZmodemSendData: async (sessionID: string, p: string, offset: number, length: number, frameEnd: boolean) => {
+    const raw: string = await (WeftService as any).SshZmodemSendData(sessionID, p, offset, length, frameEnd)
+    const o = JSON.parse(raw || '{}')
+    return {
+      sent: Number(o.sent) || 0,
+      end: !!o.end,
+      tail: String(o.tail || ''),
+    }
+  },
   sshSaveIncoming: (name: string, data: string) =>
     (WeftService as any).SshSaveIncoming(name, data) as Promise<string>,
   // 接收前问存哪儿。取消返回空串，按「不接收」处理

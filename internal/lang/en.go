@@ -629,4 +629,6 @@ var en = map[string]string{
 	"对方的授权一直失效，发送失败":              "The approval kept expiring on the other side; sending failed",
 	"等对方同意时超时了，请重试":               "Timed out waiting for approval, try again",
 	"跨账号发送要先征得对方同意；这次同意已失效，请重新请求": "Cross-account transfers need approval first; this approval has expired, request it again",
+	"读不到文件内容，可能已被移动或改动":           "Cannot read the file; it may have been moved or changed",
+	"写不进远端通道：%v":                  "Cannot write to the remote channel: %v",
 }

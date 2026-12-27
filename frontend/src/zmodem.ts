@@ -147,32 +147,7 @@ function patchSendFlow() {
 
   proto._send_interim_file_piece = function (this: any, bytes: any) {
     this._send_file_part(bytes, 'end_ack')
-    const sess = this
-    let settled = false
-    this.__weftAckP = new Promise((res: any, rej: any) => {
-      const t = setTimeout(() => {
-        if (settled) return
-        settled = true
-        sess.__weftAck = null
-        sess.__weftAckFail = null
-        rej(new Error('ACK_TIMEOUT'))
-      }, ACK_MS)
-      sess.__weftAck = (r: any) => {
-        if (settled) return
-        settled = true
-        clearTimeout(t)
-        sess.__weftAckFail = null
-        res(r)
-      }
-      // 让外面能提前叫停：对端已经不在时不必干等这一块的回执
-      sess.__weftAckFail = (e: any) => {
-        if (settled) return
-        settled = true
-        clearTimeout(t)
-        sess.__weftAck = null
-        rej(e)
-      }
-    })
+    this.__weftAckP = armAck(this)
     return this.__weftAckP
   }
 }
@@ -181,6 +156,39 @@ patchSendFlow()
 // 一块发出去之后等回执的上限。串口 4800 下 8KB 要十几秒，留足余量；
 // 对端真的不在了，这个兜底也能在一屏之内收住，不会灌满整个终端
 const ACK_MS = 20_000
+
+// 等对端对一个 ZCRCW 帧尾回 ZACK（或 ZRPOS 要求重传）。
+// 前端库原来只按块发、每块现建 promise；现在快路径也复用它。
+function armAck(sess: any): Promise<{ zrpos?: number }> {
+  let settled = false
+  const p = new Promise<{ zrpos?: number }>((res, rej) => {
+    const t = setTimeout(() => {
+      if (settled) return
+      settled = true
+      sess.__weftAck = null
+      sess.__weftAckFail = null
+      rej(new Error('ACK_TIMEOUT'))
+    }, ACK_MS)
+    sess.__weftAck = (r: any) => {
+      if (settled) return
+      settled = true
+      clearTimeout(t)
+      sess.__weftAckFail = null
+      res(r)
+    }
+    // 让外面能提前叫停：对端已经不在时不必干等这一块的回执
+    sess.__weftAckFail = (e: any) => {
+      if (settled) return
+      settled = true
+      clearTimeout(t)
+      sess.__weftAck = null
+      rej(e)
+    }
+  })
+  // 发送循环可能先抛错不再 await，挂个空 catch 防止未处理的 rejection
+  p.catch(() => {})
+  return p
+}
 
 
 // 一次传输开始前的说明。dir 是「从本机看」的方向：
@@ -207,11 +215,24 @@ export type ZmodemProgress = {
 
 // 要发出去的本机文件。文件不整个读进内存：协议本身是边读边发，
 // 每次按偏移来拿一块就行，几百 MB 的安装包也一样能传。
+export type ZmodemChunkResult = {
+  // 实际写出去的原始文件字节数
+  sent: number
+  // 这一帧是否已经以 ZCRCW 收尾（文件尾或调用方要求收尾）
+  end: boolean
+  // 最后 64 个已发字节，用来认「对端退出后的回显」
+  tail: Uint8Array
+}
+
 export type ZmodemFile = {
   name: string
   size: number
   // 从 offset 处读最多 length 字节。到文件尾时可以少于 length，但不能是空的（除非确实没内容了）
   read: (offset: number, length: number) => Promise<Uint8Array>
+  // 快路径（可选）：后端把 [offset, offset+length) 直接编码成 ZMODEM 数据子包写进
+  // SSH 通道，不经过 JS/base64。frameEnd 为 true 时这一帧以 ZCRCW 收尾。
+  // 没有这个就退回 read + xfer.send 的老路。
+  sendChunk?: (offset: number, length: number, frameEnd: boolean) => Promise<ZmodemChunkResult>
 }
 
 export type ZmodemHooks = {
@@ -261,7 +282,7 @@ export class ZmodemLink {
   // 继续灌下去就是把整个文件倒进 shell，屏幕上全是回显
   private sendBroken: Error | null = null
   // 刚发出去的字节，用来认「回显」。只留最近这一段，够比对就行
-  private recentOut = new Uint8Array(0)
+  private recentOut: Uint8Array = new Uint8Array(0)
   // 发送途中收到的一小段尾巴，和 recentOut 比对用
   private inTail = new Uint8Array(0)
 
@@ -585,12 +606,12 @@ export class ZmodemLink {
         await this.finishSession(session)
         return
       }
-      // 分块发，一块一个回执。zmodem.js 内部再把一块切成 8KB 子包连续发，
-      // 块越大，等回执的往返越少（原来 8KB 一块，速度 = 8KB / 往返延迟，
-      // 50ms 往返只有 160KB/s）。512KB 一块，50ms 往返实测约 3.7MB/s；
-      // 对端不在了最多只多灌这一块。
-      // 每块现从本机文件读，不把整个文件先吞进内存：多大都能发。
+      // 慢路径（没有 sendChunk）：每 512KB 一块，由 zmodem.js 编码后等一次 ZACK。
       const CHUNK = 512 * 1024
+      // 快路径：每次让后端写 512KB（进度好更新），攒到 4MB 才要一次 ZACK。
+      // 往返少了、数据也不在 JS 里搬，实测能贴近链路本身的速度。
+      const FAST_PIECE = 512 * 1024
+      const FAST_FRAME = 4 * 1024 * 1024
       const total = pick.size
       // 对端可能要求从某个偏移开始（断点续传），从它说的位置发。
       // 库里 ZDATA 头的偏移取的是会话自己的 _file_offset，构造函数里被清成 0，
@@ -600,32 +621,72 @@ export class ZmodemLink {
       let at = from
       let rewinds = 0
       this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
-      while (at < total) {
-        if (this.sendBroken) throw this.sendBroken
-        const want = Math.min(CHUNK, total - at)
-        const piece = await pick.read(at, want)
-        if (!piece.length) throw new Error(t('读不到文件内容，可能已被移动或改动'))
-        const chunk = piece.length > want ? piece.subarray(0, want) : piece
-        const end = at + chunk.length
-        xfer.send(chunk)
-        // 先等字节真的写进通道，再等对端的 ZACK：两者都过了才算这一块到了
-        await this.drain()
-        const ack = await (session.__weftAckP as Promise<{ zrpos?: number }>)
-        if (ack?.zrpos !== undefined && ack.zrpos < end) {
-          // 对端说它只收到了 zrpos 之前的内容，要求从那里重发。
-          // 等于 end 的那种是「催一下」的 ping，不用理
-          if (++rewinds > 8) throw new Error(t('对端多次要求重传，传输已中断'))
-          at = Math.max(0, Math.min(total, ack.zrpos))
-          session._file_offset = at
+      if (typeof pick.sendChunk === 'function') {
+        const sendChunk = pick.sendChunk
+        while (at < total) {
+          if (this.sendBroken) throw this.sendBroken
+          // 开一帧：ZDATA 头仍由库发（几十字节，走队列保证顺序），
+          // 帧里的数据子包由后端直接写进 SSH 通道
+          session._send_header('ZDATA', at)
+          session._sent_ZDATA = true
+          await this.drain()
+          if (this.sendBroken) throw this.sendBroken
+          const ackP = armAck(session)
+          const frameEnd = Math.min(total, at + FAST_FRAME)
+          while (at < frameEnd) {
+            if (this.sendBroken) throw this.sendBroken
+            const want = Math.min(FAST_PIECE, frameEnd - at)
+            const last = at + want >= frameEnd
+            const res = await sendChunk(at, want, last)
+            if (res.tail.length) this.recentOut = res.tail
+            if (res.sent <= 0) throw new Error(t('读不到文件内容，可能已被移动或改动'))
+            at += res.sent
+            session._file_offset = at
+            xfer._file_offset = at
+            this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' })
+            if (res.end && !last) break
+          }
+          const ack = await ackP
+          if (ack?.zrpos !== undefined && ack.zrpos < at) {
+            // 对端说它只收到了 zrpos 之前的内容，要求从那里重发
+            if (++rewinds > 8) throw new Error(t('对端多次要求重传，传输已中断'))
+            at = Math.max(0, Math.min(total, ack.zrpos))
+            session._file_offset = at
+            session._sent_ZDATA = false
+            this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
+            continue
+          }
+          // 这一帧收尾了：下一帧得重新发 ZDATA 头
           session._sent_ZDATA = false
-          this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
-          continue
         }
-        at = end
-        // ZCRCW 是「帧结束」：这一帧到此为止，后面必须重新起一个 ZDATA 头。
-        // 不重起的话 rz 等不到头，就会一直发 ZRPOS 催
-        session._sent_ZDATA = false
-        this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' })
+      } else {
+        while (at < total) {
+          if (this.sendBroken) throw this.sendBroken
+          const want = Math.min(CHUNK, total - at)
+          const piece = await pick.read(at, want)
+          if (!piece.length) throw new Error(t('读不到文件内容，可能已被移动或改动'))
+          const chunk = piece.length > want ? piece.subarray(0, want) : piece
+          const end = at + chunk.length
+          xfer.send(chunk)
+          // 先等字节真的写进通道，再等对端的 ZACK：两者都过了才算这一块到了
+          await this.drain()
+          const ack = await (session.__weftAckP as Promise<{ zrpos?: number }>)
+          if (ack?.zrpos !== undefined && ack.zrpos < end) {
+            // 对端说它只收到了 zrpos 之前的内容，要求从那里重发。
+            // 等于 end 的那种是「催一下」的 ping，不用理
+            if (++rewinds > 8) throw new Error(t('对端多次要求重传，传输已中断'))
+            at = Math.max(0, Math.min(total, ack.zrpos))
+            session._file_offset = at
+            session._sent_ZDATA = false
+            this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' }, true)
+            continue
+          }
+          at = end
+          // ZCRCW 是「帧结束」：这一帧到此为止，后面必须重新起一个 ZDATA 头。
+          // 不重起的话 rz 等不到头，就会一直发 ZRPOS 催
+          session._sent_ZDATA = false
+          this.reportProgress({ dir: 'upload', name: pick.name, done: at, total, state: 'run' })
+        }
       }
       await xfer.end(new Uint8Array(0))
       // ZEOF 也要真的发出去，否则 rz 那边还在等
