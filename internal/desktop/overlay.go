@@ -307,7 +307,7 @@ func (s *WeftService) ctrlRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if msg := s.tlsProbe(raw); msg != "" {
-		_, _ = w.Write([]byte("还是不行：" + msg))
+		writePlain(w, "还是不行："+msg)
 		return
 	}
 	name := strings.TrimSpace(q.Get("n"))
