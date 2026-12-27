@@ -115,6 +115,10 @@ func (s *WeftService) callerAllowed(ctx context.Context) bool {
 	if s.mainWindowID == 0 {
 		return true
 	}
+	// 后端内部调用（后台巡检、托盘等）没有窗口上下文，不算第三方页面
+	if ctx == nil {
+		return true
+	}
 	w, ok := ctx.Value(application.WindowKey).(application.Window)
 	if !ok || w == nil {
 		// 托盘、启动流程这类不是从窗口发起的调用
@@ -137,7 +141,10 @@ type keyProbe struct {
 }
 
 // OpenDevTools 供界面里的「更多」菜单调用。
-func (s *WeftService) OpenDevTools() error {
+func (s *WeftService) OpenDevTools(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.mu.Lock()
 	hook := s.devToolsHook
 	s.mu.Unlock()
@@ -150,7 +157,10 @@ func (s *WeftService) OpenDevTools() error {
 
 // RevealWindow 供前端在启动画面渲染完成后调用。
 // 主窗口创建时是隐藏的，这样用户不会先看到一块空白底色。
-func (s *WeftService) RevealWindow() error {
+func (s *WeftService) RevealWindow(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.mu.Lock()
 	hook := s.revealHook
 	s.mu.Unlock()

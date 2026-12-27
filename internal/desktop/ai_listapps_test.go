@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,7 @@ func TestAIChatCanListApps(t *testing.T) {
 	if err := svc.store.SaveApp(model.AppBookmark{ID: "app-1", Name: "Gitea", URL: "http://10.0.1.10:3000", Group: "个人"}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := svc.AIChat(`{"text":"应用管理里有哪些应用？","page":"apps"}`)
+	raw, err := svc.AIChat(context.Background(), `{"text":"应用管理里有哪些应用？","page":"apps"}`)
 	if err != nil {
 		t.Fatal(err)
 	}

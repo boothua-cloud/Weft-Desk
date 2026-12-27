@@ -5,12 +5,14 @@ package node
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sort"
@@ -347,6 +349,9 @@ func (r *Runner) StartControl() error {
 		return err
 	}
 	r.token = tok
+	if err := checkControlListen(r.cfg.listen()); err != nil {
+		return err
+	}
 	ln, err := net.Listen("tcp", r.cfg.listen())
 	if err != nil {
 		return fmt.Errorf("控制接口没起来（%s）：%v", r.cfg.listen(), err)
@@ -457,12 +462,30 @@ func (r *Runner) mux() http.Handler {
 func (r *Runner) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		got := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
-		if r.token == "" || got != r.token {
+		// 常量时间比较，别让响应时间泄露 token 前缀
+		if r.token == "" || subtle.ConstantTimeCompare([]byte(got), []byte(r.token)) != 1 {
 			writeErr(w, http.StatusUnauthorized, "token 不对，读 "+r.tokenPath())
 			return
 		}
 		next(w, req)
 	}
+}
+
+// checkControlListen 限制控制接口只能监听本机回环地址：
+// 接口用明文 HTTP + Bearer token，监听 0.0.0.0 会把 token 暴露在网络上。
+func checkControlListen(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("控制接口地址无效（%s）：%v", addr, err)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.IsLoopback() {
+		return fmt.Errorf("控制接口只能监听本机回环地址（127.0.0.1 或 ::1），当前是 %s", addr)
+	}
+	return nil
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

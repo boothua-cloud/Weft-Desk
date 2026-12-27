@@ -158,7 +158,10 @@ type aiAsk struct {
 
 // AIApprove 是用户在卡片上点的结果。返回错误只表示这张卡已经失效，
 // 界面上直接忽略即可（比如两次点击、或者已经超时）。
-func (s *WeftService) AIApprove(id string, allow bool) error {
+func (s *WeftService) AIApprove(ctx context.Context, id string, allow bool) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.mu.Lock()
 	ap := s.aiApprovals[id]
 	s.mu.Unlock()
@@ -205,7 +208,7 @@ func (s *WeftService) askAIAction(ctx context.Context, req aiAsk) (bool, error) 
 		req.Confirm = "执行"
 	}
 	ap := &aiApproval{
-		ID: "ap-" + randHex(4), Title: req.Title, Sub: req.Sub, Kind: req.Kind,
+		ID: "ap-" + randHex(16), Title: req.Title, Sub: req.Sub, Kind: req.Kind,
 		Detail: req.Detail, Risk: req.Risk, Confirm: req.Confirm,
 		At:    time.Now().Format("15:04:05"),
 		reply: make(chan bool, 1),

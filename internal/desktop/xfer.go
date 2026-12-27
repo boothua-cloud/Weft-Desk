@@ -52,7 +52,10 @@ func (s *WeftService) fileXferOn() bool {
 }
 
 // GetFileXfer 返回整页数据：开关、监听状态、能发给谁、收件箱。
-func (s *WeftService) GetFileXfer() (string, error) {
+func (s *WeftService) GetFileXfer(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	srv, eng := s.xferSrv, s.engine
 	s.mu.Unlock()
@@ -105,7 +108,10 @@ func (s *WeftService) GetFileXfer() (string, error) {
 }
 
 // SetFileXfer 开关接收端。关掉之后已经收到的文件不动，只是不再监听。
-func (s *WeftService) SetFileXfer(enabled bool) (string, error) {
+func (s *WeftService) SetFileXfer(ctx context.Context, enabled bool) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	v := "0"
 	if enabled {
 		v = "1"
@@ -123,12 +129,15 @@ func (s *WeftService) SetFileXfer(enabled bool) (string, error) {
 	if enabled && connected {
 		s.startXferServer()
 	}
-	return s.GetFileXfer()
+	return s.GetFileXfer(context.Background())
 }
 
 // PickFilesAndSend 选文件并开始发送。返回选了几个；用户取消时返回空串。
 // 传输在后台跑，进度走 weft:file-progress。
-func (s *WeftService) PickFilesAndSend(ip string) (string, error) {
+func (s *WeftService) PickFilesAndSend(ctx context.Context, ip string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if ip == "" {
 		return "", lang.Errf("先选一台设备")
 	}
@@ -193,13 +202,19 @@ func (s *WeftService) emitFile(p model.FileProgress) {
 }
 
 // ClearFileXfers 只清历史记录，磁盘上的文件不动。
-func (s *WeftService) ClearFileXfers() error {
+func (s *WeftService) ClearFileXfers(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	return s.store.ClearFileXfer()
 }
 
 // OpenInbox 打开收件目录；还没收过东西时先建出来，
 // 否则「打开」会点到一个不存在的路径。
-func (s *WeftService) OpenInbox() error {
+func (s *WeftService) OpenInbox(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	dir := s.inboxDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -209,7 +224,10 @@ func (s *WeftService) OpenInbox() error {
 }
 
 // RevealFile 在文件管理器里选中一条收到的文件。
-func (s *WeftService) RevealFile(id int64) error {
+func (s *WeftService) RevealFile(ctx context.Context, id int64) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	items, err := s.store.ListFileXfer(0)
 	if err != nil {
 		return err

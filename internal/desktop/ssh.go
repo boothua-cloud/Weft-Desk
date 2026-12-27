@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -86,7 +87,10 @@ func (s *WeftService) emitSshExit(info sshterm.ExitInfo) {
 
 // ---------- 服务器清单 ----------
 
-func (s *WeftService) SshHosts() (string, error) {
+func (s *WeftService) SshHosts(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	list, err := s.store.ListSshHosts()
 	if err != nil {
 		return "", err
@@ -98,7 +102,10 @@ func (s *WeftService) SshHosts() (string, error) {
 }
 
 // SshSaveHost 存一台服务器。入参是 JSON，跟别的表单方法一致。
-func (s *WeftService) SshSaveHost(raw string) (string, error) {
+func (s *WeftService) SshSaveHost(ctx context.Context, raw string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	var h model.SshHost
 	if err := json.Unmarshal([]byte(raw), &h); err != nil {
 		return "", err
@@ -163,7 +170,10 @@ func (s *WeftService) SshSaveHost(raw string) (string, error) {
 // 密码和私钥口令按 id 存在钥匙串里，只复制条目的话新那份第一次连还要
 // 再输一遍密码，所以这边一并搬过去。名字重名时往后排「副本 2、副本 3」，
 // 不然清单里两行长得一模一样，分不清哪条是哪条。
-func (s *WeftService) SshDuplicateHost(id string) (string, error) {
+func (s *WeftService) SshDuplicateHost(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	src, err := s.store.SshHost(id)
 	if err != nil {
 		return "", lang.Errf("找不到这台服务器")
@@ -208,7 +218,10 @@ func (s *WeftService) SshDuplicateHost(id string) (string, error) {
 //
 // 不直接写库：同一台机器可能已经配过了，用户要能看见「这台已有」再决定。
 // 导入动作由界面逐台调 SshSaveHost，走的是和手工新建完全一样的校验与审计。
-func (s *WeftService) SshScanConfig() (string, error) {
+func (s *WeftService) SshScanConfig(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	path := sshcfg.DefaultPath()
 	if path == "" {
 		return "", lang.E("找不到用户目录")
@@ -286,7 +299,10 @@ func matchJump(e sshcfg.Entry, alias map[string]string, byAddr map[string]model.
 	return j.ID, j.Name
 }
 
-func (s *WeftService) SshDeleteHost(id string) error {
+func (s *WeftService) SshDeleteHost(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	h, _ := s.store.SshHost(id)
 	secret.Delete(sshPwKey(id))
 	secret.Delete(sshPpKey(id))
@@ -303,7 +319,10 @@ func (s *WeftService) SshDeleteHost(id string) error {
 // 以前只能逐台进编辑框改分组，十台机器要开十次弹窗。分组只是个字符串，
 // 一台机器一条记录，所以这里只能整批改，改不了的（比如跳到已存在的组）
 // 也不该报错 —— 并组是正确的做法。
-func (s *WeftService) SshGroupRename(from, to string) (int, error) {
+func (s *WeftService) SshGroupRename(ctx context.Context, from, to string) (int, error) {
+	if !s.callerAllowed(ctx) {
+		return 0, errNotMainWindow
+	}
 	from = strings.TrimSpace(from)
 	to = strings.TrimSpace(to)
 	if from == "" {
@@ -321,7 +340,10 @@ func (s *WeftService) SshGroupRename(from, to string) (int, error) {
 }
 
 // SshGroupClear 解散一个分组：组里的机器回到未分组，不会删机器。
-func (s *WeftService) SshGroupClear(group string) (int, error) {
+func (s *WeftService) SshGroupClear(ctx context.Context, group string) (int, error) {
+	if !s.callerAllowed(ctx) {
+		return 0, errNotMainWindow
+	}
 	group = strings.TrimSpace(group)
 	if group == "" {
 		return 0, lang.Errf("分组名不能为空")
@@ -338,7 +360,10 @@ func (s *WeftService) SshGroupClear(group string) (int, error) {
 //
 // 密码单独一个方法，不混在保存表单里：编辑地址时不该顺手把密码也重写一遍，
 // 更不该因为表单没带密码字段就把已有的密码清空。
-func (s *WeftService) SshSetPassword(id, password string) error {
+func (s *WeftService) SshSetPassword(ctx context.Context, id, password string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.resetVia(id)
 	if strings.TrimSpace(password) == "" {
 		secret.Delete(sshPwKey(id))
@@ -348,7 +373,10 @@ func (s *WeftService) SshSetPassword(id, password string) error {
 }
 
 // SshSetPassphrase 存私钥口令。
-func (s *WeftService) SshSetPassphrase(id, passphrase string) error {
+func (s *WeftService) SshSetPassphrase(ctx context.Context, id, passphrase string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.resetVia(id)
 	if strings.TrimSpace(passphrase) == "" {
 		secret.Delete(sshPpKey(id))
@@ -361,7 +389,10 @@ func (s *WeftService) SshSetPassphrase(id, passphrase string) error {
 //
 // 只在用户确认「这台机器我确实重装过」之后才该点。做成显式动作，
 // 而不是「指纹变了就自动接受」——那等于没有指纹校验。
-func (s *WeftService) SshTrustHost(id string) error {
+func (s *WeftService) SshTrustHost(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.resetVia(id)
 	if err := s.store.ClearSshHostKey(id); err != nil {
 		return err
@@ -453,7 +484,10 @@ func (s *WeftService) checkViaChain(h model.SshHost) error {
 //
 // 返回 SshOpenResult 而不是抛错：界面要按 Code 分头处理，
 // 抛错只能拿到一段文本，还得在前端匹配中文字串。
-func (s *WeftService) SshOpen(hostID, password string, cols, rows int) (string, error) {
+func (s *WeftService) SshOpen(ctx context.Context, hostID, password string, cols, rows int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	h, err := s.store.SshHost(hostID)
 	if err != nil {
 		return toJSON(model.SshOpenResult{Code: "other", Message: "找不到这台机器的配置"})
@@ -492,7 +526,10 @@ func (s *WeftService) SshOpen(hostID, password string, cols, rows int) (string, 
 }
 
 // SshTest 连一下马上断开，用来在保存配置时验证能不能通。
-func (s *WeftService) SshTest(hostID, password string) (string, error) {
+func (s *WeftService) SshTest(ctx context.Context, hostID, password string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	h, err := s.store.SshHost(hostID)
 	if err != nil {
 		return toJSON(model.SshOpenResult{Code: "other", Message: "找不到这台机器的配置"})
@@ -524,7 +561,10 @@ func (s *WeftService) SshTest(hostID, password string) (string, error) {
 }
 
 // SshWrite 收键盘输入。data 是 base64，终端里可能出现任意字节。
-func (s *WeftService) SshWrite(sessionID, data string) error {
+func (s *WeftService) SshWrite(ctx context.Context, sessionID, data string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return nil
@@ -536,7 +576,10 @@ func (s *WeftService) SshWrite(sessionID, data string) error {
 	return sess.Write(b)
 }
 
-func (s *WeftService) SshResize(sessionID string, cols, rows int) error {
+func (s *WeftService) SshResize(ctx context.Context, sessionID string, cols, rows int) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return nil
@@ -545,7 +588,10 @@ func (s *WeftService) SshResize(sessionID string, cols, rows int) error {
 }
 
 // SshClose 关会话。界面关标签、退出应用都会调。
-func (s *WeftService) SshClose(sessionID string) error {
+func (s *WeftService) SshClose(ctx context.Context, sessionID string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if sess := s.sshManager().Get(sessionID); sess != nil {
 		sess.Close("已关闭")
 	}
@@ -559,7 +605,10 @@ type sshDirResult struct {
 	Files []model.SshFile `json:"files"`
 }
 
-func (s *WeftService) SshListDir(sessionID, dir string) (string, error) {
+func (s *WeftService) SshListDir(ctx context.Context, sessionID, dir string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return "", lang.Errf("会话已经断了")
@@ -571,7 +620,10 @@ func (s *WeftService) SshListDir(sessionID, dir string) (string, error) {
 	return toJSON(sshDirResult{Path: p, Files: files})
 }
 
-func (s *WeftService) SshMkdir(sessionID, dir string) error {
+func (s *WeftService) SshMkdir(ctx context.Context, sessionID, dir string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return lang.Errf("会话已经断了")
@@ -579,7 +631,10 @@ func (s *WeftService) SshMkdir(sessionID, dir string) error {
 	return sess.Mkdir(dir)
 }
 
-func (s *WeftService) SshRemove(sessionID, target string, isDir bool) error {
+func (s *WeftService) SshRemove(ctx context.Context, sessionID, target string, isDir bool) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return lang.Errf("会话已经断了")
@@ -587,7 +642,10 @@ func (s *WeftService) SshRemove(sessionID, target string, isDir bool) error {
 	return sess.Remove(target, isDir)
 }
 
-func (s *WeftService) SshRename(sessionID, from, to string) error {
+func (s *WeftService) SshRename(ctx context.Context, sessionID, from, to string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return lang.Errf("会话已经断了")
@@ -596,7 +654,10 @@ func (s *WeftService) SshRename(sessionID, from, to string) error {
 }
 
 // SshCopy 在远端复制一份，目录会整个递归过去。
-func (s *WeftService) SshCopy(sessionID, from, to string) error {
+func (s *WeftService) SshCopy(ctx context.Context, sessionID, from, to string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return lang.Errf("会话已经断了")
@@ -605,7 +666,10 @@ func (s *WeftService) SshCopy(sessionID, from, to string) error {
 }
 
 // SshMove 在远端移动/改名。
-func (s *WeftService) SshMove(sessionID, from, to string) error {
+func (s *WeftService) SshMove(ctx context.Context, sessionID, from, to string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return lang.Errf("会话已经断了")
@@ -615,7 +679,10 @@ func (s *WeftService) SshMove(sessionID, from, to string) error {
 
 // SshPickFiles 弹系统文件选择框，返回本机路径。
 // WebView 的安全模型下拿不到拖进来的文件路径，所以上传只能走这条路。
-func (s *WeftService) SshPickFiles() (string, error) {
+func (s *WeftService) SshPickFiles(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()
@@ -636,7 +703,10 @@ func (s *WeftService) SshPickFiles() (string, error) {
 
 // SshReadLocalFile 读本地文件，base64 返回。ZMODEM 发送前要先把内容
 // 拿进前端：浏览器里没有文件系统，只能从这里过一道。
-func (s *WeftService) SshReadLocalFile(p string) (string, error) {
+func (s *WeftService) SshReadLocalFile(ctx context.Context, p string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return "", lang.Errf("读不了 %s：%v", filepath.Base(p), err)
@@ -651,7 +721,10 @@ func (s *WeftService) SshReadLocalFile(p string) (string, error) {
 
 // SshSaveIncoming 把 ZMODEM 收到的内容落盘，落在下载目录，重名自动加序号。
 // name 只取最后一段：远端可以随便起名，不能让它写到别的目录去。
-func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
+func (s *WeftService) SshSaveIncoming(ctx context.Context, name, data string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	name = filepath.Base(strings.TrimSpace(name))
 	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
 		name = "received.bin"
@@ -674,7 +747,10 @@ func (s *WeftService) SshSaveIncoming(name, data string) (string, error) {
 
 // SshPickSavePath 接收远端文件时问一句存哪儿。
 // 用系统的保存框，位置和文件名都能改；取消返回空串，调用方按「不接收」处理。
-func (s *WeftService) SshPickSavePath(name, title string) (string, error) {
+func (s *WeftService) SshPickSavePath(ctx context.Context, name, title string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()
@@ -689,11 +765,11 @@ func (s *WeftService) SshPickSavePath(name, title string) (string, error) {
 		title = lang.T("保存文件")
 	}
 	p, err := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
-		Title:               title,
-		Filename:            name,
-		Directory:           downloadDir(),
+		Title:                title,
+		Filename:             name,
+		Directory:            downloadDir(),
 		CanCreateDirectories: true,
-		ShowHiddenFiles:     true,
+		ShowHiddenFiles:      true,
 		// 远端文件可能没有后缀，别让「只显示匹配类型」把它藏起来
 		AllowOtherFileTypes: true,
 	}).PromptForSingleSelection()
@@ -705,7 +781,10 @@ func (s *WeftService) SshPickSavePath(name, title string) (string, error) {
 
 // SshSaveIncomingTo 写到用户指定的路径。保存框已经问过要不要覆盖，
 // 这里直接写；路径只认绝对路径，避免被远端名字带到别处。
-func (s *WeftService) SshSaveIncomingTo(path, data string) (string, error) {
+func (s *WeftService) SshSaveIncomingTo(ctx context.Context, path, data string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return "", lang.Errf("没有指定保存位置")
@@ -733,7 +812,10 @@ func (s *WeftService) SshSaveIncomingTo(path, data string) (string, error) {
 //
 // 只放行 http/https：终端内容来自远端，放行 file:// 或自定义 scheme
 // 等于让服务器上一句 echo 就能唤起本机的任意处理程序。
-func (s *WeftService) OpenExternalURL(raw string) error {
+func (s *WeftService) OpenExternalURL(ctx context.Context, raw string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return lang.Errf("链接格式不对")
@@ -754,7 +836,10 @@ func (s *WeftService) OpenExternalURL(raw string) error {
 }
 
 // SshPickKeyFile 选私钥文件。单独一个方法只为了对话框标题说人话。
-func (s *WeftService) SshPickKeyFile() (string, error) {
+func (s *WeftService) SshPickKeyFile(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()
@@ -775,7 +860,10 @@ func (s *WeftService) SshPickKeyFile() (string, error) {
 }
 
 // SshPickDir 选一个本地目录，下载时用。
-func (s *WeftService) SshPickDir() (string, error) {
+func (s *WeftService) SshPickDir(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()
@@ -798,7 +886,10 @@ func (s *WeftService) SshPickDir() (string, error) {
 //
 // 一个失败不影响后面的：批量传十个，中间一个有权限问题，
 // 其余九个应该照常传完，最后把失败的列出来。
-func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (string, error) {
+func (s *WeftService) SshUpload(ctx context.Context, sessionID, remoteDir string, rawPaths string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return "", lang.Errf("会话已经断了")
@@ -834,7 +925,10 @@ func (s *WeftService) SshUpload(sessionID, remoteDir string, rawPaths string) (s
 }
 
 // SshDownload 把远端文件下到本机目录。返回实际落盘的路径。
-func (s *WeftService) SshDownload(sessionID, remotePath, localDir string) (string, error) {
+func (s *WeftService) SshDownload(ctx context.Context, sessionID, remotePath, localDir string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	sess := s.sshManager().Get(sessionID)
 	if sess == nil {
 		return "", lang.Errf("会话已经断了")
@@ -861,7 +955,12 @@ func (s *WeftService) SshDownload(sessionID, remotePath, localDir string) (strin
 }
 
 // SshRevealFile 在文件管理器里选中刚下载的文件。
-func (s *WeftService) SshRevealFile(p string) { revealFile(p) }
+func (s *WeftService) SshRevealFile(ctx context.Context, p string) {
+	if !s.callerAllowed(ctx) {
+		return
+	}
+	revealFile(p)
+}
 
 func (s *WeftService) progress(sessionID, name, dir string, done, total int64, errMsg string) {
 	s.mu.Lock()

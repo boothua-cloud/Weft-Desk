@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"log"
 	"strings"
 
@@ -13,7 +14,10 @@ import (
 // 为什么只有刷新走这里：⌘R 这类组合会先被 WebView 当成「重载页面」吃掉，
 // 前端收不到 keydown，只能在窗口这一层拦。其余快捷键前端自己处理，
 // 改起来也不用重启。
-func (s *WeftService) SetRefreshShortcut(acc string) error {
+func (s *WeftService) SetRefreshShortcut(ctx context.Context, acc string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	acc = strings.TrimSpace(acc)
 	s.mu.Lock()
 	prev := s.shortcutRefresh

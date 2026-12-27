@@ -230,6 +230,11 @@ func serveHelperConn(conn net.Conn, st *daemonState) {
 			// 以 root 放行入站端口 / ICMP。和 TUN 无关，不进共享状态。
 			note := ""
 			for _, p := range req.Ports {
+				// 端口号只接受 1-65535，别把任意参数递给系统防火墙命令
+				if p < 1 || p > 65535 {
+					note = "端口号不在 1–65535 范围内"
+					break
+				}
 				if n := firewall.EnsureInbound(p); n != "" {
 					note = n
 				}

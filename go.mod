@@ -1,6 +1,6 @@
 module github.com/boothua/weft
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/pkg/sftp v1.13.13
@@ -8,8 +8,8 @@ require (
 	github.com/wailsapp/wails/v3 v3.0.0
 	github.com/zalando/go-keyring v0.2.6
 	go.bug.st/serial v1.8.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.62.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	golang.zx2c4.com/wireguard/windows v1.0.1

@@ -11,7 +11,10 @@ import (
 
 // 设备：Headscale 节点列表与增删改、路由审批、节点认证请求。
 
-func (s *WeftService) ListDevices() (string, error) {
+func (s *WeftService) ListDevices(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.Device]{Items: []model.Device{}, Source: "none", Error: msg})
 	}
@@ -19,19 +22,28 @@ func (s *WeftService) ListDevices() (string, error) {
 }
 
 // ListDevicesByUser 支持按成员过滤（对应 ?user=）。
-func (s *WeftService) ListDevicesByUser(user string) (string, error) {
+func (s *WeftService) ListDevicesByUser(ctx context.Context, user string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.Device]{Items: []model.Device{}, Source: "none", Error: msg})
 	}
 	return wrap(s.cp.Devices(user))
 }
 
-func (s *WeftService) GetDevice(id string) (string, error) {
+func (s *WeftService) GetDevice(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	return wrap(s.cp.Device(id))
 }
 
 // RegisterNode 用 Auth Key 手动注册一个节点（对应 POST /node/register）。
-func (s *WeftService) RegisterNode(user, key string) (string, error) {
+func (s *WeftService) RegisterNode(ctx context.Context, user, key string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	d, err := s.cp.RegisterNode(user, key)
 	if err != nil {
 		s.audit("注册节点", user, err)
@@ -53,7 +65,10 @@ func (s *WeftService) DeleteDevice(ctx context.Context, id string) error {
 	return nil
 }
 
-func (s *WeftService) RenameDevice(id, name string) error {
+func (s *WeftService) RenameDevice(ctx context.Context, id, name string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.RenameDevice(id, name); err != nil {
 		s.audit("重命名设备", id+" → "+name, err)
 		return err
@@ -62,7 +77,10 @@ func (s *WeftService) RenameDevice(id, name string) error {
 	return nil
 }
 
-func (s *WeftService) SetDeviceTags(id, tags string) error {
+func (s *WeftService) SetDeviceTags(ctx context.Context, id, tags string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.SetDeviceTags(id, normalizeTags(tags)); err != nil {
 		s.audit("设置设备标签", id+" · "+tags, err)
 		return err
@@ -71,7 +89,10 @@ func (s *WeftService) SetDeviceTags(id, tags string) error {
 	return nil
 }
 
-func (s *WeftService) ExpireDevice(id string) error {
+func (s *WeftService) ExpireDevice(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.ExpireDevice(id); err != nil {
 		s.audit("设备登出", id, err)
 		return err
@@ -81,7 +102,10 @@ func (s *WeftService) ExpireDevice(id string) error {
 }
 
 // DisableDeviceExpiry 取消密钥到期时间，让节点长期有效。
-func (s *WeftService) DisableDeviceExpiry(id string) error {
+func (s *WeftService) DisableDeviceExpiry(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.DisableExpiry(id); err != nil {
 		s.audit("取消设备到期", id, err)
 		return err
@@ -109,7 +133,10 @@ func (s *WeftService) ApproveRoutes(ctx context.Context, id, name, routes string
 }
 
 // BackfillIPs 为历史节点补齐缺失的 IP，返回受影响节点数。
-func (s *WeftService) BackfillIPs(confirmed bool) (int, error) {
+func (s *WeftService) BackfillIPs(ctx context.Context, confirmed bool) (int, error) {
+	if !s.callerAllowed(ctx) {
+		return 0, errNotMainWindow
+	}
 	n, err := s.cp.BackfillIPs(confirmed)
 	if err != nil {
 		s.audit("补齐节点 IP", "", err)
@@ -120,7 +147,10 @@ func (s *WeftService) BackfillIPs(confirmed bool) (int, error) {
 }
 
 // DebugCreateNode 直接建一个调试节点，仅用于联调 ACL / 路由。
-func (s *WeftService) DebugCreateNode(user, key, name, routes string) (string, error) {
+func (s *WeftService) DebugCreateNode(ctx context.Context, user, key, name, routes string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	d, err := s.cp.DebugCreateNode(user, key, name, splitList(routes))
 	if err != nil {
 		s.audit("调试建节点", name, err)
@@ -132,7 +162,10 @@ func (s *WeftService) DebugCreateNode(user, key, name, routes string) (string, e
 
 // ---------- 节点认证 ----------
 
-func (s *WeftService) RegisterAuth(user, authID string) (string, error) {
+func (s *WeftService) RegisterAuth(ctx context.Context, user, authID string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	d, err := s.cp.RegisterAuth(user, authID)
 	if err != nil {
 		s.audit("认证并注册节点", authID, err)
@@ -142,7 +175,10 @@ func (s *WeftService) RegisterAuth(user, authID string) (string, error) {
 	return wrapOne(d)
 }
 
-func (s *WeftService) ApproveAuth(authID string) error {
+func (s *WeftService) ApproveAuth(ctx context.Context, authID string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.ApproveAuth(authID); err != nil {
 		s.audit("批准节点认证", authID, err)
 		return err
@@ -151,7 +187,10 @@ func (s *WeftService) ApproveAuth(authID string) error {
 	return nil
 }
 
-func (s *WeftService) RejectAuth(authID string) error {
+func (s *WeftService) RejectAuth(ctx context.Context, authID string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.RejectAuth(authID); err != nil {
 		s.audit("拒绝节点认证", authID, err)
 		return err

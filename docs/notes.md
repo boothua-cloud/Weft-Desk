@@ -94,6 +94,8 @@ Windows 注意点：
 - 在 Linux 上运行 `makensis` 时，传给 `File` 的路径必须是绝对路径（POSIX 版处理相对路径会崩溃）
 - macOS 构建使用 `GOARCH=` 而不是 `ARCH=`
 - macOS DMG 背景画布按 Finder 窗口内容区 540x352 画（DS_Store 的 WindowBounds 540x380 含 28pt 标题栏）；PNG 必须带对应 DPI（1x=72、2x=144），96 DPI 会被 Finder 缩到 75%，图标坐标和背景就对不上。Finder 也不认单独塞进镜像的 `.background@2x.png`，只给 1x 图会放大发糊，必须用 `tiffutil -cathidpicheck` 合成 `.background.tiff` 作为 `--background` 传给 `wails3 tool package`；深色背景上图标名仍是黑字，浅色底才看得清。Finder 画背景图是点对点贴在窗口左上角，窗口拉大时既不缩放也不居中，会露白底，所以画布实际做到 1920x1200（主视觉留在左上 540x352 默认内容区内，四周用同一渐变与淡弧线延展），HTML 底渐变要用 SVG `userSpaceOnUse` 固定起点才能保证默认区域配色不变
+- Wails v3 会把 `*WeftService` 的全部导出方法暴露给每个窗口的页面，应用内窗口加载第三方内网页面，所以每个导出方法都必须先调 `callerAllowed(ctx)`（`internal/desktop/caller_guard_test.go` 会逐个扫源码兜底）。Wails 只会给带 `context.Context` 首参的方法注入窗口上下文，新方法要带上这个参数
+- 应用窗口控制端点的令牌按窗口发放（`ctrlTokens` 窗口 ID → 令牌），不能用进程级共享令牌；注入脚本在开头把 `window.fetch` 绑定成局部变量再用，避免页面后改全局 fetch 截走请求
 - `devtools` 标签会编入 WebView 检查器；不加时 `OpenDevTools` 为空实现
 - `tailscale.com` 保持 v1.104.7，1.106+ 的握手机制与 1.104 以下版本不兼容
 

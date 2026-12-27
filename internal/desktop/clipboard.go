@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"log"
 	"os/exec"
 	"strings"
@@ -25,7 +26,10 @@ var errNoClipTool = lang.Const("没找到可用的剪贴板工具")
 // 之前「提示已复制、粘出来还是旧内容」就是这么来的。
 
 // ClipboardRead 读系统剪贴板。空剪贴板返回空字符串，不算错。
-func (s *WeftService) ClipboardRead() (string, error) {
+func (s *WeftService) ClipboardRead(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.app != nil {
 		if text, ok := s.app.Clipboard.Text(); ok && text != "" {
 			return text, nil
@@ -40,7 +44,10 @@ func (s *WeftService) ClipboardRead() (string, error) {
 }
 
 // ClipboardWrite 把文字放进系统剪贴板。
-func (s *WeftService) ClipboardWrite(text string) error {
+func (s *WeftService) ClipboardWrite(ctx context.Context, text string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if text == "" {
 		return lang.E("没有可复制的内容")
 	}

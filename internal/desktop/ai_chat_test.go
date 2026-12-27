@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -67,7 +68,7 @@ func TestAIChatRunsToolLoop(t *testing.T) {
 	t.Setenv("WEFT_AI_BASE", srv.URL)
 
 	svc := aiTestService(t, samplePeers())
-	raw, err := svc.AIChat(`{"text":"现在有哪几台设备在线？","page":"overview"}`)
+	raw, err := svc.AIChat(context.Background(), `{"text":"现在有哪几台设备在线？","page":"overview"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestAIChatRunsToolLoop(t *testing.T) {
 func TestAIChatWithoutKey(t *testing.T) {
 	t.Setenv("WEFT_AI_KEY", "")
 	svc := aiTestService(t, samplePeers())
-	if _, err := svc.AIChat(`{"text":"在吗"}`); err == nil || !strings.Contains(err.Error(), "API Key") {
+	if _, err := svc.AIChat(context.Background(), `{"text":"在吗"}`); err == nil || !strings.Contains(err.Error(), "API Key") {
 		t.Fatalf("没有 Key 应提示去填：%v", err)
 	}
 }
@@ -163,7 +164,7 @@ func TestAIChatWithoutKey(t *testing.T) {
 func TestAIChatEmptyText(t *testing.T) {
 	t.Setenv("WEFT_AI_KEY", "k")
 	svc := aiTestService(t, samplePeers())
-	if _, err := svc.AIChat(`{"text":"   "}`); err == nil {
+	if _, err := svc.AIChat(context.Background(), `{"text":"   "}`); err == nil {
 		t.Fatal("空消息不该发出去")
 	}
 }
@@ -178,7 +179,7 @@ func TestAIChatSurfacesModelError(t *testing.T) {
 	t.Setenv("WEFT_AI_BASE", srv.URL)
 
 	svc := aiTestService(t, samplePeers())
-	_, err := svc.AIChat(`{"text":"查一下设备"}`)
+	_, err := svc.AIChat(context.Background(), `{"text":"查一下设备"}`)
 	if err == nil || !strings.Contains(err.Error(), "API Key 无效") {
 		t.Fatalf("401 应翻成可行动的话：%v", err)
 	}
@@ -192,7 +193,7 @@ func TestAIChatSurfacesModelError(t *testing.T) {
 func TestAIStatusAndSetup(t *testing.T) {
 	t.Setenv("WEFT_AI_KEY", "")
 	svc := aiTestService(t, samplePeers())
-	raw, err := svc.AIStatus()
+	raw, err := svc.AIStatus(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +210,11 @@ func TestAIStatusAndSetup(t *testing.T) {
 	}
 
 	// 坏地址要挡住：拼出来的 URL 否则会变成相对路径
-	if _, err := svc.AISetup(`{"baseUrl":"ftp://x"}`); err == nil {
+	if _, err := svc.AISetup(context.Background(), `{"baseUrl":"ftp://x"}`); err == nil {
 		t.Fatal("非 http 地址应被拒绝")
 	}
 	// 换模型 + 设中转地址
-	out, err := svc.AISetup(`{"model":"deepseek-reasoner","baseUrl":"https://proxy.example.com/v1/"}`)
+	out, err := svc.AISetup(context.Background(), `{"model":"deepseek-reasoner","baseUrl":"https://proxy.example.com/v1/"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +226,7 @@ func TestAIStatusAndSetup(t *testing.T) {
 		t.Fatalf("地址没去掉尾斜杠：%s", v.BaseURL)
 	}
 	// 空串恢复默认
-	out, err = svc.AISetup(`{"baseUrl":""}`)
+	out, err = svc.AISetup(context.Background(), `{"baseUrl":""}`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,10 @@ import (
 
 // ScanServices 扫一遍 tailnet 里在线的设备。扫描是显式动作，
 // 没有任何定时器：这东西会向每台设备发十来个连接，不该在背后自己跑。
-func (s *WeftService) ScanServices() (string, error) {
+func (s *WeftService) ScanServices(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	eng := s.engine
 	s.mu.Unlock()
@@ -69,7 +72,10 @@ func (s *WeftService) ScanServices() (string, error) {
 
 // QuickForward 把扫到的一个端口加成转发规则。本地端口自动挑，
 // 扫完点一下就能用，不用先去转发表手填三个字段。
-func (s *WeftService) QuickForward(ip string, port int, name string) (string, error) {
+func (s *WeftService) QuickForward(ctx context.Context, ip string, port int, name string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if net.ParseIP(ip) == nil {
 		return "", lang.Errf("地址不对：%s", ip)
 	}
@@ -121,7 +127,10 @@ func (s *WeftService) QuickForward(ip string, port int, name string) (string, er
 }
 
 // ScanResults 返回最近一次结果。没扫过时 results 是空数组。
-func (s *WeftService) ScanResults() (string, error) {
+func (s *WeftService) ScanResults(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.scanMu.Lock()
 	defer s.scanMu.Unlock()
 	res := s.scanResults

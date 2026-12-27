@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"sort"
@@ -26,9 +27,9 @@ const alertMute = 6 * time.Hour
 // ---------- 巡检 ----------
 
 const (
-	expiryWarnDays = 7  // 到期前多少天开始提
-	offlineDays    = 7  // 离线多少天算「该清掉了」
-	unusedKeyDays  = 7  // 授权 Key 生成多久没用算浪费
+	expiryWarnDays = 7 // 到期前多少天开始提
+	offlineDays    = 7 // 离线多少天算「该清掉了」
+	unusedKeyDays  = 7 // 授权 Key 生成多久没用算浪费
 	// inspectEvery 是巡检间隔。三次请求都是只读的，5 分钟一次对服务端
 	// 没有压力，也不至于让「路由没人批」这类事拖到用户想起来才看见。
 	inspectEvery = 5 * time.Minute
@@ -212,7 +213,6 @@ func parseLocalTS(ts string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-
 // scanPeerAlerts 对比上一次的设备在线状态，产出上下线提醒。
 // 只在连着隧道的时候做：断开时所有设备都会「下线」，那是一批假消息。
 func (s *WeftService) scanPeerAlerts() {
@@ -280,7 +280,10 @@ func (s *WeftService) scanPeerAlerts() {
 
 // TrayAlerts 是托盘要显示的那份，按时间排，新的在前。
 // 顺带做一次设备状态扫描与巡检（两者各自节流，托盘每 3 秒问一次不会每次都跑）。
-func (s *WeftService) TrayAlerts() (string, error) {
+func (s *WeftService) TrayAlerts(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.scanAlertsThrottled()
 	s.scanInspectThrottled()
 	s.alertsMu.Lock()

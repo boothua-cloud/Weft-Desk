@@ -42,7 +42,10 @@ type EgressCandidate struct {
 
 // Egress 读一次出口与通告状态。设备候选来自本机 netmap，不查服务端：
 // 服务端那边批准的是「这台设备能不能当出口」，netmap 里已经有了。
-func (s *WeftService) Egress() (string, error) {
+func (s *WeftService) Egress(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	cfg, eng := s.cfg, s.engine
 	s.mu.Unlock()

@@ -3,8 +3,13 @@ package cli
 import (
 	"archive/tar"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -173,6 +178,42 @@ func TestLauncherPathFor(t *testing.T) {
 	for in, want := range cases {
 		if got := launcherPathFor(in); got != want {
 			t.Errorf("%s 的启动脚本应该是 %s，实际 %s", in, want, got)
+		}
+	}
+}
+
+// 下载的文件必须有可用的 sha256 摘要：摘要缺失时以前会跳过校验，
+// 等于清单漏填就让任意内容以 root 装进系统。
+func TestDownloadAssetRequiresDigest(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("payload"))
+	}))
+	defer srv.Close()
+
+	good := sha256.Sum256([]byte("payload"))
+	cases := []struct {
+		name   string
+		digest string
+		ok     bool
+	}{
+		{"缺摘要", "", false},
+		{"摘要为空", "sha256:", false},
+		{"算法不对", "md5:abc", false},
+		{"摘要不匹配", "sha256:" + strings.Repeat("00", 32), false},
+		{"摘要正确", "sha256:" + hex.EncodeToString(good[:]), true},
+	}
+	for _, c := range cases {
+		dest, err := downloadAsset(ghAsset{Name: "weft-node_1.0.0_all.deb", URL: srv.URL, Digest: c.digest})
+		if c.ok {
+			if err != nil {
+				t.Errorf("%s：期望通过，实际出错 %v", c.name, err)
+			}
+			if dest != "" {
+				_ = os.RemoveAll(filepath.Dir(dest))
+			}
+		} else if err == nil {
+			_ = os.RemoveAll(filepath.Dir(dest))
+			t.Errorf("%s：期望拒绝安装，实际通过", c.name)
 		}
 	}
 }

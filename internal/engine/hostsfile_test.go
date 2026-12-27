@@ -212,3 +212,22 @@ func TestWriteHostsBlockRealFile(t *testing.T) {
 		t.Fatalf("残留了临时文件: %v", entries)
 	}
 }
+
+// 助手以 root 写 /etc/hosts，只允许写 tailnet 网段的地址，
+// 不能让它变成任意域名劫持的入口。
+func TestMergeHostsOnlyTailnetAddresses(t *testing.T) {
+	out, applied, skipped := mergeHosts("", []HostEntry{
+		{Name: "evil", IP: "8.8.8.8"},
+		{Name: "internal", IP: "10.0.0.5"},
+		{Name: "ok", IP: "100.64.0.8"},
+	})
+	if strings.Contains(out, "8.8.8.8") || strings.Contains(out, "10.0.0.5") {
+		t.Errorf("非 tailnet 地址不该写入 hosts：\n%s", out)
+	}
+	if applied != 1 || len(skipped) != 0 {
+		t.Errorf("应只写入 1 条，实际 applied=%d skipped=%v", applied, skipped)
+	}
+	if !strings.Contains(out, "100.64.0.8") {
+		t.Errorf("tailnet 地址应写入：\n%s", out)
+	}
+}

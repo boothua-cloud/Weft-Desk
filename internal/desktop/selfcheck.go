@@ -19,7 +19,10 @@ import (
 // 它存在的理由很直接：连不上的时候，原来那一页只会说一句「还没连上」，
 // 什么都不给。可这正是最需要信息的时候——是没登录、TUN 没建、
 // 服务端不可达，还是 UDP 被挡只能走 DERP，都能从这几个字段看出来。
-func (s *WeftService) SelfCheck() (string, error) {
+func (s *WeftService) SelfCheck(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	eng, cfg := s.engine, s.cfg
 	s.mu.Unlock()

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net"
@@ -20,7 +21,10 @@ import (
 
 // 连接状态：总览页的聚合状态、连接与断开、运行时长格式化。
 
-func (s *WeftService) GetState() (string, error) {
+func (s *WeftService) GetState(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	cfg, cap, connected, started := s.cfg, s.cap, s.connected, s.started
 	e := s.engine // 和 cfg 一起取：reload 会在锁里换掉它
@@ -245,7 +249,10 @@ func formatUptime(d time.Duration) string {
 	}
 }
 
-func (s *WeftService) Connect() (string, error) {
+func (s *WeftService) Connect(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if err := s.engine.Up(s.cfg); err != nil {
 		// Windows 权限不够不是错误终点：拉起一次 UAC，以管理员身份重启自己，
 		// 重启后自动连接。用户只需要在系统弹窗里点一次「是」。
@@ -277,7 +284,7 @@ func (s *WeftService) Connect() (string, error) {
 	}
 	s.startSyncServer()
 	s.startXferServer()
-	return s.GetState()
+	return s.GetState(context.Background())
 }
 
 // relaunchElevatedConnect 请求 UAC 并以管理员身份重启自己（带 --elevate-connect），
@@ -308,7 +315,10 @@ func (s *WeftService) relaunchElevatedConnect() error {
 	return nil
 }
 
-func (s *WeftService) Disconnect() (string, error) {
+func (s *WeftService) Disconnect(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.stopSyncServer()
 	s.stopXferServer()
 	s.stopForwards()
@@ -321,5 +331,5 @@ func (s *WeftService) Disconnect() (string, error) {
 	s.started = time.Time{}
 	s.mu.Unlock()
 	s.audit("断开隧道", s.engine.Name(), nil)
-	return s.GetState()
+	return s.GetState(context.Background())
 }

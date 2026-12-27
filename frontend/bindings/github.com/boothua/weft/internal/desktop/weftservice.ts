@@ -293,6 +293,12 @@ export function Disconnect(): $CancellablePromise<string> {
     return $Call.ByID(215216447);
 }
 
+/**
+ * DownloadInstaller 下载安装包。能够自动安装时（已校验、助手已就绪），
+ * 响应先回给界面把「正在关闭并安装」显示出来，随后本进程自己退出：
+ * 安装助手等它退出后静默装包并重新拉起，用户不用手动退出和拖拽。
+ * 返回的 JSON 是 InstallerResult{path, autoInstall}。
+ */
 export function DownloadInstaller(): $CancellablePromise<string> {
     return $Call.ByID(999430343);
 }

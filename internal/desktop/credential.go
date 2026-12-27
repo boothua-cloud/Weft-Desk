@@ -34,7 +34,10 @@ type uiPrefsPatch struct {
 }
 
 // SetUIPrefs 只改偏好开关，不动 BaseURL / 引擎等需要重连的字段。
-func (s *WeftService) SetUIPrefs(raw string) (string, error) {
+func (s *WeftService) SetUIPrefs(ctx context.Context, raw string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	var p uiPrefsPatch
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return "", lang.Errf("偏好参数无法解析：%w", err)
@@ -119,7 +122,10 @@ func (s *WeftService) RevealCredential(ctx context.Context, kind string) (string
 	return v, nil
 }
 
-func (s *WeftService) TestConnection() (string, error) {
+func (s *WeftService) TestConnection(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	cap, err := s.cp.Probe()
 	// 手动点「测试连接」得到的就是最新结论，直接记下来，
 	// 省得界面等下一轮轮询才知道这把钥匙到底行不行
@@ -169,7 +175,10 @@ func parseExpires(s string) (time.Time, error) {
 //  3. 旧 Key 吊销，避免留着一把没人管的凭证
 //
 // 失败不会抛出到界面，只写审计；下次定时器还会再试。
-func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
+func (s *WeftService) EnsureAPIKeyFresh(ctx context.Context, window time.Duration) (bool, error) {
+	if !s.callerAllowed(ctx) {
+		return false, errNotMainWindow
+	}
 	s.mu.Lock()
 	cp, cfg := s.cp, s.cfg
 	s.mu.Unlock()
@@ -235,7 +244,10 @@ func (s *WeftService) EnsureAPIKeyFresh(window time.Duration) (bool, error) {
 
 // RenewAPIKey 强制换一把新的管理密钥（不看剩余天数），供界面上的「续期」按钮调用。
 // days 是新的有效期，<=0 时按 90 天算。
-func (s *WeftService) RenewAPIKey(days int) error {
+func (s *WeftService) RenewAPIKey(ctx context.Context, days int) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if days <= 0 {
 		days = 90
 	}
@@ -288,7 +300,7 @@ func (s *WeftService) watchAPIKeyExpiry() {
 	go func() {
 		time.Sleep(30 * time.Second)
 		for {
-			if _, err := s.EnsureAPIKeyFresh(7 * 24 * time.Hour); err != nil {
+			if _, err := s.EnsureAPIKeyFresh(context.Background(), 7*24*time.Hour); err != nil {
 				log.Printf("[keys] 检查管理密钥到期时间失败: %v", err)
 			}
 			time.Sleep(time.Hour)
@@ -309,7 +321,10 @@ func defaultCapabilities() model.Capabilities {
 // GetLoginURL 主动要一次网页授权链接。
 // 没配授权 Key 时首次连接必须走这条，界面在什么都看不到时给个按钮，
 // 不用让用户猜是服务端没回还是界面没刷新。
-func (s *WeftService) GetLoginURL() (string, error) {
+func (s *WeftService) GetLoginURL(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	eng := s.engine
 	s.mu.Unlock()

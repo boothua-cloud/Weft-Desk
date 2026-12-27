@@ -88,7 +88,10 @@ func (s *WeftService) aiCfg() ai.Config {
 }
 
 // AIStatus 返回当前接入状态。sent 是累计外发次数，底部那行常驻提示用它。
-func (s *WeftService) AIStatus() (string, error) {
+func (s *WeftService) AIStatus(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	cfg := s.aiCfg()
 	sent, blocked := s.store.CountAISend()
 	view := AIConfigView{
@@ -123,7 +126,10 @@ type AISetupReq struct {
 
 // AISetup 保存接入配置。只做校验，不发请求：验证 Key 是 TestAI 的事，
 // 保存不该因为网络不通而失败。
-func (s *WeftService) AISetup(raw string) (string, error) {
+func (s *WeftService) AISetup(ctx context.Context, raw string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	var req AISetupReq
 	if err := json.Unmarshal([]byte(raw), &req); err != nil {
 		return "", errors.New("参数格式不对")
@@ -186,12 +192,15 @@ func (s *WeftService) AISetup(raw string) (string, error) {
 		}
 	}
 	s.audit("配置 AI 助手", strings.Join(parts, " · "), nil)
-	return s.AIStatus()
+	return s.AIStatus(context.Background())
 }
 
 // TestAI 发一句最小请求，确认 Key 和模型能用。
 // 不写进对话历史，也不记外发账：这是配置校验，不是一次问询。
-func (s *WeftService) TestAI() (string, error) {
+func (s *WeftService) TestAI(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	cfg := s.aiCfg()
 	if cfg.APIKey == "" {
 		return "", errors.New("还没填 API Key")
@@ -246,7 +255,10 @@ type toolOutcome struct {
 //
 // 整个循环串行：同一个人连点两次，两条对话会互相插进上下文，
 // 用户看到的顺序和模型理解的对不上。
-func (s *WeftService) AIChat(raw string) (string, error) {
+func (s *WeftService) AIChat(ctx context.Context, raw string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	var req aiChatReq
 	if err := json.Unmarshal([]byte(raw), &req); err != nil {
 		return "", errors.New("参数格式不对")
@@ -1444,7 +1456,10 @@ func newAIID() string {
 // ---------- 历史 ----------
 
 // AIHistory 返回一个会话的全部消息。sessionId 为空时返回空列表。
-func (s *WeftService) AIHistory(sessionID string) (string, error) {
+func (s *WeftService) AIHistory(ctx context.Context, sessionID string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if strings.TrimSpace(sessionID) == "" {
 		return toJSON([]model.AIMessage{})
 	}
@@ -1456,7 +1471,10 @@ func (s *WeftService) AIHistory(sessionID string) (string, error) {
 }
 
 // AISessions 返回最近的对话列表。
-func (s *WeftService) AISessions() (string, error) {
+func (s *WeftService) AISessions(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	items, err := s.store.ListAISessions(30)
 	if err != nil {
 		return "", err
@@ -1465,13 +1483,19 @@ func (s *WeftService) AISessions() (string, error) {
 }
 
 // AIDelete 删一个会话。
-func (s *WeftService) AIDelete(sessionID string) error {
+func (s *WeftService) AIDelete(ctx context.Context, sessionID string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	return s.store.DeleteAISession(sessionID)
 }
 
 // AIClear 清空全部对话与出口记录。设置里的「删除全部记录」。
 // 两样一起清：只清对话、留着「已外发 N 次」，看起来像没删干净。
-func (s *WeftService) AIClear() error {
+func (s *WeftService) AIClear(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.store.ClearAISessions(); err != nil {
 		return err
 	}
@@ -1485,7 +1509,10 @@ func (s *WeftService) AIClear() error {
 }
 
 // AISendLog 返回外发记录，供用户自查。
-func (s *WeftService) AISendLog(limit int) (string, error) {
+func (s *WeftService) AISendLog(ctx context.Context, limit int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	items, err := s.store.ListAISendLog(limit)
 	if err != nil {
 		return "", err

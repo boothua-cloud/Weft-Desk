@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"log"
@@ -153,7 +154,7 @@ func Run(opt Options) error {
 	if runtime.GOOS == "darwin" {
 		defaultRefresh = "cmd+r"
 	}
-	svc.SetRefreshShortcut(defaultRefresh)
+	svc.SetRefreshShortcut(context.Background(), defaultRefresh)
 
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:             "main",
@@ -230,7 +231,7 @@ func Run(opt Options) error {
 		go func() {
 			time.Sleep(1200 * time.Millisecond)
 			log.Printf("[tunnel] 已以管理员身份重启，自动连接")
-			if _, err := svc.Connect(); err != nil {
+			if _, err := svc.Connect(context.Background()); err != nil {
 				log.Printf("[tunnel] 授权后自动连接失败: %v", err)
 			}
 		}()

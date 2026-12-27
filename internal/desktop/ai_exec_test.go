@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +164,7 @@ func TestAIApproveDelivers(t *testing.T) {
 	svc.aiApprovals = map[string]*aiApproval{"ap-x": ap}
 	svc.mu.Unlock()
 
-	if err := svc.AIApprove("ap-x", true); err != nil {
+	if err := svc.AIApprove(context.Background(), "ap-x", true); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -174,7 +175,7 @@ func TestAIApproveDelivers(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("没收到放行信号")
 	}
-	if err := svc.AIApprove("已经超时的卡片", true); err == nil {
+	if err := svc.AIApprove(context.Background(), "已经超时的卡片", true); err == nil {
 		t.Fatal("失效的卡片应该报错")
 	}
 }

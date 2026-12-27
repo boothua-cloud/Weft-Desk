@@ -35,6 +35,9 @@ import (
 // 「读现有文件 → 合并 → 原子替换」这条路。
 var hostsFile = "/etc/hosts"
 
+// hostsTailnetPrefix 是 hosts 同步允许写入的地址范围（CGNAT 段）
+var hostsTailnetPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
 const (
 	hostsBegin = "# >>> 云栈名字解析（自动维护，关闭功能或退出应用后删除）>>>"
 	hostsEnd   = "# <<< 云栈名字解析 <<<"
@@ -166,7 +169,9 @@ func mergeHosts(content string, entries []HostEntry) (string, int, []string) {
 			continue
 		}
 		addr, err := netip.ParseAddr(strings.TrimSpace(e.IP))
-		if err != nil || !addr.Is4() {
+		// 只允许写 tailnet 地址（100.64.0.0/10）。助手以 root 运行，
+		// 不限制的话同用户进程可以借它把任意域名劫持到任意地址。
+		if err != nil || !addr.Is4() || !hostsTailnetPrefix.Contains(addr) {
 			continue
 		}
 		ip := addr.String()

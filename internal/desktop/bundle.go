@@ -206,7 +206,7 @@ func (s *WeftService) bundleFiles(ctx context.Context, now time.Time) ([]bundleF
 func (s *WeftService) selfCheckJSON(timeout time.Duration) string {
 	done := make(chan string, 1)
 	go func() {
-		out, err := s.SelfCheck()
+		out, err := s.SelfCheck(context.Background())
 		if err != nil {
 			done <- fmt.Sprintf(`{"error":%q}`, redactError(err.Error()))
 			return

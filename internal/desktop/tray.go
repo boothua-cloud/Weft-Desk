@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -193,9 +194,9 @@ func (u *appUI) toggleTunnel() {
 	go func() {
 		var err error
 		if u.svc.tunnelRunning() {
-			_, err = u.svc.Disconnect()
+			_, err = u.svc.Disconnect(context.Background())
 		} else {
-			_, err = u.svc.Connect()
+			_, err = u.svc.Connect(context.Background())
 		}
 		if err != nil {
 			log.Printf("[ui] 托盘连接操作失败: %v", err)
@@ -265,7 +266,7 @@ func (u *appUI) syncAlerts() {
 	if u.win != nil && u.win.IsVisible() {
 		u.svc.clearTrayAlerts()
 	}
-	raw, err := u.svc.TrayAlerts()
+	raw, err := u.svc.TrayAlerts(context.Background())
 	if err != nil {
 		return
 	}

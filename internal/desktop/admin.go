@@ -14,7 +14,10 @@ import (
 
 // 成员与密钥：用户、授权 Key、管理 Key、ACL 策略、服务端健康。
 
-func (s *WeftService) ListUsers() (string, error) {
+func (s *WeftService) ListUsers(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.User]{Items: []model.User{}, Source: "none", Error: msg})
 	}
@@ -87,7 +90,10 @@ func (s *WeftService) DeleteUsers(ctx context.Context, ids []string) (string, er
 
 // ---------- 授权 Key ----------
 
-func (s *WeftService) ListAuthKeys() (string, error) {
+func (s *WeftService) ListAuthKeys(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.AuthKey]{Items: []model.AuthKey{}, Source: "none", Error: msg})
 	}
@@ -107,7 +113,10 @@ func (s *WeftService) CreateAuthKey(ctx context.Context, user string, reusable, 
 	return key, nil
 }
 
-func (s *WeftService) ExpireAuthKey(id string) error {
+func (s *WeftService) ExpireAuthKey(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.ExpireAuthKey(id); err != nil {
 		s.audit("失效授权 Key", id, err)
 		return err
@@ -167,7 +176,10 @@ func (s *WeftService) BatchAuthKeys(ctx context.Context, ids []string, op string
 
 // ---------- API Key ----------
 
-func (s *WeftService) ListAPIKeys() (string, error) {
+func (s *WeftService) ListAPIKeys(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.APIKey]{Items: []model.APIKey{}, Source: "none", Error: msg})
 	}
@@ -187,7 +199,10 @@ func (s *WeftService) CreateAPIKey(ctx context.Context, days int) (string, error
 	return key, nil
 }
 
-func (s *WeftService) ExpireAPIKey(prefix, id string) error {
+func (s *WeftService) ExpireAPIKey(ctx context.Context, prefix, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.cp.ExpireAPIKey(prefix, id); err != nil {
 		s.audit("失效 API Key", prefix, err)
 		return err
@@ -248,7 +263,10 @@ func (s *WeftService) BatchAPIKeys(ctx context.Context, keys []KeyRef, op string
 
 // ---------- 策略 ----------
 
-func (s *WeftService) GetPolicy() (string, error) {
+func (s *WeftService) GetPolicy(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	p, err := s.cp.Policy()
 	// 服务端库里还没有策略：空就是空。不能拿缓存顶替——用户会以为自己看到的是
 	// 线上内容，保存又被「连不上」拦住，明明接口是通的
@@ -317,7 +335,10 @@ func (s *WeftService) SavePolicy(ctx context.Context, content string) error {
 }
 
 // ListPolicyHistory 返回最近保存前的版本，新的在前。
-func (s *WeftService) ListPolicyHistory() (string, error) {
+func (s *WeftService) ListPolicyHistory(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	items, err := s.store.ListPolicyHistory(20)
 	if err != nil {
 		return "", err
@@ -326,7 +347,10 @@ func (s *WeftService) ListPolicyHistory() (string, error) {
 }
 
 // GetPolicyVersion 取某一版原文，用于查看和对比。
-func (s *WeftService) GetPolicyVersion(id int64) (string, error) {
+func (s *WeftService) GetPolicyVersion(ctx context.Context, id int64) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	body, err := s.store.GetPolicyVersion(id)
 	if err != nil {
 		return "", err
@@ -352,7 +376,10 @@ func (s *WeftService) RestorePolicy(ctx context.Context, id int64) error {
 }
 
 // CheckPolicy 只校验语法，不写入服务端。
-func (s *WeftService) CheckPolicy(content string) error {
+func (s *WeftService) CheckPolicy(ctx context.Context, content string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	return s.cp.CheckPolicy(content)
 }
 
@@ -360,7 +387,10 @@ func (s *WeftService) CheckPolicy(content string) error {
 
 // ListPolicyTemplates 返回全部模板，带原文：模板不大，一次取回去，
 // 应用的时候不用再发一次请求。
-func (s *WeftService) ListPolicyTemplates() (string, error) {
+func (s *WeftService) ListPolicyTemplates(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	items, err := s.store.ListPolicyTemplates()
 	if err != nil {
 		return "", err
@@ -411,6 +441,9 @@ func (s *WeftService) profileName() string {
 
 // ---------- 服务端状态 ----------
 
-func (s *WeftService) GetHealth() (string, error) {
+func (s *WeftService) GetHealth(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	return wrap(s.cp.Health())
 }

@@ -26,35 +26,72 @@ import (
 // 的小控制端点。
 
 var (
-	ctrlOnce  sync.Once
-	ctrlPort  int
-	ctrlToken string
+	ctrlOnce sync.Once
+	ctrlPort int
+	// ctrlTokens 是「窗口 ID → 该窗口专属的控制令牌」。
+	// 以前所有窗口共用一个进程级令牌，页面脚本被 hook 后拿到的令牌能操作别的窗口；
+	// 现在每个窗口只认自己的令牌，且令牌与服务端记录的窗口 ID 必须配对。
+	ctrlMu     sync.Mutex
+	ctrlTokens = map[uint]string{}
 )
+
+// ctrlTokenFor 给应用窗口发一个专属控制令牌（已发过就复用）。
+func ctrlTokenFor(winID uint) string {
+	ctrlMu.Lock()
+	defer ctrlMu.Unlock()
+	if tok, ok := ctrlTokens[winID]; ok {
+		return tok
+	}
+	tok, err := engine.RandHex(16)
+	if err != nil {
+		log.Printf("[ui] 生成窗口控制令牌失败: %v", err)
+		return ""
+	}
+	ctrlTokens[winID] = tok
+	return tok
+}
+
+func forgetCtrlToken(winID uint) {
+	ctrlMu.Lock()
+	delete(ctrlTokens, winID)
+	ctrlMu.Unlock()
+}
+
+func ctrlTokenMatches(winID uint, tok string) bool {
+	ctrlMu.Lock()
+	expected, ok := ctrlTokens[winID]
+	ctrlMu.Unlock()
+	if !ok || expected == "" || tok == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(tok), []byte(expected)) == 1
+}
 
 // ensureControlServer 起一个只听 127.0.0.1 的小端点，给应用窗口里的脚本用。
 // 端点能关窗口、能写文件，端口是随机的，但同机任何进程都能扫到，所以再加一道
 // 随机 token：只有我们注入进去的那段脚本知道它。
 func ensureControlServer(svc *WeftService) int {
 	ctrlOnce.Do(func() {
-		tok, err := engine.RandHex(16)
-		if err != nil {
-			log.Printf("[ui] 生成窗口控制令牌失败: %v", err)
-			return
-		}
 		mux := http.NewServeMux()
 		// 页面在 10.x / 100.x 上，调 127.0.0.1 属于跨源；要读回结果（「已保存到下载」）
 		// 就得放 CORS。放心门面仍然是 token：它只活在注入脚本的闭包里。
 		guard := func(fn func(http.ResponseWriter, *http.Request)) http.HandlerFunc {
 			return func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Access-Control-Allow-Origin", "*")
-				w.Header().Set("Access-Control-Allow-Headers", "content-type")
-				if r.Method == http.MethodOptions {
-					w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-					w.WriteHeader(http.StatusNoContent)
+				q := r.URL.Query()
+				winID, err := strconv.ParseUint(q.Get("w"), 10, 64)
+				if err != nil || !ctrlTokenMatches(uint(winID), q.Get("t")) {
+					http.Error(w, "forbidden", http.StatusForbidden)
 					return
 				}
-				if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("t")), []byte(tok)) != 1 {
-					http.Error(w, "forbidden", http.StatusForbidden)
+				// 令牌通过校验后才回 CORS，且只回显请求方 Origin，不用 *
+				if origin := r.Header.Get("Origin"); strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+					w.Header().Set("Access-Control-Allow-Origin", origin)
+					w.Header().Set("Vary", "Origin")
+				}
+				if r.Method == http.MethodOptions {
+					w.Header().Set("Access-Control-Allow-Headers", "content-type")
+					w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+					w.WriteHeader(http.StatusNoContent)
 					return
 				}
 				fn(w, r)
@@ -91,7 +128,6 @@ func ensureControlServer(svc *WeftService) int {
 			return
 		}
 		ctrlPort = ln.Addr().(*net.TCPAddr).Port
-		ctrlToken = tok
 		log.Printf("[ui] 应用窗口控制端点已监听 127.0.0.1:%d", ctrlPort)
 		go func() {
 			if err := http.Serve(ln, mux); err != nil {
@@ -307,13 +343,18 @@ func (s *WeftService) ctrlZoom(w http.ResponseWriter, r *http.Request) {
 // 页面每次导航都会把 DOM 换掉，注入的节点跟着没了，所以这里定时重注入；
 // 脚本自身幂等，已经存在就直接返回，开销只有一次跨进程调用。
 func (s *WeftService) attachOverlay(w *application.WebviewWindow) {
-	port := ensureControlServer(s)
-	if port <= 0 || w == nil {
+	if w == nil {
 		return
 	}
-	js := appOverlayJS(port, ctrlToken, w.ID())
+	port := ensureControlServer(s)
+	tok := ctrlTokenFor(w.ID())
+	if port <= 0 || tok == "" {
+		return
+	}
+	js := appOverlayJS(port, tok, w.ID())
 	stop := make(chan struct{})
 	w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		forgetCtrlToken(w.ID())
 		select {
 		case <-stop:
 		default:
@@ -346,11 +387,13 @@ func (s *WeftService) attachOverlay(w *application.WebviewWindow) {
 func appOverlayJS(port int, token string, winID uint) string {
 	tpl := `(function(){
 if(window.__weftBar)return;window.__weftBar=1;
+var _rawFetch=(typeof window.fetch==='function')?window.fetch.bind(window):null;
+function rf(u,o){if(!_rawFetch)return Promise.reject(new Error('no fetch'));return _rawFetch(u,o)}
 var base='http://127.0.0.1:{{PORT}}',id='{{ID}}',tk='{{TOKEN}}';
 function q(s){return encodeURIComponent(s==null?'':s)}
 function url(ep,extra){return base+'/'+ep+'?w='+id+'&t='+q(tk)+(extra||'')}
-function act(ep,extra){try{fetch(url(ep,extra),{mode:'no-cors'})}catch(e){}}
-function call(ep,extra,opt){return fetch(url(ep,extra),opt||{}).then(function(r){
+function act(ep,extra){try{rf(url(ep,extra),{mode:'no-cors'})}catch(e){}}
+function call(ep,extra,opt){return rf(url(ep,extra),opt||{}).then(function(r){
   if(r.status===204)return '';
   return r.text().then(function(t){return r.ok?t:('失败：'+(t||r.status))});
 }).catch(function(e){return '请求失败：'+e})}
@@ -553,7 +596,7 @@ function fileNameFrom(cd,u){
 function save(a){
   var u=a.href,name=a.getAttribute('download')||'';
   toast('正在下载…');
-  fetch(u,{credentials:'include'}).then(function(r){
+  rf(u,{credentials:'include'}).then(function(r){
     if(!r.ok)throw new Error('HTTP '+r.status);
     var ct=(r.headers.get('content-type')||'').toLowerCase();
     if(ct.indexOf('text/html')>=0)throw new Error('html');

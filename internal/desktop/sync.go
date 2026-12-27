@@ -4,6 +4,7 @@ package desktop
 // 前端能看到的入口与同步码的存取。
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net"
@@ -37,7 +38,10 @@ func (s *WeftService) syncToken(mint bool) string {
 }
 
 // GetSync 返回同步状态。同步码只在本机界面出现。
-func (s *WeftService) GetSync() (string, error) {
+func (s *WeftService) GetSync(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	cfg, ss := s.cfg, s.syncSrv
 	s.mu.Unlock()
@@ -73,7 +77,10 @@ func (s *WeftService) GetSync() (string, error) {
 }
 
 // SetSync 开关同步并立即生效。端口改了会重启监听。
-func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
+func (s *WeftService) SetSync(ctx context.Context, enabled bool, port int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if port < 1024 || port > 65535 {
 		return "", lang.Errf("端口要在 1024–65535 之间")
 	}
@@ -100,11 +107,14 @@ func (s *WeftService) SetSync(enabled bool, port int) (string, error) {
 		s.startSyncServer()
 		s.startXferServer()
 	}
-	return s.GetSync()
+	return s.GetSync(context.Background())
 }
 
 // RotateSyncToken 换一个同步码，已经配对过的设备要重新输。
-func (s *WeftService) RotateSyncToken() (string, error) {
+func (s *WeftService) RotateSyncToken(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	t := appsync.NewToken()
 	if t == "" {
 		return "", lang.Errf("生成同步码失败")
@@ -117,7 +127,7 @@ func (s *WeftService) RotateSyncToken() (string, error) {
 		s.startSyncServer()
 		s.startXferServer()
 	}
-	return s.GetSync()
+	return s.GetSync(context.Background())
 }
 
 func (s *WeftService) startSyncServer() {
@@ -144,7 +154,10 @@ func (s *WeftService) stopSyncServer() {
 
 // PreviewSync 只看对方有哪些数据，两边都不改，用来挑这次要同步哪些。
 // scopes 是数据项（apps / forwards），空表示全部。
-func (s *WeftService) PreviewSync(target, token string, scopes []string) (string, error) {
+func (s *WeftService) PreviewSync(ctx context.Context, target, token string, scopes []string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")
@@ -161,7 +174,10 @@ func (s *WeftService) PreviewSync(target, token string, scopes []string) (string
 
 // PullSync 从另一台设备拉取并合并进本机。
 // scopes 是数据项，keys 是被挑中的条目（空表示这些数据项全要）。
-func (s *WeftService) PullSync(target, token string, scopes, keys []string) (string, error) {
+func (s *WeftService) PullSync(ctx context.Context, target, token string, scopes, keys []string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")
@@ -175,7 +191,10 @@ func (s *WeftService) PullSync(target, token string, scopes, keys []string) (str
 }
 
 // PushSync 把本机挑中的内容推到另一台，由对方合并。
-func (s *WeftService) PushSync(target, token string, scopes, keys []string) (string, error) {
+func (s *WeftService) PushSync(ctx context.Context, target, token string, scopes, keys []string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")
@@ -190,7 +209,10 @@ func (s *WeftService) PushSync(target, token string, scopes, keys []string) (str
 
 // RequestSync 不靠同步码：向对方发一条请求，等对方在界面上点同意，
 // 通过后自动完成这次同步。kind 是 pull（拉过来）或 push（推过去）。
-func (s *WeftService) RequestSync(target, kind string, scopes, keys []string) (string, error) {
+func (s *WeftService) RequestSync(ctx context.Context, target, kind string, scopes, keys []string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")
@@ -221,7 +243,10 @@ func (s *WeftService) logSync(dir, target string, scopes []string, res model.Syn
 }
 
 // SyncLog 返回最近的传输记录，新的在前。界面「记录」页签用它。
-func (s *WeftService) SyncLog(limit int) (string, error) {
+func (s *WeftService) SyncLog(ctx context.Context, limit int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	list, err := s.store.ListSyncLog(limit)
 	if err != nil {
 		return "", err
@@ -232,7 +257,10 @@ func (s *WeftService) SyncLog(limit int) (string, error) {
 	return toJSON(list)
 }
 
-func (s *WeftService) ClearSyncLog() error {
+func (s *WeftService) ClearSyncLog(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	return s.store.ClearSyncLog()
 }
 
@@ -242,7 +270,10 @@ func (s *WeftService) ClearSyncLog() error {
 // 文件里可能有私钥、密码，所以密码是必填的：一样的东西写明文出去，
 // 谁捡到都能登那几台机器。这条路径不联网：ACL 把两台设备隔开、
 // 子网路由没批、两边版本对不上，都能靠它把配置搬过去。
-func (s *WeftService) ExportConfig(scopes, keys []string, password string) (string, error) {
+func (s *WeftService) ExportConfig(ctx context.Context, scopes, keys []string, password string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	password = strings.TrimSpace(password)
 	if len([]rune(password)) < 6 {
 		return "", lang.Errf("密码至少 6 位")
@@ -391,7 +422,10 @@ func (s *WeftService) pickConfigPath() (string, error) {
 
 // PreviewConfig 选一个配置文件读出来，先让人看一眼里面有什么，不动库。
 // path 为空就弹选择框；返回空串表示用户取消。
-func (s *WeftService) PreviewConfig(path, password string) (string, error) {
+func (s *WeftService) PreviewConfig(ctx context.Context, path, password string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if strings.TrimSpace(path) == "" {
 		picked, err := s.pickConfigPath()
 		if err != nil {
@@ -439,7 +473,10 @@ func (s *WeftService) PreviewConfig(path, password string) (string, error) {
 
 // ImportConfig 读一个配置文件，按合并规则并进本机。
 // path 为空就弹系统选择框；返回空串表示用户取消。
-func (s *WeftService) ImportConfig(path, password string) (string, error) {
+func (s *WeftService) ImportConfig(ctx context.Context, path, password string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("尚未就绪，请稍后重试")
@@ -491,7 +528,10 @@ func (s *WeftService) ImportConfig(path, password string) (string, error) {
 
 // RequestPreviewSync 同样走请求同意，但只取清单：对方点头后把清单和
 // 通行证一起给回来，界面挑完条目直接用通行证拉取，不用再问一遍。
-func (s *WeftService) RequestPreviewSync(target string, scopes []string) (string, error) {
+func (s *WeftService) RequestPreviewSync(ctx context.Context, target string, scopes []string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")
@@ -507,7 +547,10 @@ func (s *WeftService) RequestPreviewSync(target string, scopes []string) (string
 }
 
 // SyncInbox 列出等本机点头的请求。界面轮询它来弹确认框。
-func (s *WeftService) SyncInbox() (string, error) {
+func (s *WeftService) SyncInbox(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return toJSON([]model.SyncRequest{})
@@ -520,7 +563,10 @@ func (s *WeftService) SyncInbox() (string, error) {
 }
 
 // AnswerSyncRequest 本机点同意或拒绝。同意后对方立刻拿到通行证继续同步。
-func (s *WeftService) AnswerSyncRequest(id string, allow bool) (string, error) {
+func (s *WeftService) AnswerSyncRequest(ctx context.Context, id string, allow bool) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	ss := s.syncServer()
 	if ss == nil {
 		return "", lang.Errf("同步还没准备好")

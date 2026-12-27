@@ -120,7 +120,7 @@ func (s *WeftService) toolListForwards() toolOutcome {
 	}
 	state := map[string]string{}
 	power := false
-	if raw, err := s.ListForwards(); err == nil {
+	if raw, err := s.ListForwards(context.Background()); err == nil {
 		var v model.ForwardView
 		if json.Unmarshal([]byte(raw), &v) == nil {
 			power = v.Power
@@ -248,7 +248,7 @@ func (s *WeftService) toolSaveApp(ctx context.Context, name, url, group, mode, o
 	}
 
 	raw, _ := json.Marshal(a)
-	if _, err := s.SaveApp(string(raw)); err != nil {
+	if _, err := s.SaveApp(context.Background(), string(raw)); err != nil {
 		return toolOutcome{Text: "失败：保存书签出错（" + err.Error() + "）。", Fields: "应用书签"}
 	}
 	s.audit("AI "+action+"应用", name+" "+url, nil)
@@ -280,7 +280,7 @@ func (s *WeftService) toolDeleteApp(ctx context.Context, name string) toolOutcom
 	if !allow {
 		return toolOutcome{Text: "用户取消了，书签没有删。", Fields: "应用书签"}
 	}
-	if err := s.DeleteApp(a.ID); err != nil {
+	if err := s.DeleteApp(ctx, a.ID); err != nil {
 		return toolOutcome{Text: "失败：删除出错（" + err.Error() + "）。", Fields: "应用书签"}
 	}
 	s.audit("AI 删除应用", a.Name+" "+a.URL, nil)
@@ -300,9 +300,9 @@ func (s *WeftService) toolOpenApp(name string, browser bool) toolOutcome {
 	useBrowser := browser || model.NormalizeOpenMode(a.OpenMode, a.Browser) == model.OpenModeBrowserTab
 	var err error
 	if useBrowser {
-		err = s.OpenInBrowser(a.ID)
+		err = s.OpenInBrowser(context.Background(), a.ID)
 	} else {
-		err = s.OpenApp(a.ID)
+		err = s.OpenApp(context.Background(), a.ID)
 	}
 	if err != nil {
 		return toolOutcome{Text: "失败：打开「" + a.Name + "」出错（" + err.Error() + "）。", Fields: "应用书签"}
@@ -377,7 +377,7 @@ func (s *WeftService) toolSaveForward(ctx context.Context, name, target string, 
 	}
 
 	raw, _ := json.Marshal(r)
-	if err := s.SaveForward(string(raw)); err != nil {
+	if err := s.SaveForward(context.Background(), string(raw)); err != nil {
 		return toolOutcome{Text: "失败：保存端口转发出错（" + err.Error() + "）。", Fields: "端口转发"}
 	}
 	return toolOutcome{
@@ -408,7 +408,7 @@ func (s *WeftService) toolDeleteForward(ctx context.Context, name string) toolOu
 	if !allow {
 		return toolOutcome{Text: "用户取消了，端口转发没有删。", Fields: "端口转发"}
 	}
-	if err := s.DeleteForward(r.ID); err != nil {
+	if err := s.DeleteForward(context.Background(), r.ID); err != nil {
 		return toolOutcome{Text: "失败：删除出错（" + err.Error() + "）。", Fields: "端口转发"}
 	}
 	return toolOutcome{Text: "已删除端口转发「" + r.Name + "」。", Fields: "端口转发"}
@@ -438,7 +438,7 @@ func (s *WeftService) toolToggleForward(ctx context.Context, name string, enable
 	if !allow {
 		return toolOutcome{Text: "用户取消了，没有改动。", Fields: "端口转发"}
 	}
-	if err := s.ToggleForward(r.ID, enabled); err != nil {
+	if err := s.ToggleForward(context.Background(), r.ID, enabled); err != nil {
 		return toolOutcome{Text: "失败：" + err.Error(), Fields: "端口转发"}
 	}
 	return toolOutcome{Text: fmt.Sprintf("已%s端口转发「%s」。", verb, r.Name), Fields: "端口转发"}
@@ -498,14 +498,14 @@ func (s *WeftService) toolSaveSshHost(ctx context.Context, name, host string, po
 	}
 
 	raw, _ := json.Marshal(h)
-	saved, err := s.SshSaveHost(string(raw))
+	saved, err := s.SshSaveHost(context.Background(), string(raw))
 	if err != nil {
 		return toolOutcome{Text: "失败：保存主机出错（" + err.Error() + "）。", Fields: "终端主机"}
 	}
 	var got model.SshHost
 	_ = json.Unmarshal([]byte(saved), &got)
 	if password != "" && got.ID != "" {
-		if err := s.SshSetPassword(got.ID, password); err != nil {
+		if err := s.SshSetPassword(context.Background(), got.ID, password); err != nil {
 			return toolOutcome{Text: "主机已保存，但密码没写进钥匙串（" + err.Error() + "），让用户在终端工具里补一次。", Fields: "终端主机"}
 		}
 	}
@@ -541,7 +541,7 @@ func (s *WeftService) toolDeleteSshHost(ctx context.Context, name string) toolOu
 	if !allow {
 		return toolOutcome{Text: "用户取消了，主机没有删。", Fields: "终端主机"}
 	}
-	if err := s.SshDeleteHost(h.ID); err != nil {
+	if err := s.SshDeleteHost(context.Background(), h.ID); err != nil {
 		return toolOutcome{Text: "失败：删除出错（" + err.Error() + "）。", Fields: "终端主机"}
 	}
 	return toolOutcome{Text: "已删除终端主机「" + h.Name + "」。", Fields: "终端主机"}
@@ -558,7 +558,7 @@ func (s *WeftService) toolSavePolicy(ctx context.Context, content string) toolOu
 		return toolOutcome{Text: "失败：策略必须是合法 JSON。先 read_policy 拿原文，在原文上改。", Fields: "ACL 策略"}
 	}
 	old := ""
-	if raw, err := s.GetPolicy(); err == nil {
+	if raw, err := s.GetPolicy(context.Background()); err == nil {
 		var p model.Policy
 		if json.Unmarshal([]byte(raw), &p) == nil {
 			old = strings.TrimSpace(p.Content)

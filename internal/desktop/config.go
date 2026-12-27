@@ -19,7 +19,10 @@ import (
 // 配置与连接档案：读写 config、切换/保存/删除 Profile、
 // 以及把旧版单个配置迁移成多 Profile 的逻辑。
 
-func (s *WeftService) GetConfig() (string, error) {
+func (s *WeftService) GetConfig(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	c := s.cfg
 	s.mu.Unlock()
@@ -103,7 +106,10 @@ func (s *WeftService) SaveConfig(ctx context.Context, raw string) error {
 }
 
 // ProfilesView 返回服务端列表和当前激活项，前端用来做切换器。
-func (s *WeftService) ProfilesView() (string, error) {
+func (s *WeftService) ProfilesView(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	s.mu.Lock()
 	cfg := s.cfg
 	s.mu.Unlock()
@@ -115,7 +121,10 @@ func (s *WeftService) ProfilesView() (string, error) {
 
 // SwitchProfile 切到另一个 Headscale 服务端：断开当前隧道、换凭证、重连。
 // 每个服务端在本地有独立的节点身份目录，不会把上一个 tailnet 的登录态带过去。
-func (s *WeftService) SwitchProfile(id string) error {
+func (s *WeftService) SwitchProfile(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.mu.Lock()
 	cfg := s.cfg
 	oldID := cfg.ActiveID
@@ -187,7 +196,10 @@ func (s *WeftService) SwitchProfile(id string) error {
 }
 
 // SaveProfile 把当前连接配置另存为一个新的服务端条目，并立即切过去。
-func (s *WeftService) SaveProfile(name string) error {
+func (s *WeftService) SaveProfile(ctx context.Context, name string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return lang.Errf("给这个服务端起个名字")
@@ -224,7 +236,7 @@ func (s *WeftService) SaveProfile(name string) error {
 		s.mu.Lock()
 		s.cfg = cfg
 		s.mu.Unlock()
-		return s.SwitchProfile(id)
+		return s.SwitchProfile(context.Background(), id)
 	}
 	return lang.Errf("先把当前服务端的凭证填好再保存")
 }
@@ -445,7 +457,10 @@ func (s *WeftService) SaveProfileRaw(ctx context.Context, raw string) (string, e
 }
 
 // RenameProfile 只改显示名，不动连接参数，不会触发重连。
-func (s *WeftService) RenameProfile(id, name string) error {
+func (s *WeftService) RenameProfile(ctx context.Context, id, name string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return lang.Errf("名字不能为空")

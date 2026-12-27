@@ -23,6 +23,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/lang"
@@ -370,7 +371,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req := model.SyncRequest{
-			ID: id, Kind: b.Kind, Scopes: scopes, Host: strings.TrimSpace(b.Host),
+			ID: id, Kind: b.Kind, Scopes: scopes, Host: sanitizePeerHost(b.Host),
 			IP: ip, Keys: b.Keys, At: time.Now().Format(time.RFC3339),
 		}
 		s.mu.Lock()
@@ -1140,4 +1141,21 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// sanitizePeerHost 清理对端自报的设备名：它只用于界面展示，
+// 不可信来源，去掉控制字符并限制长度，防止伪造或塞入异常内容。
+func sanitizePeerHost(h string) string {
+	h = strings.TrimSpace(h)
+	out := make([]rune, 0, 32)
+	for _, r := range h {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			continue
+		}
+		out = append(out, r)
+		if len(out) >= 64 {
+			break
+		}
+	}
+	return strings.TrimSpace(string(out))
 }

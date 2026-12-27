@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -17,11 +18,17 @@ import (
 
 // 应用书签：内网应用的增删、在内窗或系统浏览器里打开，以及审计日志。
 
-func (s *WeftService) ListApps() (string, error) {
+func (s *WeftService) ListApps(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	return wrap(s.store.ListApps())
 }
 
-func (s *WeftService) SaveApp(raw string) (string, error) {
+func (s *WeftService) SaveApp(ctx context.Context, raw string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	var a model.AppBookmark
 	if err := json.Unmarshal([]byte(raw), &a); err != nil {
 		return "", err
@@ -58,10 +65,18 @@ func (s *WeftService) SaveApp(raw string) (string, error) {
 	return toJSON(a)
 }
 
-func (s *WeftService) DeleteApp(id string) error { return s.store.DeleteApp(id) }
+func (s *WeftService) DeleteApp(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	return s.store.DeleteApp(id)
+}
 
 // ReorderApps 拖动排序后按新顺序落库。传的是 id 的 JSON 数组。
-func (s *WeftService) ReorderApps(raw string) error {
+func (s *WeftService) ReorderApps(ctx context.Context, raw string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	var ids []string
 	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
 		return lang.Errf("排序参数不对：%w", err)
@@ -74,7 +89,10 @@ func (s *WeftService) ReorderApps(raw string) error {
 
 // FetchAppIcon 重新抓一个应用的图标并写库，不管原来有没有。
 // 抓不到不算致命：记下原因，前端留着色块，用户想再试就再点一次。
-func (s *WeftService) FetchAppIcon(id string) (string, error) {
+func (s *WeftService) FetchAppIcon(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	apps, err := s.store.ListApps()
 	if err != nil {
 		return "", err
@@ -137,7 +155,10 @@ type IconFillResult struct {
 // FillIcons 批量抓图标。scope 为 all 时连已经有图标的也重抓，
 // 其它值只补空的——「抓歪了重来一遍」和「把缺的补上」是两件事。
 // 并发 4：串行的话二十个书签每个等到超时就是一百秒，用户会以为卡死。
-func (s *WeftService) FillIcons(scope string) (string, error) {
+func (s *WeftService) FillIcons(ctx context.Context, scope string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	apps, err := s.store.ListApps()
 	if err != nil {
 		return "", err
@@ -187,7 +208,10 @@ func (s *WeftService) FillIcons(scope string) (string, error) {
 }
 
 // ClearAppIcon 把图标退回色块 + 名字首字。
-func (s *WeftService) ClearAppIcon(id string) error {
+func (s *WeftService) ClearAppIcon(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	return s.store.ClearAppIcon(id)
 }
 
@@ -214,7 +238,10 @@ func appTargetURL(raw string) (string, error) {
 	return s, nil
 }
 
-func (s *WeftService) OpenApp(id string) error {
+func (s *WeftService) OpenApp(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	apps, err := s.store.ListApps()
 	if err != nil {
 		return err
@@ -227,7 +254,7 @@ func (s *WeftService) OpenApp(id string) error {
 			return lang.Errf("应用窗口还没有准备好，请稍后再试")
 		}
 		if model.NormalizeOpenMode(a.OpenMode, a.Browser) == model.OpenModeBrowserTab {
-			return s.OpenInBrowser(id)
+			return s.OpenInBrowser(context.Background(), id)
 		}
 		return s.openInWindow(a)
 	}
@@ -261,7 +288,7 @@ func (s *WeftService) openAppWindow(name, target string) error {
 		// 说明页上的动作要指回这个窗口（打开浏览器后就把它关掉），
 		// 所以得先有窗口再填内容。
 		port := ensureControlServer(s)
-		w.SetHTML(appTLSProblemHTML(name, target, msg, port, ctrlToken, w.ID()))
+		w.SetHTML(appTLSProblemHTML(name, target, msg, port, ctrlTokenFor(w.ID()), w.ID()))
 		return nil
 	}
 	w, err := s.newAppWindow(name, appLoadingHTML(name))
@@ -301,7 +328,10 @@ func (s *WeftService) newAppWindow(name, html string) (*application.WebviewWindo
 	return w, nil
 }
 
-func (s *WeftService) OpenInBrowser(id string) error {
+func (s *WeftService) OpenInBrowser(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	apps, err := s.store.ListApps()
 	if err != nil {
 		return err
@@ -336,7 +366,10 @@ func openSystemURL(raw string) error {
 	return cmd.Start()
 }
 
-func (s *WeftService) ListAudit() (string, error) {
+func (s *WeftService) ListAudit(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	// 一页给满 5000：页面自带筛选与汇总，条数太少会让人以为「记录就是这些」
 	return wrap(s.store.ListAudit(0))
 }

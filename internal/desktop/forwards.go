@@ -122,7 +122,10 @@ func (s *WeftService) viaLookup(id string) (sshterm.Target, sshterm.Auth, error)
 	}, nil
 }
 
-func (s *WeftService) ListForwards() (string, error) {
+func (s *WeftService) ListForwards(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	rules, err := s.store.ListForwards()
 	if err != nil {
 		return "", err
@@ -171,7 +174,10 @@ func (s *WeftService) ListForwards() (string, error) {
 	})
 }
 
-func (s *WeftService) SaveForward(raw string) error {
+func (s *WeftService) SaveForward(ctx context.Context, raw string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	var r model.ForwardRule
 	if err := json.Unmarshal([]byte(raw), &r); err != nil {
 		return err
@@ -209,7 +215,10 @@ func (s *WeftService) SaveForward(raw string) error {
 	return s.syncForwards()
 }
 
-func (s *WeftService) DeleteForward(id string) error {
+func (s *WeftService) DeleteForward(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if err := s.store.DeleteForward(id); err != nil {
 		s.audit("删除端口映射", id, err)
 		return err
@@ -218,7 +227,10 @@ func (s *WeftService) DeleteForward(id string) error {
 	return s.syncForwards()
 }
 
-func (s *WeftService) ToggleForward(id string, enabled bool) error {
+func (s *WeftService) ToggleForward(ctx context.Context, id string, enabled bool) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	rules, err := s.store.ListForwards()
 	if err != nil {
 		return err
@@ -236,7 +248,10 @@ func (s *WeftService) ToggleForward(id string, enabled bool) error {
 }
 
 // SetForwardOptions 一次保存三个全局开关，避免多次写库。
-func (s *WeftService) SetForwardOptions(autoForward, socksEnabled bool, socksPort int) error {
+func (s *WeftService) SetForwardOptions(ctx context.Context, autoForward, socksEnabled bool, socksPort int) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if socksPort < 1 || socksPort > 65535 {
 		return lang.Errf("SOCKS5 端口必须是 1–65535")
 	}
@@ -255,7 +270,10 @@ func (s *WeftService) SetForwardOptions(autoForward, socksEnabled bool, socksPor
 
 // SetForwardBind 切换本地监听范围：仅本机（127.0.0.1）或同网段可达（0.0.0.0）。
 // 切换会重建所有监听器，已经建立的连接会断。
-func (s *WeftService) SetForwardBind(bind string) error {
+func (s *WeftService) SetForwardBind(ctx context.Context, bind string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	bind = netio.NormalizeBind(bind)
 	s.mu.Lock()
 	c := s.cfg
@@ -275,7 +293,10 @@ func (s *WeftService) SetForwardBind(bind string) error {
 }
 
 // SetForwardPower 是「启动 / 停止转发」总开关，不影响引擎连接状态。
-func (s *WeftService) SetForwardPower(on bool) error {
+func (s *WeftService) SetForwardPower(ctx context.Context, on bool) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	s.mu.Lock()
 	s.forwardOn = on
 	s.mu.Unlock()
@@ -284,7 +305,10 @@ func (s *WeftService) SetForwardPower(on bool) error {
 	return err
 }
 
-func (s *WeftService) ForwardSnippet(id string) (string, error) {
+func (s *WeftService) ForwardSnippet(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	rules, err := s.store.ListForwards()
 	if err != nil {
 		return "", err
@@ -302,7 +326,10 @@ func (s *WeftService) ForwardSnippet(id string) (string, error) {
 
 // TestPeer 用 TCP 直接探目标端口。默认走系统路由（TUN），
 // 也可以指定 netstack 走进程内栈，用来区分「TUN 层不通」和「网络层不通」。
-func (s *WeftService) TestPeer(host string, port int, via string) (string, error) {
+func (s *WeftService) TestPeer(ctx context.Context, host string, port int, via string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if host == "" || port < 1 || port > 65535 {
 		return "", lang.Errf("请填主机与端口")
 	}

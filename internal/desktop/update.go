@@ -4,6 +4,7 @@ package desktop
 // 这里只做转发：前端能调到的名字保持不变。
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -21,35 +22,50 @@ func (s *WeftService) initUpdater() {
 	s.upd.Init()
 }
 
-func (s *WeftService) CheckUpdate() (string, error) {
+func (s *WeftService) CheckUpdate(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
 	return s.upd.CheckUpdate()
 }
 
-func (s *WeftService) DownloadUpdate() (string, error) {
+func (s *WeftService) DownloadUpdate(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
 	return s.upd.DownloadUpdate()
 }
 
-func (s *WeftService) ApplyUpdate() error {
+func (s *WeftService) ApplyUpdate(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if s.upd == nil {
 		return errUpdateNotReady
 	}
 	return s.upd.ApplyUpdate()
 }
 
-func (s *WeftService) UpdateInfo() (string, error) {
+func (s *WeftService) UpdateInfo(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
 	return s.upd.UpdateInfo()
 }
 
-func (s *WeftService) OpenReleasePage() error {
+func (s *WeftService) OpenReleasePage(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	if s.upd == nil {
 		return errUpdateNotReady
 	}
@@ -60,7 +76,10 @@ func (s *WeftService) OpenReleasePage() error {
 // 响应先回给界面把「正在关闭并安装」显示出来，随后本进程自己退出：
 // 安装助手等它退出后静默装包并重新拉起，用户不用手动退出和拖拽。
 // 返回的 JSON 是 InstallerResult{path, autoInstall}。
-func (s *WeftService) DownloadInstaller() (string, error) {
+func (s *WeftService) DownloadInstaller(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
@@ -88,7 +107,10 @@ func (s *WeftService) DownloadInstaller() (string, error) {
 }
 
 // StableRelease 查最近一个正式版，供「回到正式版」显示目标版本。
-func (s *WeftService) StableRelease() (string, error) {
+func (s *WeftService) StableRelease(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	if s.upd == nil {
 		return "", errUpdateNotReady
 	}
@@ -99,7 +121,10 @@ func (s *WeftService) StableRelease() (string, error) {
 //
 // 手动装 dmg 时系统会拒绝替换正在运行的 .app（「因为正在使用」），
 // 界面在打开安装包之后给一个明确的退出按钮，用户拖之前点一下就不会撞上。
-func (s *WeftService) QuitApp() {
+func (s *WeftService) QuitApp(ctx context.Context) {
+	if !s.callerAllowed(ctx) {
+		return
+	}
 	s.mu.Lock()
 	app := s.app
 	s.mu.Unlock()

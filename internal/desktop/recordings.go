@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -85,7 +86,10 @@ func recordingPath(id string) (string, error) {
 const recListMax = 200
 
 // SshRecordings 列出本机的录制文件，新的排前面。
-func (s *WeftService) SshRecordings() (string, error) {
+func (s *WeftService) SshRecordings(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	dir := recordingDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -188,7 +192,10 @@ func readRecTail(p string, size int64) (int64, bool) {
 //
 // 输入帧不回放：远端本来就把输入回显进输出了，两边都放会看到每个字
 // 打两遍。密码这类不回显的输入也就不会出现在回放里，和当时看到的一致。
-func (s *WeftService) SshRecordingPlay(id string) (string, error) {
+func (s *WeftService) SshRecordingPlay(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	p, err := recordingPath(id)
 	if err != nil {
 		return "", err
@@ -262,7 +269,10 @@ func (s *WeftService) SshRecordingPlay(id string) (string, error) {
 }
 
 // SshRecordingExport 把一段录制导出成纯文本，落在下载目录。
-func (s *WeftService) SshRecordingExport(id string) (string, error) {
+func (s *WeftService) SshRecordingExport(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	p, err := recordingPath(id)
 	if err != nil {
 		return "", err
@@ -314,7 +324,10 @@ func (s *WeftService) SshRecordingExport(id string) (string, error) {
 	return target, nil
 }
 
-func (s *WeftService) SshRecordingDelete(id string) error {
+func (s *WeftService) SshRecordingDelete(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	p, err := recordingPath(id)
 	if err != nil {
 		return err
@@ -330,7 +343,10 @@ func (s *WeftService) SshRecordingDelete(id string) error {
 //
 // 留着单条删除不够用：录制默认关，但有人为了留证据整天开着，
 // 一个月下来目录里几百段、几百 MB，只能一段段点掉太蠢。
-func (s *WeftService) SshRecordingsClear() error {
+func (s *WeftService) SshRecordingsClear(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	dir := recordingDir()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -355,7 +371,10 @@ func (s *WeftService) SshRecordingsClear() error {
 }
 
 // SshRecordingsFolder 在文件管理器里打开录制目录，方便整批拷走。
-func (s *WeftService) SshRecordingsFolder() error {
+func (s *WeftService) SshRecordingsFolder(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	dir := recordingDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err

@@ -53,7 +53,7 @@ func RunDiag() {
 
 	fmt.Println("== 建立隧道 ==")
 	start := time.Now()
-	if _, err := svc.Connect(); err != nil {
+	if _, err := svc.Connect(context.Background()); err != nil {
 		fmt.Printf("连接失败（%v）: %v\n", time.Since(start).Round(time.Millisecond), err)
 		fmt.Println("提示：如果 GUI 版正在运行并已连接，内核会拒绝第二个 TUN，请先退出 GUI。")
 		return
@@ -128,7 +128,10 @@ func diagTargets() []engine.DiagTarget {
 
 // Diagnose 实测一台设备：链路、ACL 放行、目标端口。
 // port 传 0 按 22 算。整个过程最长 45 秒（三次 disco 加一次拨测）。
-func (s *WeftService) Diagnose(ip string, port int) (string, error) {
+func (s *WeftService) Diagnose(ctx context.Context, ip string, port int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
 		return "", lang.Errf("%q 不是有效的 IP", ip)
@@ -174,7 +177,10 @@ type PingSample struct {
 //
 // 探测失败本身就是曲线的一部分（丢包），如果这里抛错，前端得在 catch 里
 // 再补一个点，两处逻辑迟早对不上。失败原因放在样本里带回去。
-func (s *WeftService) PingPeer(ip string) (string, error) {
+func (s *WeftService) PingPeer(ctx context.Context, ip string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	sample := PingSample{Ms: -1, At: time.Now().Format(time.RFC3339)}
 	addr, err := netip.ParseAddr(strings.TrimSpace(ip))
 	if err != nil {
@@ -218,7 +224,10 @@ type TrafficTotals struct {
 
 // Traffic 采一次累计流量。跟 PingPeer 一样不返回 error：没连上时
 // 曲线只需要知道「这一秒没有数据」，不需要一次弹窗。
-func (s *WeftService) Traffic() (string, error) {
+func (s *WeftService) Traffic(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	out := TrafficTotals{At: time.Now().Format(time.RFC3339)}
 	s.mu.Lock()
 	eng := s.engine
@@ -249,7 +258,10 @@ func (s *WeftService) Traffic() (string, error) {
 // 为什么需要它：全局填一个 22 然后轮一遍所有设备，测出来的只是
 // 「SSH 通不通」，跟用户实际要访问的东西没关系。诊断应该回答
 // 「我那台机器上的 nginx 能不能访问」。
-func (s *WeftService) PeerPorts() (string, error) {
+func (s *WeftService) PeerPorts(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	apps, _ := s.store.ListApps()
 	rules, _ := s.store.ListForwards()
 

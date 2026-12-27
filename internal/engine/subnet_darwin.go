@@ -107,6 +107,11 @@ func applyNAT(enable bool, routes []string, phys string) error {
 	if phys == "" {
 		return lang.Errf("没给出公网的网卡名")
 	}
+	// 网卡名会直接拼进 pf 规则文件，必须只允许字母数字和 . _ -，
+	// 防止同用户进程借 root 助手往 /etc/pf.anchors 里注入任意规则文本
+	if !validIfName(phys) {
+		return lang.Errf("网卡名不合法：%s", phys)
+	}
 	if err := sysctlSet("net.inet.ip.forwarding", "1"); err != nil {
 		return lang.Errf("开不了 ip forwarding：%v", err)
 	}
@@ -233,4 +238,19 @@ func SubnetNote() string {
 		return lang.T("内核版本偏旧，到设置里点「重新安装」后再用")
 	}
 	return ""
+}
+
+// validIfName 校验网卡名：只允许常见字符，长度不超过 15（IFNAMSIZ-1）。
+func validIfName(name string) bool {
+	if len(name) == 0 || len(name) > 15 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return name[0] != '-'
 }

@@ -41,7 +41,10 @@ func (s *WeftService) batchRegistry() map[string]*batchRun {
 //
 // 不等所有机器跑完再返回：十台机器最坏要 150 秒，界面会一直转圈；
 // 先画出来，之后每台的结果用事件补进去。
-func (s *WeftService) SshBatchStart(rawIDs string, command string, concurrency int) (string, error) {
+func (s *WeftService) SshBatchStart(ctx context.Context, rawIDs string, command string, concurrency int) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
 	cmd, err := sshterm.CleanCommand(command)
 	if err != nil {
 		return "", err
@@ -98,7 +101,10 @@ func (s *WeftService) SshBatchStart(rawIDs string, command string, concurrency i
 }
 
 // SshBatchStop 停止一次批量执行。已经在跑的机器会被断开，还没开始的标「已停止」。
-func (s *WeftService) SshBatchStop(id string) error {
+func (s *WeftService) SshBatchStop(ctx context.Context, id string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
 	reg := s.batchRegistry()
 	s.mu.Lock()
 	run := reg[id]

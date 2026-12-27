@@ -529,3 +529,18 @@ func TestSyncSshHosts(t *testing.T) {
 		t.Fatalf("只勾了一台，对面不该多出别的：%+v", got)
 	}
 }
+
+func TestSanitizePeerHost(t *testing.T) {
+	cases := map[string]string{
+		"  office-mac  ":        "office-mac",
+		"a\x00b\x1fc":           "abc",
+		"\x7fname":              "name",
+		strings.Repeat("长", 80): strings.Repeat("长", 64),
+		"":                      "",
+	}
+	for in, want := range cases {
+		if got := sanitizePeerHost(in); got != want {
+			t.Errorf("sanitizePeerHost(%q) = %q，期望 %q", in, got, want)
+		}
+	}
+}

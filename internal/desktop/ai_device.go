@@ -49,9 +49,9 @@ func (s *WeftService) toolTunnel(ctx context.Context, action string) toolOutcome
 	}
 	var msg string
 	if action == "connect" {
-		msg, err = s.Connect()
+		msg, err = s.Connect(context.Background())
 	} else {
-		msg, err = s.Disconnect()
+		msg, err = s.Disconnect(context.Background())
 	}
 	if err != nil {
 		return toolOutcome{Text: "失败：" + err.Error(), Fields: "隧道状态"}
@@ -155,7 +155,7 @@ func (s *WeftService) toolSetAdvertise(ctx context.Context, routes string, serve
 }
 
 func (s *WeftService) toolApproveRoutes(ctx context.Context, device, routes string) toolOutcome {
-	raw, err := s.ListDevices()
+	raw, err := s.ListDevices(context.Background())
 	if err != nil {
 		return toolOutcome{Text: "失败：读设备列表出错（" + err.Error() + "）。", Fields: "设备路由"}
 	}
@@ -226,7 +226,7 @@ func (s *WeftService) toolSetForwardOptions(ctx context.Context, socksEnabled *b
 	if !ok {
 		return toolOutcome{Text: "用户取消了，开关没变。", Fields: "端口转发"}
 	}
-	if err := s.SetForwardOptions(autofw, socks, port); err != nil {
+	if err := s.SetForwardOptions(context.Background(), autofw, socks, port); err != nil {
 		return toolOutcome{Text: "失败：" + err.Error(), Fields: "端口转发"}
 	}
 	return toolOutcome{Text: "转发开关已更新：" + strings.ReplaceAll(detail, "\n", "；"), Fields: "端口转发"}

@@ -27,3 +27,18 @@ func TestNodeNameDefaultsToMachineHostname(t *testing.T) {
 		t.Fatalf("只有空白等同没配，应该用 %q，实际 %q", want, got)
 	}
 }
+
+func TestCheckControlListenOnlyLoopback(t *testing.T) {
+	good := []string{"127.0.0.1:4162", "[::1]:4162", "localhost:4162", "127.0.0.2:4162"}
+	for _, a := range good {
+		if err := checkControlListen(a); err != nil {
+			t.Errorf("checkControlListen(%q) 应通过：%v", a, err)
+		}
+	}
+	bad := []string{"0.0.0.0:4162", ":4162", "192.168.1.5:4162", "[::]:4162", "example.com:4162", "not-an-addr"}
+	for _, a := range bad {
+		if err := checkControlListen(a); err == nil {
+			t.Errorf("checkControlListen(%q) 应被拒绝", a)
+		}
+	}
+}

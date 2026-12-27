@@ -512,10 +512,17 @@ func downloadAsset(a ghAsset) (string, error) {
 		return "", err
 	}
 
-	if want := strings.TrimPrefix(a.Digest, "sha256:"); want != "" && strings.HasPrefix(a.Digest, "sha256:") {
-		if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
-			return "", fmt.Errorf("下载的文件校验不过（期望 %s，实际 %s），没装", want, got)
-		}
+	// 没有摘要就不装：以前缺摘要会直接跳过校验，等于把「清单里漏填了」
+	// 变成「任何内容都放行」，以 root 安装未经校验的二进制风险太大。
+	if !strings.HasPrefix(a.Digest, "sha256:") {
+		return "", fmt.Errorf("下载的文件缺少 sha256 摘要，不安装")
+	}
+	want := strings.TrimPrefix(a.Digest, "sha256:")
+	if want == "" {
+		return "", fmt.Errorf("下载的文件缺少 sha256 摘要，不安装")
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, want) {
+		return "", fmt.Errorf("下载的文件校验不过（期望 %s，实际 %s），没装", want, got)
 	}
 	return dest, nil
 }
