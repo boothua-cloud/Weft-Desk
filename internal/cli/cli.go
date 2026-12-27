@@ -590,12 +590,12 @@ func printStatus(st node.Status) {
 		if via == "" && p.Relay != "" {
 			via = "中继 " + p.Relay
 		}
-		// 协议只给「后量子」这种需要知道的打标，经典握手不用占字
+		// 协议只给「抗量子加密」这种需要知道的打标，标准加密不用占字
 		if p.Protocol == "wg-v1-ts-pqh-v1" {
 			if via != "" {
-				via += "  后量子"
+				via += "  抗量子"
 			} else {
-				via = "后量子握手"
+				via = "抗量子加密"
 			}
 		}
 		if via != "" {

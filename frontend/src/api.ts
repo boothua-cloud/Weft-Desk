@@ -48,7 +48,7 @@ export interface PeerInfo {
   exitNodeOption?: boolean; exitNode?: boolean
   // 对端累计收发字节与「距上次握手多少秒」，-1 表示还没握过手
   rxBytes?: number; txBytes?: number; handshakeSec?: number
-  // 当前 / 上一次 WireGuard 会话的握手方式，wg-v1-ts-pqh-v1 是后量子混合握手
+  // 当前 / 上一次 WireGuard 会话的握手方式，wg-v1-ts-pqh-v1 是抗量子混合算法
   protocol?: string; lastProtocol?: string
 }
 // DiagReport 是一次连通性检查的结果，字段和后端 model.go 对应。

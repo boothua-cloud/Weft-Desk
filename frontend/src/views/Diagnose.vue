@@ -136,20 +136,22 @@ function pathOf(p: PeerInfo): string {
   return p.curAddr ? t('直连') : 'DERP'
 }
 
-// 握手方式：wg-v1-ts-pqh-v1 是后量子混合握手。当前会话没有时退回上次握手的方式，
-// 让用户知道这台设备是否已经支持后量子。
+// 握手方式：wg-v1-ts-pqh-v1 用抗量子混合算法（界面写「抗量子加密」），wg-v1 是普通算法（「标准加密」）。
+// 当前会话没有时退回上次握手的方式，让用户知道这台设备是否已经支持抗量子。
 function protoOf(p: PeerInfo): string {
   return p.protocol || p.lastProtocol || ''
 }
 function protoText(p: PeerInfo): string {
   const pq = protoOf(p) === 'wg-v1-ts-pqh-v1'
-  const label = pq ? t('后量子握手') : t('经典握手')
+  const label = pq ? t('抗量子加密') : t('标准加密')
   return p.protocol ? label : t('上次：{label}', { label })
 }
 function protoTitle(p: PeerInfo): string {
-  return p.protocol
-    ? t('当前会话的 WireGuard 握手方式')
-    : t('当前会话还没记录握手方式，这是上一次握手用的方式')
+  const pq = protoOf(p) === 'wg-v1-ts-pqh-v1'
+  const how = pq
+    ? t('同时用普通算法和抗量子算法协商密钥，量子计算机也难破解')
+    : t('目前安全，但挡不住将来的量子计算机')
+  return p.protocol ? how : t('上次握手：{how}', { how })
 }
 
 function portsFor(ip: string): PeerPort[] {

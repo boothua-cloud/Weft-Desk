@@ -170,12 +170,12 @@ func TestPrintStatusProtocol(t *testing.T) {
 	raw, _ := io.ReadAll(r)
 	r.Close()
 	text := string(raw)
-	if !strings.Contains(text, "后量子") {
-		t.Errorf("后量子对端应标出：%s", text)
+	if !strings.Contains(text, "抗量子") {
+		t.Errorf("抗量子对端应标出：%s", text)
 	}
 	for _, line := range strings.Split(text, "\n") {
-		if strings.Contains(line, "100.64.0.9") && strings.Contains(line, "后量子") {
-			t.Errorf("经典握手不该标后量子：%s", text)
+		if strings.Contains(line, "100.64.0.9") && strings.Contains(line, "抗量子") {
+			t.Errorf("标准加密不该标抗量子：%s", text)
 		}
 	}
 }
