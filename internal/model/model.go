@@ -716,6 +716,9 @@ type PeerInfo struct {
 	Allowed  string `json:"allowed"` // 实际放行的路由，只有这些能转发
 	Relay    string `json:"relay"`   // 对端当前用的 DERP region，与本机不一致就中继不到
 	CurAddr  string `json:"curAddr"` // 已打通的直连地址，空表示全靠 DERP
+	// Active 表示最近真的和它对过流量。没有直连地址时，只有 Active 为真
+	// 才说明此刻在走中继；为假只是还没建路径（在线不等于有流量）。
+	Active bool `json:"active"`
 	// ExitNodeOption 是对端在通告「我可以当出口节点」，且服务端批了这条路。
 	// 只有它为真，界面上才会出现在「用哪台设备出去」的候选里。
 	ExitNodeOption bool `json:"exitNodeOption"`

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import type { PeerInfo } from '../api'
 import { t } from '../i18n'
+import { peerPath } from '../peerpath'
 
 // 本机视角的拓扑：本机在中间，直连画实线；走中继的先画到中继节点，
 // 再由中继画到设备 —— 几台设备共用一个中继时会汇到一起，一眼看得出
@@ -39,6 +40,8 @@ type Node = {
   y: number
   relay: string
   direct: boolean
+  // 在线但还没建路径、也没有流量，不归到中继里
+  idle?: boolean
   more?: boolean
   // 走中继时连线从这个中继节点出发，为空表示直接连本机
   parent?: string
@@ -83,26 +86,33 @@ const nodes = computed<Node[]>(() => {
 function layout(): { peers: Node[]; relays: RelayNode[] } {
   const list = shown.value
   const direct: PeerInfo[] = []
+  const idle: PeerInfo[] = []
   const groups = new Map<string, PeerInfo[]>()
   for (const p of list) {
-    if (p.curAddr) {
+    const kind = peerPath(p)
+    if (kind === 'direct') {
       direct.push(p)
       continue
     }
-    // 在线却没有直连地址，就是走中继。relay 字段拿不到时统一记 DERP，
-    // 总比画成一条「不知道去哪了」的线强
+    if (kind === 'idle') {
+      // 在线但还没流量、也没打通直连：只是还没建路径，不算走中继
+      idle.push(p)
+      continue
+    }
+    // 没有直连地址但最近真的对过流量，才是此刻在走中继。
+    // relay 字段拿不到时统一记 DERP，总比画成一条「不知道去哪了」的线强
     const name = p.relay || 'DERP'
     const arr = groups.get(name)
     if (arr) arr.push(p)
     else groups.set(name, [p])
   }
 
-  // 全直连且台数多时用原来的双环：单环三十个节点的名字会叠成一团
-  if (!groups.size && direct.length > 14) return twoRing(direct)
+  // 没有中继节点且台数多时用原来的双环：单环三十个节点的名字会叠成一团
+  if (!groups.size && direct.length + idle.length > 14) return twoRing([...direct, ...idle])
 
   // 一个中继占一个槽位，槽位均匀铺在椭圆环上；中继自己靠里一点，
   // 它下面的设备再往外散开，层次就是「本机 → 中继 → 设备」
-  const slots = direct.length + groups.size + (hidden.value ? 1 : 0)
+  const slots = direct.length + idle.length + groups.size + (hidden.value ? 1 : 0)
   if (!slots) return { peers: [], relays: [] }
   const rx = Math.min(CX - 60, slots <= 4 ? 268 : 286)
   const ry = Math.min(CY - 40, slots <= 4 ? 116 : 126)
@@ -114,6 +124,11 @@ function layout(): { peers: Node[]; relays: RelayNode[] } {
   const relays: RelayNode[] = []
 
   for (const p of direct) {
+    const a = nextAngle()
+    peers.push(nodeOf(p, CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
+  }
+
+  for (const p of idle) {
     const a = nextAngle()
     peers.push(nodeOf(p, CX + Math.cos(a) * rx, CY + Math.sin(a) * ry))
   }
@@ -175,14 +190,16 @@ function twoRing(list: PeerInfo[]): { peers: Node[]; relays: RelayNode[] } {
 }
 
 function nodeOf(p: PeerInfo, x: number, y: number): Node {
+  const kind = peerPath(p)
   return {
     key: p.ip,
     name: p.name || p.ip,
     ip: p.ip,
     x,
     y,
-    relay: p.curAddr ? '' : p.relay || 'DERP',
-    direct: !!p.curAddr,
+    relay: kind === 'relay' ? p.relay || 'DERP' : '',
+    direct: kind === 'direct',
+    idle: kind === 'idle',
   }
 }
 
@@ -332,8 +349,9 @@ function relayout() {
   over.value = {}
 }
 
-const directCount = computed(() => online.value.filter((p) => p.curAddr).length)
-const relayedCount = computed(() => online.value.length - directCount.value)
+const directCount = computed(() => online.value.filter((p) => peerPath(p) === 'direct').length)
+const relayedCount = computed(() => online.value.filter((p) => peerPath(p) === 'relay').length)
+const idleCount = computed(() => online.value.filter((p) => peerPath(p) === 'idle').length)
 </script>
 
 <template>
@@ -348,7 +366,7 @@ const relayedCount = computed(() => online.value.length - directCount.value)
               class="edge relay" stroke-dasharray="5 5" />
         <line v-for="n in nodes" :key="'e' + n.key"
               :x1="fromX(n)" :y1="fromY(n)" :x2="n.x" :y2="n.y"
-              :class="n.direct ? 'edge direct' : 'edge relay'"
+              :class="n.direct ? 'edge direct' : n.idle ? 'edge idle' : 'edge relay'"
               :stroke-dasharray="n.direct ? undefined : '5 5'" />
       </g>
 
@@ -372,9 +390,9 @@ const relayedCount = computed(() => online.value.length - directCount.value)
 
       <!-- 设备 -->
       <g v-for="n in nodes" :key="n.key" class="peer"
-         :class="{ more: n.more, relayed: !n.direct, grabbed: grabbed === n.key }"
+         :class="{ more: n.more, relayed: !n.direct && !n.idle, idle: n.idle, grabbed: grabbed === n.key }"
          @pointerdown="grab($event, n)" @click="pick(n)">
-        <title>{{ n.more ? n.name : `${n.name} · ${n.ip}${n.direct ? t(' · 直连') : t(' · 经中继 {relay}', { relay: n.relay })}` }}</title>
+        <title>{{ n.more ? n.name : `${n.name} · ${n.ip}${n.direct ? t(' · 直连') : n.idle ? t(' · 未连接') : t(' · 经中继 {relay}', { relay: n.relay })}` }}</title>
         <circle :cx="n.x" :cy="n.y" r="13" class="peer-dot" />
         <text :x="n.x" :y="n.y + 3.5" text-anchor="middle" class="peer-initial">
           {{ (n.name || '?').trim().slice(0, 1).toUpperCase() }}
@@ -386,6 +404,7 @@ const relayedCount = computed(() => online.value.length - directCount.value)
     <div class="topo-legend">
       <span><i class="ln direct"></i>{{ t('直连 {n} 台', { n: directCount }) }}</span>
       <span><i class="ln relay"></i>{{ t('经中继 {n} 台', { n: relayedCount }) }}</span>
+      <span v-if="idleCount"><i class="ln idle"></i>{{ t('未连接 {n} 台', { n: idleCount }) }}</span>
       <span v-if="relays.length"><i class="ln derp"></i>{{ t('中继 {n} 个', { n: relays.length }) }}</span>
       <span v-if="hidden" class="faint">{{ t('超过 {max} 台，其余折叠', { max: MAX }) }}</span>
       <span class="faint">{{ t('拖动节点可调整位置') }}</span>
@@ -401,6 +420,7 @@ const relayedCount = computed(() => online.value.length - directCount.value)
 .edge { stroke-width: 1.2; }
 .edge.direct { stroke: var(--ok); opacity: .45; }
 .edge.relay { stroke: var(--warn); opacity: .6; }
+.edge.idle { stroke: var(--muted); opacity: .35; }
 .relay { cursor: default; }
 .relay-box { fill: var(--warn-soft); stroke: var(--warn); stroke-width: 1.3; }
 .relay-name {
@@ -417,6 +437,7 @@ const relayedCount = computed(() => online.value.length - directCount.value)
 .peer.grabbed .peer-dot { stroke-width: 2.2; }
 .peer-dot { fill: var(--surface); stroke: var(--ok); stroke-width: 1.4; }
 .peer.relayed .peer-dot { stroke: var(--warn); stroke-dasharray: 3 2; }
+.peer.idle .peer-dot { stroke: var(--muted); stroke-dasharray: 2 2; }
 .peer.more .peer-dot { fill: var(--surface-3); stroke: var(--line); }
 .peer:hover .peer-dot { fill: var(--brand-soft); }
 .peer-initial { font-size: 10px; fill: var(--text); font-weight: 600; }
@@ -429,6 +450,7 @@ const relayedCount = computed(() => online.value.length - directCount.value)
 .topo-legend .ln { display: inline-block; width: 16px; height: 0; margin-right: 5px; vertical-align: middle; }
 .ln.direct { border-top: 1.4px solid var(--ok); }
 .ln.relay { border-top: 1.4px dashed var(--warn); }
+.ln.idle { border-top: 1.4px dotted var(--muted); opacity: .7; }
 .topo-legend .ln.derp {
   width: 7px; height: 7px; margin-right: 7px;
   border: 1.3px solid var(--warn); background: var(--warn-soft);

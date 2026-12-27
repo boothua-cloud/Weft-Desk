@@ -14,7 +14,9 @@ export type NetChange = {
 
 function pathOf(p: PeerInfo): string {
   if (!p.online) return ''
-  return p.curAddr ? 'direct' : 'relay:' + (p.relay ?? '')
+  if (p.curAddr) return 'direct'
+  // 在线但没流量、也没直连地址：路径还没建立，不算切到中继
+  return p.active ? 'relay:' + (p.relay ?? '') : ''
 }
 
 function names(list: string[]): string {

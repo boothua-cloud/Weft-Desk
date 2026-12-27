@@ -631,8 +631,15 @@ func printStatus(st node.Status) {
 			mark = "在线"
 		}
 		via := p.Direct
-		if via == "" && p.Relay != "" {
-			via = "中继 " + p.Relay
+		if via == "" {
+			switch {
+			case p.Active && p.Relay != "":
+				via = "中继 " + p.Relay
+			case p.Active:
+				via = "中继"
+			case p.Online:
+				via = "未连接"
+			}
 		}
 		// 协议只给「抗量子加密」这种需要知道的打标，标准加密不用占字
 		if p.Protocol == "wg-v1-ts-pqh-v1" {

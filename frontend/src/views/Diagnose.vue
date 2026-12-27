@@ -6,6 +6,7 @@ import LatencyChart from '../components/LatencyChart.vue'
 import Topology from '../components/Topology.vue'
 import { t } from '../i18n'
 import { isPinned, togglePin } from '../pins'
+import { peerPath } from '../peerpath'
 
 const props = defineProps<{ state: State | null }>()
 const emit = defineEmits(['notify', 'navigate'])
@@ -90,17 +91,19 @@ watch(
 // 说「三分之一走中继」是错的。
 const relayStats = computed(() => {
   const list = peers.value.filter((p) => p.online)
-  const direct = list.filter((p) => p.curAddr).length
-  const relayed = list.filter((p) => !p.curAddr)
+  const direct = list.filter((p) => peerPath(p) === 'direct').length
+  const relayed = list.filter((p) => peerPath(p) === 'relay')
+  const idle = list.filter((p) => peerPath(p) === 'idle').length
   let all = 0
   let via = 0
   for (const p of list) {
     const n = (p.rxBytes || 0) + (p.txBytes || 0)
     all += n
-    if (!p.curAddr) via += n
+    // 只算此刻真的在走中继的：没流量的设备不算中继流量
+    if (peerPath(p) === 'relay') via += n
   }
   const relays = [...new Set(relayed.map((p) => p.relay).filter(Boolean))]
-  return { direct, relayed: relayed.length, pct: all > 0 ? (via / all) * 100 : 0, relays }
+  return { direct, relayed: relayed.length, idle, total: list.length, pct: all > 0 ? (via / all) * 100 : 0, relays }
 })
 
 function fmtRate(v?: number): string {
@@ -133,7 +136,10 @@ const summary = computed(() => {
 })
 
 function pathOf(p: PeerInfo): string {
-  return p.curAddr ? t('直连') : 'DERP'
+  const kind = peerPath(p)
+  if (kind === 'direct') return t('直连')
+  if (kind === 'relay') return 'DERP'
+  return t('未连接')
 }
 
 // 握手方式：wg-v1-ts-pqh-v1 用抗量子混合算法（界面写「抗量子加密」），wg-v1 是普通算法（「标准加密」）。
@@ -193,9 +199,15 @@ async function loadPorts() {
 const AUTO_MS = 10000
 let autoTimer: number | undefined
 let autoBusy = false
+// 让后端对还没直连的在线设备探一次，打通后下一轮 state 会显示直连；后端有节流
+function probePaths() {
+  if (!props.state?.connected) return
+  void api.probePaths().catch(() => {})
+}
 async function autoRefresh() {
   if (autoBusy || selfBusy.value || document.visibilityState !== 'visible') return
   autoBusy = true
+  probePaths()
   try {
     const [s, p] = await Promise.all([
       api.selfCheck(),
@@ -385,6 +397,7 @@ async function copyAll() {
 onMounted(() => {
   runSelf()
   loadPorts()
+  probePaths()
   autoTimer = window.setInterval(autoRefresh, AUTO_MS)
 })
 
@@ -394,6 +407,7 @@ watch(
   (c) => {
     runSelf()
     loadPorts()
+    if (c) probePaths()
     // 断线之后采样只会是一条全红，停掉；重连后由用户自己再点
     if (!c) stopWatch()
   },
@@ -546,6 +560,7 @@ watch(reloadTick, () => {
           </div>
           <div class="row" style="gap:12px;font-size:10.5px">
             <span class="faint">{{ t('直连 {n} 台', { n: relayStats.direct }) }}</span>
+            <span v-if="relayStats.idle" class="faint">{{ t('未连接 {n} 台', { n: relayStats.idle }) }}</span>
             <span :class="relayStats.pct > 50 ? 'bad' : 'faint'">
               {{ t('中继占 {p}% 流量', { p: Math.round(relayStats.pct) }) }}
             </span>
@@ -565,7 +580,7 @@ watch(reloadTick, () => {
           <div class="row" style="gap:9px">
             <span class="self-title">{{ t('中继使用') }}</span>
             <span class="tag" :class="relayStats.pct > 50 ? 'amber' : ''">
-              {{ t('{a} / {b} 台走中继', { a: relayStats.relayed, b: relayStats.direct + relayStats.relayed }) }}
+              {{ t('{a} / {b} 台走中继', { a: relayStats.relayed, b: relayStats.total }) }}
             </span>
           </div>
           <span class="faint" style="font-size:10.5px">{{ t('按字节算，传大文件的那台会拉高占比') }}</span>
@@ -606,8 +621,8 @@ watch(reloadTick, () => {
             </div>
           </div>
           <div v-if="p.online" class="peer-path">
-            <span class="path-pill" :class="p.curAddr ? 'direct' : 'relay'">{{ pathOf(p) }}</span>
-            <span v-if="p.relay && !p.curAddr" class="faint relay-note">{{ p.relay }}</span>
+            <span class="path-pill" :class="peerPath(p)">{{ pathOf(p) }}</span>
+            <span v-if="p.relay && peerPath(p) === 'relay'" class="faint relay-note">{{ p.relay }}</span>
           </div>
           <div class="row" style="flex:none;gap:6px">
             <!-- 曲线是持续采样，跟「检查」分开：检查只回答现在通不通，

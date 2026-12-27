@@ -78,6 +78,8 @@ type systemTUNEngine struct {
 	// peerCache 是最近一次成功读到的对端列表。Status 偶尔超时或报错，
 	// 有了它就不用把整列设备清空再等三秒长回来。
 	peerCache []model.PeerInfo
+	// prober 管按需探测的节流与并发（见 probe.go）。
+	prober *pathProber
 	// authRetried 记录这一轮连接是否已经用 Auth Key 强制重登录过一次，
 	// 免得 Auth Key 本身失效时在「重试」和「等授权」之间打转。
 	authRetried bool
@@ -85,10 +87,12 @@ type systemTUNEngine struct {
 
 func newSystemTUNEngine() *systemTUNEngine {
 	// system 模式下出站走系统栈（已被 TUN 接管），这里不再经 netstack。
-	return &systemTUNEngine{}
+	return &systemTUNEngine{prober: newPathProber()}
 }
 
-func newSystemTUNEngineLegacy() *systemTUNEngine { return &systemTUNEngine{} }
+func newSystemTUNEngineLegacy() *systemTUNEngine {
+	return &systemTUNEngine{prober: newPathProber()}
+}
 
 // LastError 返回最近一次启动失败或路由配置失败的原因。
 // syncBindPolicy 决定出站连接要不要绑在默认网卡上。
@@ -300,7 +304,7 @@ func readPeers(srv *tsnet.Server) ([]model.PeerInfo, error) {
 		out = append(out, model.PeerInfo{
 			Name: p.HostName, IP: ip, OS: p.OS,
 			Online: p.Online, LastSeen: last, Routes: routes, Allowed: allowed,
-			Relay: RelayLabel(p.Relay), CurAddr: p.CurAddr,
+			Relay: RelayLabel(p.Relay), CurAddr: p.CurAddr, Active: p.Active,
 			ExitNodeOption: p.ExitNodeOption, ExitNode: p.ExitNode,
 			RxBytes: p.RxBytes, TxBytes: p.TxBytes, HandshakeSec: hs,
 			Protocol: p.Protocol, LastProtocol: p.LastProtocol,
@@ -460,6 +464,9 @@ func (e *systemTUNEngine) up(c model.Config, forceLogin bool) error {
 		e.authRetried = false
 	}
 	e.cfg = c
+	if e.prober != nil {
+		e.prober.reset()
+	}
 	e.mu.Unlock()
 	defer func() {
 		e.mu.Lock()
@@ -1309,7 +1316,11 @@ func (e *systemTUNEngine) Down() error {
 	e.routes, e.skipped, e.since = nil, nil, time.Time{}
 	e.peerCache = nil
 	e.selfTUN = ""
+	prober := e.prober
 	e.mu.Unlock()
+	if prober != nil {
+		prober.reset()
+	}
 
 	if subnet != nil {
 		subnet.Disable() // 先撤 NAT，再关网卡，别留指向已消失接口的规则

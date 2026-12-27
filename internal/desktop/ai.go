@@ -448,7 +448,7 @@ func aiToolDefs() []ai.Tool {
 			Type: "function",
 			Function: ai.FunctionDef{
 				Name:        "list_devices",
-				Description: "列出全部可管的机器：名称、地址、系统、在线状态、连接方式（直连或中继）、能不能执行命令、累计流量与最近握手。隧道里的设备和终端工具里登记的主机在同一张表里，不分网络归属。任何涉及『有哪些设备』『谁在线』『谁在走中继』的问题都先用它。",
+				Description: "列出全部可管的机器：名称、地址、系统、在线状态、连接方式（直连、中继或未连接）、能不能执行命令、累计流量与最近握手。隧道里的设备和终端工具里登记的主机在同一张表里，不分网络归属。任何涉及『有哪些设备』『谁在线』『谁在走中继』的问题都先用它。",
 				Parameters:  map[string]any{"type": "object", "properties": map[string]any{}},
 			},
 		},
@@ -907,9 +907,11 @@ func (s *WeftService) toolListDevices() toolOutcome {
 		if p.Online {
 			online++
 		}
-		link := "中继"
+		link := "未连接"
 		if p.CurAddr != "" {
 			link = "直连"
+		} else if p.Active {
+			link = "中继"
 		}
 		// 同一个地址在终端列表里也登记过：并到那一行，别让一台机器出现两次
 		if r, ok := byAddr[strings.ToLower(p.IP)]; ok {
@@ -984,9 +986,11 @@ func (s *WeftService) toolDeviceDetail(q string) toolOutcome {
 	p := t.Peer
 	var b strings.Builder
 	fmt.Fprintf(&b, "name: %s\nip: %s\nos: %s\nonline: %t\n", p.Name, p.IP, p.OS, p.Online)
-	path := "DERP 中继"
+	path := "未连接（还没流量，也没打通直连）"
 	if p.CurAddr != "" {
 		path = "直连 " + p.CurAddr
+	} else if p.Active {
+		path = "DERP 中继（正在走中继）"
 	}
 	fmt.Fprintf(&b, "path: %s\n", path)
 	fmt.Fprintf(&b, "relay: %s\n", orDash(p.Relay))
@@ -1058,9 +1062,11 @@ func (s *WeftService) sshHostDetail(h model.SshHost) toolOutcome {
 	}
 	// 同一个地址在 tailnet 里也有对应设备时，把那边看到的状态带上
 	if p, ok := s.findPeer(h.Host); ok {
-		path := "中继"
+		path := "未连接"
 		if p.CurAddr != "" {
 			path = "直连"
+		} else if p.Active {
+			path = "中继"
 		}
 		fmt.Fprintf(&b, "\ntailnet 里对应 %s：online=%t path=%s handshake=%s\n",
 			p.Name, p.Online, path, handshakeText(p.HandshakeSec))

@@ -7,6 +7,7 @@ import { reloadTick } from '../bus'
 import { useEsc } from '../esc'
 import { duration, joinList, t } from '../i18n'
 import { serverFeatures } from '../serverFeatures'
+import { peerPath } from '../peerpath'
 
 const props = defineProps<{ state: State | null }>()
 // 待批准、节点检查、客户端过旧这些提示只有 headscale 0.30+ 才有这些字段
@@ -33,9 +34,10 @@ const peers = computed(() => props.state?.peers ?? [])
 const hasAPIKey = computed(() => !!props.state?.hasApiKey)
 const online = computed(() => peers.value.filter(p => p.online).length)
 const total = computed(() => peers.value.length)
-// 在线的走直连还是中继，一眼能看出链路好不好。curAddr 空就是全靠 DERP
-const directCount = computed(() => peers.value.filter(p => p.online && p.curAddr).length)
-const relayCount = computed(() => peers.value.filter(p => p.online && !p.curAddr).length)
+// 在线的走直连、正在走中继，还是还没建路径（没流量时不能算成中继）
+const directCount = computed(() => peers.value.filter(p => p.online && peerPath(p) === 'direct').length)
+const relayCount = computed(() => peers.value.filter(p => p.online && peerPath(p) === 'relay').length)
+const idleCount = computed(() => peers.value.filter(p => p.online && peerPath(p) === 'idle').length)
 // 在线排前面，离线的按名字排，免得每次刷新顺序都在跳
 const peerList = computed(() =>
   [...peers.value].sort((a, b) => {
@@ -562,7 +564,11 @@ async function fetchAuth() {
         </div>
         <div class="stat-num">{{ online }}<span style="font-size:13px;color:var(--faint);font-weight:400"> / {{ total }}</span></div>
         <div class="stat-sub">
-          <template v-if="online">{{ t('直连 {n} · 中继 {m}', { n: directCount, m: relayCount }) }}</template>
+          <template v-if="online">
+            {{ idleCount
+              ? t('直连 {n} · 中继 {m} · 未连接 {k}', { n: directCount, m: relayCount, k: idleCount })
+              : t('直连 {n} · 中继 {m}', { n: directCount, m: relayCount }) }}
+          </template>
           <template v-else-if="total">{{ t('全部离线') }}</template>
           <template v-else>{{ t('还没有其他设备') }}</template>
         </div>
@@ -637,8 +643,8 @@ async function fetchAuth() {
               <b>{{ p.name || p.ip }}</b>
               <small>{{ p.ip }}<template v-if="p.os"> · {{ p.os }}</template></small>
             </div>
-            <span v-if="p.online" class="path-pill" :class="p.curAddr ? 'direct' : 'relay'">
-              {{ p.curAddr ? t('直连') : t('中继') }}
+            <span v-if="p.online" class="path-pill" :class="peerPath(p)">
+              {{ peerPath(p) === 'direct' ? t('直连') : peerPath(p) === 'relay' ? t('中继') : t('未连接') }}
             </span>
             <span v-else class="faint" style="font-size:10.5px">{{ p.lastSeen || t('离线') }}</span>
           </div>

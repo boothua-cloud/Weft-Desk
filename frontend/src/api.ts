@@ -43,6 +43,8 @@ export interface Capabilities {
 export interface PeerInfo {
   name: string; ip: string; os: string; online: boolean
   lastSeen: string; routes: string; allowed: string; relay: string; curAddr: string
+  // 最近真的对过流量；没有 curAddr 时只有它为真才算「正在走中继」
+  active?: boolean
   // 对端能否当出口节点（它对 0.0.0.0/0 的通告被服务端批准了），
   // 以及本机是不是正在借它的道出去
   exitNodeOption?: boolean; exitNode?: boolean
@@ -746,6 +748,8 @@ export const api = {
   peerPorts: () => parse<PeerPort[]>((WeftService as any).PeerPorts()),
   // 单次 disco 探测，给延迟曲线用。失败也走返回值（ms = -1），不抛错
   pingPeer: (ip: string) => parse<PingSample>((WeftService as any).PingPeer(ip)),
+  // 给还没打通直连的在线设备各发一次轻量探测（后台跑、有节流，不保持连接）
+  probePaths: (): Promise<void> => (WeftService as any).ProbePaths(),
   // 累计收发字节，给总览页的流量曲线做差分
   traffic: () => parse<TrafficTotals>((WeftService as any).Traffic()),
   // 本地名字解析：开关会真的去改 /etc/hosts（要内核），失败会抛错

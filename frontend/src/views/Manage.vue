@@ -8,6 +8,7 @@ import { useConfirm } from '../confirm'
 import { reloadTick, pendingDeviceQuery } from '../bus'
 import { joinList, t } from '../i18n'
 import { serverFeatures } from '../serverFeatures'
+import { peerPath } from '../peerpath'
 
 // bare：放进设置里时，页签由外面那排统一给，这里不再自己画一遍
 const props = defineProps<{ tab: string; state: State | null; bare?: boolean }>()
@@ -66,13 +67,14 @@ const memberOptions = computed(() => [{ value: '', label: t('全部成员') }].c
 const dayOptions = [1, 7, 30, 90, 180, 365].map((d) => ({ value: d, label: d + t(' 天') }))
 
 const canCreateUser = computed(() => props.state?.capabilities?.canCreateUser !== false)
-// headscale 只给节点元数据，直连还是中继得问本机 tsnet 的对端信息
+// headscale 只给节点元数据，直连、中继还是没建路径得问本机 tsnet 的对端信息
 function connKind(d: Device) {
   const peers = props.state?.peers ?? []
   const hit = peers.find(p => p.ip === d.ip || (d.ips ?? []).includes(p.ip))
   if (!hit) return ''
-  if (hit.curAddr) return t('直连')
-  return hit.relay ? t('中继') : ''
+  if (peerPath(hit) === 'direct') return t('直连')
+  if (peerPath(hit) === 'relay') return hit.relay ? t('中继') : ''
+  return ''
 }
 
 const deviceStat = computed(() => {

@@ -619,6 +619,15 @@ export function PreviewSync(target: string, token: string, scopes: string[] | nu
 }
 
 /**
+ * ProbePaths 让引擎对还没打通直连的在线设备各发一次按需探测（后台跑、有节流）。
+ * 界面在打开总览或连接诊断、刚连上、换了网络时调一下，不用等它返回；
+ * 探通后路径会在下一次状态刷新里变成直连。
+ */
+export function ProbePaths(): $CancellablePromise<void> {
+    return $Call.ByID(4196582871);
+}
+
+/**
  * ProfilesView 返回服务端列表和当前激活项，前端用来做切换器。
  */
 export function ProfilesView(): $CancellablePromise<string> {

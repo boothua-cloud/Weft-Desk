@@ -36,6 +36,7 @@ type Peer struct {
 	Same     bool   `json:"same,omitempty"`
 	Relay    string `json:"relay,omitempty"`
 	Direct   string `json:"direct,omitempty"`
+	Active   bool   `json:"active,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 }
 
@@ -334,7 +335,7 @@ func (r *Runner) Status() Status {
 			st.Peers = append(st.Peers, Peer{
 				Name: p.Name, IP: p.IP, Online: p.Online,
 				Same:  self != "" && users[p.IP] == self,
-				Relay: p.Relay, Direct: p.CurAddr, Protocol: proto,
+				Relay: p.Relay, Direct: p.CurAddr, Active: p.Active, Protocol: proto,
 			})
 		}
 		sort.Slice(st.Peers, func(i, j int) bool { return st.Peers[i].Name < st.Peers[j].Name })

@@ -535,6 +535,34 @@ function announceNetwork(prev: State, next: State) {
   netToldAt = now
   notify(changes.map((c) => c.text).join('；'))
 }
+// 按需探测直连路径：打开总览、刚连上或换了网络时让后端探一遍还没直连的设备。
+// 不做长连也不定时保活，每台 30 秒最多一次，节流与并发上限都在后端。
+let probeWasUp = false
+let probeIPs = ''
+let lastProbeAt = 0
+function requestProbe(force = false) {
+  const now = Date.now()
+  if (!force && now - lastProbeAt < 15000) return
+  lastProbeAt = now
+  void api.probePaths().catch(() => {})
+}
+function maybeProbe(next: State) {
+  if (!next?.connected) { probeWasUp = false; probeIPs = ''; return }
+  const ips = (next.localIPs ?? []).join(',')
+  const cameUp = !probeWasUp
+  const netChanged = !!probeIPs && ips !== probeIPs
+  probeWasUp = true
+  probeIPs = ips
+  if (cameUp || netChanged) {
+    // 刚连上或换网：立刻探一次（3 秒内不重复），之后靠总览的定期探测
+    if (Date.now() - lastProbeAt >= 3000) requestProbe(true)
+    return
+  }
+  if (page.value === 'overview' && Date.now() - lastProbeAt >= 15000) requestProbe(true)
+}
+watch(page, (p) => {
+  if (p === 'overview' && state.value?.connected) requestProbe(true)
+})
 async function refresh() {
   try {
     const next = await api.state()
@@ -542,6 +570,7 @@ async function refresh() {
     state.value = next
     if (next?.platform) setPlatform(next.platform)
     if (prev) announceNetwork(prev, next)
+    maybeProbe(next)
   } catch (e: any) { notify(t('读取状态失败：{e}', { e: e?.message ?? e })) }
 }
 const spinning = ref(false)

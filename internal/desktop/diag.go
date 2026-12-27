@@ -173,6 +173,25 @@ type PingSample struct {
 	Err string  `json:"err"`
 }
 
+// ProbePaths 让引擎对还没打通直连的在线设备各发一次按需探测（后台跑、有节流）。
+// 界面在打开总览或连接诊断、刚连上、换了网络时调一下，不用等它返回；
+// 探通后路径会在下一次状态刷新里变成直连。
+func (s *WeftService) ProbePaths(ctx context.Context) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng == nil {
+		return nil
+	}
+	if p, ok := eng.(interface{ ProbePeers() }); ok {
+		p.ProbePeers()
+	}
+	return nil
+}
+
 // PingPeer 采一个点，永远不返回 error。
 //
 // 探测失败本身就是曲线的一部分（丢包），如果这里抛错，前端得在 catch 里
