@@ -59,6 +59,11 @@ type WeftService struct {
 	autoPending bool
 	// keyProbe 是「服务端认不认这把管理 Key」的最近一次结论。
 	keyProbe keyProbe
+	// verCP / verAt / verBusy 是当前服务端版本号的查询状态：版本接口公开、
+	// 不需要管理 Key，切服务端后 cap 被清空，下一轮状态轮询会重新拉。
+	verCP   controlplane.ControlPlane
+	verAt   time.Time
+	verBusy bool
 	// upd 是自动更新的运行态（框架的 Updater + 最近一次检查结果）。
 	upd *update.Manager
 	// syncSrv 是应用书签同步的 tailnet 监听，只在开关打开时存在。

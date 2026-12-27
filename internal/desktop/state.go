@@ -91,7 +91,42 @@ func (s *WeftService) GetState(ctx context.Context) (string, error) {
 	s.fillNameSync(&st)
 	// 顺手在后台确认一下这把钥匙服务端认不认（只在没结论时才发请求）
 	s.ensureAPIKeyProbe()
+	s.ensureServerVersion()
 	return toJSON(st)
+}
+
+// ensureServerVersion 在后台问一次服务端版本，填进 state.capabilities.version。
+// 版本接口是公开的，没配管理 Key 也能显示；切服务端时 cap 会被重置，
+// 下一轮轮询按新的 cp 再问一次。失败 30 秒后再试，避免服务端不可达时狂发请求。
+func (s *WeftService) ensureServerVersion() {
+	s.mu.Lock()
+	cp := s.cp
+	if cp == nil || s.verBusy || s.cap.Version != "" {
+		s.mu.Unlock()
+		return
+	}
+	if s.verCP == cp && !s.verAt.IsZero() && time.Since(s.verAt) < 30*time.Second {
+		s.mu.Unlock()
+		return
+	}
+	s.verBusy = true
+	s.verCP = cp
+	s.verAt = time.Now()
+	s.mu.Unlock()
+	go func() {
+		// Probe 先读公开的 /version，再验管理 Key；这里只要版本，
+		// 没 Key 或 Key 不认时返回的 err 忽略即可。
+		cap, _ := cp.Probe()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.verBusy = false
+		if s.cp != cp {
+			return // 问的过程中切了服务端，结论作废
+		}
+		if v := strings.TrimSpace(cap.Version); v != "" && v != "未知版本" {
+			s.cap.Version = v
+		}
+	}()
 }
 
 // apiKeyStatus 回答「该不该显示服务端管理入口」，顺便给出不该显示的原因。

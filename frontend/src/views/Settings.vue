@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import EgressPane from '../components/EgressPane.vue'
 import { api, type Config, type HelperStatus, type State } from '../api'
@@ -32,6 +32,13 @@ const helperBusy = ref(false)
 type ProfileRow = { id: string; name: string; baseURL: string; hostname?: string }
 const profiles = ref<ProfileRow[]>([])
 const activeProfileID = ref('')
+// 当前服务端的 headscale 版本，后端探测填进 state.capabilities.version；
+// 还没探测到或读不到时是空串（后端会写「未知版本」占位），界面不显示
+const serverVersion = computed(() => {
+  const v = (props.state?.capabilities?.version || '').trim()
+  if (!v || v === '未知版本') return ''
+  return v.startsWith('v') ? v : 'v' + v
+})
 const newProfileName = ref('')
 const switching = ref('')
 // 行内重命名：点「重命名」把名字变成输入框，回车保存、Esc 取消
@@ -249,6 +256,9 @@ async function uninstallHelper() {
             <b style="font-size:12px">{{ p.name }}</b>
           </template>
           <div class="faint mono" style="font-size:10.5px;margin-top:2px">{{ p.baseURL || t('未填地址') }}</div>
+          <div v-if="p.id === activeProfileID && serverVersion" class="faint" style="font-size:10.5px;margin-top:2px">
+            Headscale <span class="mono">{{ serverVersion }}</span>
+          </div>
         </div>
         <div class="row" style="flex:none">
           <span v-if="p.id === activeProfileID" class="tag green" style="margin:0">{{ t('当前') }}</span>
