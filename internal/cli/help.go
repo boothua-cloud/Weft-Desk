@@ -65,7 +65,8 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 		return `用法：weft status [--json] [--config 路径]
 
 看隧道状态、本机 100.x 地址、在线设备、端口转发、收文件情况。
-  --json   输出原始 JSON，给脚本用
+没配 Auth Key 在等浏览器授权时，会直接列出授权地址。
+  --json   输出原始 JSON，给脚本用（含 loginURL 字段）
 需要 root。
 `
 	case "wait":
@@ -74,6 +75,7 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 轮询到隧道连上（拿到 100.x 地址且没有报错）才退出，适合开机脚本。
   --timeout 秒   最多等多久，默认 60；也可以写 30s / 2m
   --json         连上后输出一帧 status 原始 JSON
+等待期间若需要浏览器授权，会把授权地址打在终端里。
 没连上或超时会非零退出并说明原因。需要 root。
 `
 	case "ip":
@@ -89,7 +91,8 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 
 写配置（默认 /etc/weft/config.json）。
   --control URL            headscale 服务端地址，必填，如 https://head.example.com
-  --authkey KEY            Auth Key（headscale 上生成，以后不用交互授权）
+  --authkey KEY            Auth Key（headscale 上生成，以后不用交互授权）；
+                          不填的话服务启动后跑 weft up 会给出授权链接并等授权完成
   --apikey KEY             API Key
   --hostname 名字          节点名，默认用本机主机名
   --advertise-routes 网段  当子网网关：通告给 tailnet 的网段，多个用逗号分隔
@@ -99,9 +102,14 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 需要 root。
 `
 	case "up":
-		return `用法：weft up [--config 路径]
+		return `用法：weft up [--no-wait] [--timeout 秒] [--json] [--config 路径]
 
-连接隧道（启动 serve 时默认就会连，断开后用这条重新连）。需要 root。
+连接隧道并等到连上再退出（启动 serve 时默认就会连，断开后用这条重新连）。
+没配 Auth Key 时会把浏览器授权地址直接打在终端里，授权后自动连上、命令自动退出。
+  --no-wait       只触发连接，不等结果
+  --timeout 秒    最多等多久，默认一直等到连上或失败；也可以写 30s / 2m
+  --json          连上后输出 status 原始 JSON
+需要 root。
 `
 	case "down":
 		return `用法：weft down [--config 路径]

@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +124,7 @@ func TestPrintStatusDistinguishesConnecting(t *testing.T) {
 	}{
 		{node.Status{Running: true, SelfIP: "100.64.0.7", Hostname: "a"}, "已连接"},
 		{node.Status{Running: true, Hostname: "a"}, "正在连接"},
+		{node.Status{Running: true, Hostname: "a", Error: "连不上服务端"}, "连接失败"},
 		{node.Status{Hostname: "a"}, "未连接"},
 	}
 	for _, c := range cases {
@@ -196,5 +201,94 @@ func TestNeedsRoot(t *testing.T) {
 	}
 	if !strings.Contains(rootHint("login"), "sudo weft login") {
 		t.Errorf("提示里应给出可以直接复制的命令，实际：%s", rootHint("login"))
+	}
+}
+
+// 等浏览器授权时，`weft status` 要把授权地址摆在明面上，状态写「等待授权」，
+// 不再只能去 systemctl status 的日志里翻。
+func TestPrintStatusShowsLoginURL(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := out
+	out = w
+	printStatus(node.Status{Running: true, Hostname: "box", LoginURL: "https://head.example.com/register/abc"})
+	_ = w.Close()
+	out = old
+	raw, _ := io.ReadAll(r)
+	_ = r.Close()
+	text := string(raw)
+	for _, want := range []string{"等待授权", "https://head.example.com/register/abc"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("输出缺少 %q：%s", want, text)
+		}
+	}
+}
+
+// 没配 Auth Key 时等授权：链接出现要通知一次，授权完成自动返回连上。
+func TestWaitConnectedNotifiesLoginAndReturns(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	tokenPath := filepath.Join(dir, "control.token")
+	if err := os.WriteFile(tokenPath, []byte("tok-1234567890abcdef\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	const link = "https://head.example.com/register/abc"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok-1234567890abcdef" {
+			t.Errorf("鉴权头不对：%q", r.Header.Get("Authorization"))
+		}
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			_ = json.NewEncoder(w).Encode(node.Status{Running: true, Hostname: "box", LoginURL: link})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(node.Status{Running: true, Hostname: "box", SelfIP: "100.64.0.9"})
+	}))
+	defer srv.Close()
+	if err := (&node.Config{Control: "https://head.example.com", Listen: strings.TrimPrefix(srv.URL, "http://")}).Save(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+
+	var shown []string
+	st, raw, err := waitConnected(cfgPath, 10*time.Second, true, func(u string) { shown = append(shown, u) })
+	if err != nil {
+		t.Fatalf("应该等到连上：%v", err)
+	}
+	if st.SelfIP != "100.64.0.9" || !strings.Contains(string(raw), "100.64.0.9") {
+		t.Fatalf("返回的状态不对：%+v / %s", st, raw)
+	}
+	if len(shown) != 1 || shown[0] != link {
+		t.Fatalf("授权链接应通知一次：%v", shown)
+	}
+	if calls != 2 {
+		t.Fatalf("应该轮询到第二次连上，实际调用 %d 次", calls)
+	}
+}
+
+// 连接明确失败（没有在等授权）时立刻返回错误，不要干等到超时。
+func TestWaitConnectedFailsFastOnError(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(filepath.Join(dir, "control.token"), []byte("tok-1234567890abcdef\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(node.Status{Running: true, Hostname: "box", Error: "连不上服务端"})
+	}))
+	defer srv.Close()
+	if err := (&node.Config{Control: "https://head.example.com", Listen: strings.TrimPrefix(srv.URL, "http://")}).Save(cfgPath); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, _, err := waitConnected(cfgPath, 10*time.Second, true, nil)
+	if err == nil || !strings.Contains(err.Error(), "连不上服务端") {
+		t.Fatalf("应返回状态里的错误，实际：%v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("不该等到超时：%v", time.Since(start))
 	}
 }

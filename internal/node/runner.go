@@ -56,10 +56,13 @@ type Status struct {
 	FileXfer   bool                `json:"fileXfer"`
 	// XferListen 是接收端的真实状态：配置开着但隧道没连时这里是 false，
 	// 别让「收文件 开」看起来像别的设备已经能发进来
-	XferListen bool   `json:"xferListen"`
-	XferPort   int    `json:"xferPort,omitempty"`
-	Error      string `json:"error,omitempty"`
-	Received   int    `json:"received"`
+	XferListen bool `json:"xferListen"`
+	XferPort   int  `json:"xferPort,omitempty"`
+	// LoginURL 是需要浏览器授权时引擎给出的地址。没配 Auth Key 的服务器
+	// 只能从日志里翻，这里带出来给 `weft status` / `weft up` 直接展示。
+	LoginURL string `json:"loginURL,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Received int    `json:"received"`
 }
 
 // Runner 是一个进程里唯一的那套东西。
@@ -277,6 +280,14 @@ func (r *Runner) Status() Status {
 		// 还没连上时也把将要用的名字报出来，`weft status` 才有东西可看
 		host = r.cfg.NodeName()
 	}
+	// 引擎在后台放弃重试（地址写错、一直连不上）时错误只记在引擎里，
+	// 以前只有 Up() 当场失败才会进 r.lastErr，`weft status` / `weft up`
+	// 都看不到原因，只能干等。没拿到地址时把引擎的错误也带出来。
+	if lastErr == "" && ip == "" {
+		if le, ok := r.eng.(interface{ LastError() string }); ok {
+			lastErr = le.LastError()
+		}
+	}
 	st := Status{
 		Version:    appinfo.Version,
 		Running:    running,
@@ -289,6 +300,7 @@ func (r *Runner) Status() Status {
 		Forwards:   forwards,
 		SocksPort:  r.cfg.SocksPort,
 		FileXfer:   r.cfg.fileXferOn(),
+		LoginURL:   r.eng.LoginURL(),
 		Error:      lastErr,
 		Received:   r.rec.count(),
 	}

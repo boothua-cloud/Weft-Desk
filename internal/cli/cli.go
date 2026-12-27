@@ -154,7 +154,8 @@ const usageBody = `用法：weft <命令> [参数]
   routes                看当前通告了哪些子网
   routes set 网段        重设通告网段（--clear 清空）
   routes add / rm 网段   加一段 / 删一段
-  up / down             连上 / 断开
+  up [--no-wait]        连上并等连上再退出（没 Auth Key 时会给出浏览器授权链接）
+  down                  断开
   forward list          列出端口转发
   forward add --target IP --port N [--local N] [--name 名字]
   forward rm <id>       删一条
@@ -341,7 +342,7 @@ func cmdLogin(args []string) error {
 		fmt.Fprintf(out, "通告网段：%s（服务端批准后对端才能用）\n", strings.Join(cfg.AdvertiseRoutes, "、"))
 	}
 	if cfg.AuthKey == "" {
-		fmt.Fprintln(out, "没有 Auth Key，首次连接会需要交互式授权（headscale 上生成一把再 --authkey 更省事）")
+		fmt.Fprintln(out, "没有 Auth Key，首次连接要在浏览器里授权；服务启动后跑 weft up（或 weft status）会直接给出授权链接，授权后自动连上")
 	}
 	// 提示要跟实际装法对上：包安装的 unit 读的就是 /etc/weft/config.json，
 	// 用户自己的配置在 ~/.config/weft 下时，systemctl 拉起的服务看不到它
@@ -441,45 +442,80 @@ func cmdWait(args []string) error {
 			return fmt.Errorf("不认识的参数：%s", g.rest[i])
 		}
 	}
-	deadline := time.Now().Add(timeout)
+	st, raw, err := waitConnected(g.config, timeout, false, func(u string) {
+		if !g.json {
+			printAuthLink(out, u)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+	} else {
+		fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+	}
+	return nil
+}
+
+// printAuthLink 把授权地址单独占一块打出来，别混在状态行里。
+func printAuthLink(w io.Writer, link string) {
+	fmt.Fprintf(w, "\n要在浏览器里完成授权，打开下面地址：\n\n    %s\n\n授权完成后节点会自动连上。\n\n", link)
+}
+
+// waitConnected 轮询控制接口直到隧道连上（拿到 100.x 且没有报错）。
+// 等授权期间只要服务端给出登录链接就通过 onLogin 通知一次（链接变了会再通知）。
+// timeout <= 0 表示一直等；failOnErr 为真时状态里出现错误就立刻返回。
+func waitConnected(cfgPath string, timeout time.Duration, failOnErr bool, onLogin func(string)) (node.Status, []byte, error) {
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
 	var last node.Status
+	var lastRaw []byte
 	var lastErr error
+	seen := ""
 	for {
-		raw, err := call(g.config, http.MethodGet, "/v1/status", nil)
+		raw, err := call(cfgPath, http.MethodGet, "/v1/status", nil)
 		if err == nil {
 			var st node.Status
 			if json.Unmarshal(raw, &st) == nil {
-				last = st
-				lastErr = nil
-				if st.Running && st.SelfIP != "" && st.Error == "" {
-					if g.json {
-						fmt.Fprintln(out, string(raw))
-					} else {
-						fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+				last, lastRaw, lastErr = st, raw, nil
+				if st.LoginURL != "" && st.LoginURL != seen {
+					seen = st.LoginURL
+					if onLogin != nil {
+						onLogin(seen)
 					}
-					return nil
+				}
+				if st.Running && st.SelfIP != "" && st.Error == "" {
+					return st, raw, nil
+				}
+				if failOnErr && st.Error != "" && st.LoginURL == "" {
+					return st, raw, fmt.Errorf("%s", st.Error)
 				}
 			}
 		} else {
 			lastErr = err
 			// 配置都没有，等多久都没用
 			if strings.Contains(err.Error(), "还没配置过") {
-				return err
+				return last, lastRaw, err
 			}
 		}
-		if !time.Now().Before(deadline) {
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
 			why := "隧道未连接"
 			switch {
 			case lastErr != nil:
 				why = lastErr.Error()
 			case last.Error != "":
 				why = last.Error
+			case last.LoginURL != "":
+				why = "还没在浏览器里完成授权"
 			case last.Running && last.SelfIP == "":
 				why = "还没从服务端拿到地址"
 			case !last.Running:
 				why = "serve 进程没在运行"
 			}
-			return fmt.Errorf("等了 %s 还没连上：%s", timeout, why)
+			return last, lastRaw, fmt.Errorf("等了 %s 还没连上：%s", timeout, why)
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -551,6 +587,10 @@ func printStatus(st node.Status) {
 	switch {
 	case st.Running && st.SelfIP != "":
 		state = "已连接"
+	case st.Running && st.LoginURL != "":
+		state = "等待授权"
+	case st.Running && st.Error != "":
+		state = "连接失败"
 	case st.Running:
 		state = "正在连接"
 	}
@@ -569,6 +609,10 @@ func printStatus(st node.Status) {
 	}
 	if st.Error != "" {
 		fmt.Fprintf(out, "  错误    %s\n", st.Error)
+	}
+	if st.LoginURL != "" {
+		fmt.Fprintf(out, "  授权    在浏览器打开下面地址完成授权，授权后自动连上：\n")
+		fmt.Fprintf(out, "          %s\n", st.LoginURL)
 	}
 	fmt.Fprintf(out, "  服务端  %s\n", st.Control)
 	if len(st.Advertise) > 0 {
@@ -649,6 +693,28 @@ func humanDur(sec int64) string {
 
 func cmdUpDown(args []string, up bool) error {
 	g := parse(args)
+	noWait := false
+	var timeout time.Duration
+	if up {
+		for i := 0; i < len(g.rest); i++ {
+			switch g.rest[i] {
+			case "--no-wait":
+				noWait = true
+			case "--timeout", "-t":
+				if i+1 >= len(g.rest) {
+					return fmt.Errorf("--timeout 后面要跟时间，如 --timeout 30")
+				}
+				d, err := waitDur(g.rest[i+1])
+				if err != nil {
+					return err
+				}
+				timeout = d
+				i++
+			default:
+				return fmt.Errorf("不认识的参数：%s", g.rest[i])
+			}
+		}
+	}
 	path := "/v1/down"
 	if up {
 		path = "/v1/up"
@@ -657,21 +723,54 @@ func cmdUpDown(args []string, up bool) error {
 	if err != nil {
 		return err
 	}
-	if g.json {
-		fmt.Fprintln(out, string(raw))
-		return nil
-	}
 	var st node.Status
 	_ = json.Unmarshal(raw, &st)
-	if up {
+	if !up {
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+		} else {
+			fmt.Fprintln(out, "已断开")
+		}
+		return nil
+	}
+	if st.Running && st.SelfIP != "" && st.Error == "" {
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+		} else {
+			fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
+		}
+		return nil
+	}
+	if noWait {
+		if g.json {
+			fmt.Fprintln(out, string(raw))
+			return nil
+		}
+		if st.LoginURL != "" {
+			printAuthLink(out, st.LoginURL)
+		}
 		// 地址还没拿到就别说「已连接」，那时连自己都 ping 不通
 		if st.SelfIP == "" {
 			fmt.Fprintln(out, "正在连接：还没从服务端拿到地址，稍后用 weft status 看结果")
 		} else {
 			fmt.Fprintf(out, "已连接：%s（%s）\n", st.SelfIP, st.Hostname)
 		}
+		return nil
+	}
+	// 默认像 tailscale up 一样等到连上再退出：没配 Auth Key 时把浏览器
+	// 授权地址直接打在终端里，授权完成后节点自动上线，这条命令也跟着结束。
+	res, finalRaw, err := waitConnected(g.config, timeout, true, func(u string) {
+		if !g.json {
+			printAuthLink(out, u)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(finalRaw))
 	} else {
-		fmt.Fprintln(out, "已断开")
+		fmt.Fprintf(out, "已连接：%s（%s）\n", res.SelfIP, res.Hostname)
 	}
 	return nil
 }
