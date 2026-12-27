@@ -118,3 +118,5 @@ Windows 注意点：
 - 应用内窗口使用系统 WebView，不支持浏览器扩展
 - Windows 提权作用于整个进程，提权后资源管理器拖放不可用
 - Wails v3.2.0 起 `internal/buildguard` 会在 darwin/linux 且 `CGO_ENABLED=0`、没带 `purego` 标签时直接编译失败；macOS 原生构建默认带 cgo 不受影响，Linux 正式构建走 Docker 里的 cgo，纯 Go 无头交叉编译检查要加 `-tags purego`。Windows 不受这条约束
+- 侧栏导航分组在 `App.vue` 的 `nav`：总览不归组（空 label），工作台 5 项，「记录」只有审计日志；meta 的 kicker 与分组名保持一致。收起态 `.side.collapsed` 里 `.side-tools` 改为竖排并保留 `.wide-only`，否则主题/刷新按钮会消失
+- 主窗口 `MinWidth: 960` / `MinHeight: 640`（`internal/desktop/run.go`），与 CSS 断点（1040/1080）对齐；静态说明用 `.note-line` 淡字，`.notice info/warn` 只留给需要处理的状态

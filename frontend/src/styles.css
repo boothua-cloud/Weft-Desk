@@ -212,11 +212,12 @@ button { cursor: pointer; }
 .side.collapsed .nav-text { display: none; }
 .side.collapsed .nav-item.active::before { left: -8px; }
 .side.collapsed .side-foot { padding: 8px 0 0; gap: 4px; }
-.side.collapsed .profile-btn { justify-content: center; padding: 6px 0; }
-.side.collapsed .profile-text,
-.side.collapsed .profile-btn .chev { display: none; }
-/* 收起只剩图标：主题和刷新并进「更多」，那里本来就各有一份 */
-.side.collapsed .side-tools .wide-only { display: none; }
+.side.collapsed .profile-btn { justify-content: center; gap: 4px; padding: 6px 0; }
+.side.collapsed .profile-text { display: none; }
+/* 收起后只剩图标，但主题、刷新、设置三枚仍要留着：竖着排，
+   不把某个功能藏进别处；服务端状态只留圆点和箭头，仍看得出能点 */
+.side.collapsed .side-tools { flex-direction: column; gap: 2px; }
+.side.collapsed .side-tools .icon-btn { flex: none; width: 40px; height: 30px; margin: 0 auto; }
 /* 收起后那颗状态点单看像个装饰，给它一圈淡边，看得出是个能点的按钮 */
 .side.collapsed .profile-btn { border-color: var(--line-soft); }
 .side.collapsed .profile-btn:hover { border-color: var(--line); }
@@ -321,6 +322,9 @@ html[data-theme="dark"] .logo { filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .55
   content: ""; position: absolute; left: -10px; top: 50%; transform: translateY(-50%);
   width: 3px; height: 18px; border-radius: 0 3px 3px 0; background: var(--brand);
 }
+/* 首页（隧道总览）不归组，和下面的分组标题之间空一截，读起来是一级入口 */
+.nav-item.nav-home { margin-top: 12px; }
+.side.collapsed .nav-item.nav-home { margin: 12px auto 2px; }
 /* 收起把手：挂在面板右边缘外侧的一小截，跟面板同底色、同一层模糊。
    整块都在面板外面，不压住任何菜单项；左边缘压过面板那 1px 描边
    （right 取 -15px = 宽 16px - 1px），所以看上去是从面板里长出来的，
@@ -820,6 +824,8 @@ html[data-theme="dark"] .ai-fab {
 .notice { border-radius: var(--r); padding: 12px 14px; font-size: 11.5px; line-height: 1.7; border: 1px solid transparent; }
 .notice.info { background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 22%, transparent); color: var(--info); }
 .notice.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+/* 常驻说明不用整块告警底：那是留给「现在需要处理」的事，静态说明一行淡字就够 */
+.note-line { font-size: 10.5px; line-height: 1.6; color: var(--faint); }
 
 /* ---------------- 应用卡 / 单选卡 / 色板 ---------------- */
 

@@ -2532,6 +2532,7 @@ export const EN: Record<string, Translation> = {
   '开放到同网段时不能开启 SOCKS：代理没有认证': 'SOCKS cannot be enabled when listening on all interfaces: the proxy has no authentication',
   '监听所有网卡，同网段内均可访问': 'Listening on all interfaces; anyone on the local network can connect',
   '仅监听 127.0.0.1': 'Listening on 127.0.0.1 only',
+  '仅监听 127.0.0.1，同网段访问请切换到「同网段可达」': 'Listening on 127.0.0.1 only. To allow LAN access, switch the listen scope to LAN.',
   '当前仅监听 {local}。要让同网段访问，请切换到「同网段可达」。': 'Listening on {local} only. Switch the listen scope to LAN to allow local network access.',
   '由跳板机去连，填写它内网里的地址': 'Reached from the jump host; enter the address seen on its network',
   '直连 tailnet 目标': 'Direct tailnet target',

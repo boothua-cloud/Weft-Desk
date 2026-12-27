@@ -346,7 +346,13 @@ function openLabel(a: AppBookmark) {
 <template>
   <div class="page-flex">
     <div class="spread" style="margin-bottom:18px;flex-shrink:0">
-      <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用', { n: apps.length }) }}</div>
+      <div>
+        <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用', { n: apps.length }) }}</div>
+        <!-- 这是行为说明不是告警：放数量下面一行淡字，别拿整条橙色横幅占位 -->
+        <div v-if="hasHTTPS" class="note-line" style="margin-top:3px">
+          {{ t('证书不受信任的 HTTPS 站点会改用系统浏览器打开。') }}
+        </div>
+      </div>
       <div class="row" style="gap:8px">
         <button v-if="missingIcons" class="btn" :disabled="filling" @click="fillIcons('missing')"
                 :title="t('补齐缺少的图标')">
@@ -385,10 +391,6 @@ function openLabel(a: AppBookmark) {
       <div v-if="iconFailures.length > 6" class="faint" style="margin-top:4px;font-size:11px">
         {{ t('还有 {n} 个，原因大概同上', { n: iconFailures.length - 6 }) }}
       </div>
-    </div>
-
-    <div v-if="hasHTTPS" class="notice warn" style="margin-bottom:14px">
-      {{ t('证书不受信任的 HTTPS 站点会改用系统浏览器打开。') }}
     </div>
 
     <div class="filter-bar">

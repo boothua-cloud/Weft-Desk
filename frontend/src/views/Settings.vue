@@ -325,7 +325,7 @@ async function uninstallHelper() {
       </div>
     </div>
 
-    <div class="notice info" style="margin-bottom:14px">
+    <div class="note-line" style="margin-bottom:14px">
       {{ t('凭证仅保存在系统钥匙串，不写入配置。', { cmd: 'headscale apikeys create' }) }}
     </div>
 

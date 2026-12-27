@@ -137,7 +137,7 @@ onMounted(load)
       </div>
     </div>
 
-    <div class="notice info">
+    <div class="note-line" style="margin-top:14px">
       {{ t('仅保存在本机，修改后立即生效。') }}
     </div>
   </div>

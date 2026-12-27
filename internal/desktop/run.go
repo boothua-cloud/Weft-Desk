@@ -157,10 +157,13 @@ func Run(opt Options) error {
 	svc.SetRefreshShortcut(context.Background(), defaultRefresh)
 
 	w := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:             "main",
-		Title:            "云栈",
-		Width:            1200,
-		Height:           760,
+		Name:   "main",
+		Title:  "云栈",
+		Width:  1200,
+		Height: 760,
+		// 再小就放不下侧栏和两列卡片了：布局按 960x640 设计，别让它继续缩
+		MinWidth:         960,
+		MinHeight:        640,
 		BackgroundColour: application.NewRGB(244, 246, 248),
 		URL:              "/",
 		// 先不显示：窗口一出现就可能是一块没有任何内容的底色。

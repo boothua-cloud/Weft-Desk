@@ -269,29 +269,30 @@ const managePages = ['devices', 'routes', 'users', 'keys', 'api', 'acl']
 const hasAPIKey = computed(() => !!state.value?.hasApiKey)
 
 const nav = computed(() => {
-  const groups: { label: string; items: { key: string; label: string }[] }[] = [
-    { label: t('总览'), items: [{ key: 'overview', label: t('隧道总览') }] },
+  // 总览是首页，不套只有一项的分组标题；日常干活的五项放「工作台」，
+  // 审计是只读记录，单独归一组，不混在工作台里。
+  return [
+    { label: '', items: [{ key: 'overview', label: t('隧道总览') }] },
+    {
+      label: t('工作台'),
+      items: [
+        { key: 'apps', label: t('应用管理') },
+        { key: 'terminal', label: t('终端工具') },
+        { key: 'forwards', label: t('端口转发') },
+        { key: 'sync', label: t('数据传输') },
+        { key: 'files', label: t('文件互传') },
+      ],
+    },
+    { label: t('记录'), items: [{ key: 'audit', label: t('审计日志') }] },
   ]
-  groups.push({
-    label: t('工作台'),
-    items: [
-      { key: 'apps', label: t('应用管理') },
-      { key: 'terminal', label: t('终端工具') },
-      { key: 'forwards', label: t('端口转发') },
-      { key: 'sync', label: t('数据传输') },
-      { key: 'files', label: t('文件互传') },
-      { key: 'audit', label: t('审计日志') },
-    ],
-  })
-  return groups
 })
 // 诊断、记录、快捷键、关于都收在设置窗口里，侧栏只剩一枚齿轮按钮。
 // 这里存的是中文键，取的时候再过一遍 t()，换语言才跟着变
 const meta: Record<string, [string, string]> = {
-  overview: ['隧道', '总览'],
+  overview: ['隧道', '隧道总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
   forwards: ['工作台', '端口转发'], sync: ['工作台', '数据传输'],
-  files: ['工作台', '文件互传'], audit: ['工作台', '审计日志'],
+  files: ['工作台', '文件互传'], audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
 const fixedLayout = computed(() => ['apps', 'audit'].includes(page.value))
@@ -595,10 +596,10 @@ onUnmounted(() => {
         <kbd class="ss-kbd">{{ formatChord(bindings.palette) }}</kbd>
       </button>
       <div class="side-nav">
-        <template v-for="g in nav" :key="g.label">
-          <span class="nav-label">{{ g.label }}</span>
+        <template v-for="g in nav" :key="g.label || 'home'">
+          <span v-if="g.label" class="nav-label">{{ g.label }}</span>
           <button v-for="it in g.items" :key="it.key" class="nav-item"
-                  :class="{ active: page === it.key }" :title="sideCollapsed ? it.label : undefined"
+                  :class="{ active: page === it.key, 'nav-home': !g.label }" :title="sideCollapsed ? it.label : undefined"
                   @click="pickPage(it.key)">
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"
                  stroke-linecap="round" stroke-linejoin="round"><path :d="icons[it.key]" /></svg>

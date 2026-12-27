@@ -191,7 +191,7 @@ function fmtBytes(n?: number): string {
           <div class="faint" style="font-size:10.5px;margin-top:3px">
             {{ view?.bind === '0.0.0.0'
               ? t('监听所有网卡，同网段内均可访问')
-              : t('仅监听 127.0.0.1') }}
+              : t('仅监听 127.0.0.1，同网段访问请切换到「同网段可达」') }}
           </div>
         </div>
         <div class="row" style="gap:6px">
@@ -201,10 +201,6 @@ function fmtBytes(n?: number): string {
                   @click="setBind('0.0.0.0')">{{ t('同网段可达') }}</button>
         </div>
       </div>
-    </div>
-
-    <div v-if="view && view.bind !== '0.0.0.0'" class="notice info" style="margin-bottom:14px">
-      {{ t('当前仅监听 {local}。要让同网段访问，请切换到「同网段可达」。', { local: '127.0.0.1', lan: t('本机IP:端口') }) }}
     </div>
 
     <div class="card" style="padding:0;overflow:hidden">
