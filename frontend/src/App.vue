@@ -586,9 +586,31 @@ onUnmounted(() => {
         <img class="logo" src="/appicon.png" alt="云栈" draggable="false" />
         <div><b>{{ t('云栈') }}</b><small :title="t('桌面客户端 v{ver}', { ver: state?.appVersion || '' })">{{ t('桌面客户端 v{ver}', { ver: state?.appVersion || '' }) }}</small></div>
       </div>
-        <!-- 服务端与连接状态放顶部：和品牌连成一句「我是谁、连到哪」，
-             点开是切换器，菜单往下展开 -->
-        <div class="menu-wrap side-profile">
+      <!-- 搜索摆在侧栏最上面当入口，键位跟着设置里的配置走。
+           不做成真 input：点一下直接开面板，省得焦点在两边跳 -->
+      <button class="side-search" :class="{ on: paletteOpen }" :title="sideCollapsed ? t('搜索') : undefined"
+              @click="paletteOpen = true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
+             stroke-linecap="round"><circle cx="7" cy="7" r="4.3" /><path d="M10.3 10.3 14 14" /></svg>
+        <span class="ss-text">{{ t('搜索') }}</span>
+        <kbd class="ss-kbd">{{ formatChord(bindings.palette) }}</kbd>
+      </button>
+      <div class="side-nav">
+        <template v-for="g in nav" :key="g.label || 'home'">
+          <span v-if="g.label" class="nav-label">{{ g.label }}</span>
+          <button v-for="it in g.items" :key="it.key" class="nav-item"
+                  :class="{ active: page === it.key, 'nav-home': !g.label }" :title="sideCollapsed ? it.label : undefined"
+                  @click="pickPage(it.key)">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"
+                 stroke-linecap="round" stroke-linejoin="round"><path :d="icons[it.key]" /></svg>
+            <span class="nav-text">{{ it.label }}</span>
+          </button>
+        </template>
+      </div>
+      <div class="side-foot">
+        <!-- 服务端与连接状态放侧栏底部：一眼看到连的是谁，点开是切换器；
+             菜单朝上展开，下面就是窗口边缘 -->
+        <div class="menu-wrap up side-profile">
           <button class="profile-btn" :class="{ active: switchOpen }"
                   :title="t('{name} · {status}（点击切换服务端）', { name: serverName, status: statusText })"
                   @click.stop="loadProfiles(); toggleSwitch()">
@@ -618,30 +640,7 @@ onUnmounted(() => {
             </div>
           </template>
         </div>
-
-      <!-- 搜索摆在导航上面当入口，键位跟着设置里的配置走。
-           不做成真 input：点一下直接开面板，省得焦点在两边跳 -->
-      <button class="side-search" :class="{ on: paletteOpen }" :title="sideCollapsed ? t('搜索') : undefined"
-              @click="paletteOpen = true">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"
-             stroke-linecap="round"><circle cx="7" cy="7" r="4.3" /><path d="M10.3 10.3 14 14" /></svg>
-        <span class="ss-text">{{ t('搜索') }}</span>
-        <kbd class="ss-kbd">{{ formatChord(bindings.palette) }}</kbd>
-      </button>
-      <div class="side-nav">
-        <template v-for="g in nav" :key="g.label || 'home'">
-          <span v-if="g.label" class="nav-label">{{ g.label }}</span>
-          <button v-for="it in g.items" :key="it.key" class="nav-item"
-                  :class="{ active: page === it.key, 'nav-home': !g.label }" :title="sideCollapsed ? it.label : undefined"
-                  @click="pickPage(it.key)">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"
-                 stroke-linecap="round" stroke-linejoin="round"><path :d="icons[it.key]" /></svg>
-            <span class="nav-text">{{ it.label }}</span>
-          </button>
-        </template>
-      </div>
-      <div class="side-foot">
-        <!-- 一排工具：主题、刷新、设置。服务端切换搬到了侧栏顶部 -->
+        <!-- 一排工具：主题、刷新、设置 -->
         <div class="side-tools">
           <button class="icon-btn wide-only" :title="darkMode ? t('切换到亮色') : t('切换到暗色')" @click="toggleTheme">
             <svg v-if="darkMode" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round">

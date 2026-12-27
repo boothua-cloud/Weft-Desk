@@ -211,10 +211,9 @@ button { cursor: pointer; }
 }
 .side.collapsed .nav-text { display: none; }
 .side.collapsed .side-foot { padding: 8px 0 0; gap: 4px; }
-.side.collapsed .side-profile { margin: 0 auto 8px; width: 44px; }
+.side.collapsed .side-profile { margin: 0 auto; width: 44px; }
 .side.collapsed .profile-btn { justify-content: center; gap: 2px; padding: 7px 0; }
 .side.collapsed .profile-text { display: none; }
-.side.collapsed .profile-btn .chev { display: none; }
 /* 收起后只剩图标，但主题、刷新、设置三枚仍要留着：竖着排，
    不把某个功能藏进别处；服务端状态只留圆点和箭头，仍看得出能点 */
 .side.collapsed .side-tools { flex-direction: column; gap: 2px; }
@@ -390,8 +389,8 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
   border-top: 1px solid var(--line-soft);
   display: flex; flex-direction: column; gap: 6px;
 }
-/* 服务端选择放在品牌下面，像工作区切换卡：一条淡底 + 圆点 + 箭头 */
-.side-profile { margin: 0 0 10px; }
+/* 服务端选择卡：放在底部工具上面，淡底 + 圆点 + 箭头 */
+.side-profile { margin: 0; }
 .profile-btn {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 9px 10px; border-radius: 11px; text-align: left;
@@ -403,8 +402,8 @@ html[data-theme="dark"] .side-toggle { background: rgba(13, 19, 27, .72); }
 .profile-text { min-width: 0; flex: 1; }
 .profile-btn b { display: block; font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-btn small { display: block; color: var(--faint); font-size: 10px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.profile-btn .chev { width: 10px; height: 10px; flex: none; color: var(--faint); transition: transform .16s ease; transform: rotate(180deg); }
-.profile-btn.active .chev { transform: rotate(0deg); }
+.profile-btn .chev { width: 10px; height: 10px; flex: none; color: var(--faint); transition: transform .16s ease; }
+.profile-btn.active .chev { transform: rotate(180deg); }
 
 /* 工具排成一行：比小圆钮更好点，也不会参差不齐 */
 .side-tools { position: relative; display: flex; gap: 4px; }
@@ -514,7 +513,7 @@ html[data-theme="dark"] .chip { background: rgba(255, 255, 255, .02); }
 @keyframes weft-menu-up { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 /* 侧栏收起时只剩一条窄边，没有向上摊开的地方：改挂在右边往外弹 */
 .side.collapsed .menu-panel {
-  top: 0; bottom: auto; left: calc(100% + 16px); right: auto; min-width: 208px;
+  top: auto; bottom: 0; left: calc(100% + 16px); right: auto; min-width: 208px;
   animation-name: weft-menu-right;
 }
 @keyframes weft-menu-right { from { opacity: 0; transform: translateX(-5px) scale(.98); } }

@@ -120,4 +120,4 @@ Windows 注意点：
 - Wails v3.2.0 起 `internal/buildguard` 会在 darwin/linux 且 `CGO_ENABLED=0`、没带 `purego` 标签时直接编译失败；macOS 原生构建默认带 cgo 不受影响，Linux 正式构建走 Docker 里的 cgo，纯 Go 无头交叉编译检查要加 `-tags purego`。Windows 不受这条约束
 - 侧栏导航分组在 `App.vue` 的 `nav`：总览不归组（空 label），工作台 5 项，「记录」只有审计日志；meta 的 kicker 与分组名保持一致。收起态 `.side.collapsed` 里 `.side-tools` 改为竖排并保留 `.wide-only`，否则主题/刷新按钮会消失
 - 主窗口 `MinWidth: 960` / `MinHeight: 640`（`internal/desktop/run.go`），与 CSS 断点（1040/1080）对齐；静态说明用 `.note-line` 淡字，`.notice info/warn` 只留给需要处理的状态
-- 侧栏结构：品牌 → 服务端切换（`.side-profile`，菜单改为向下展开；收起态菜单 `top:0` 往右弹）→ 搜索 → 导航 → 底部工具一行。选中导航整块品牌渐变填充，不再用左侧竖条；`.page-head` 为非终端页加底部分割线和毛玻璃；总览指标区 `.stat-strip`（`.stat-cell` 竖线分隔，1080 断点两列）
+- 侧栏结构：品牌 → 搜索 → 导航 → 底部（服务端切换卡 `.side-profile`，菜单向上展开；收起态菜单从底部往右弹）+ 工具一行。服务端切换卡曾试过搬到品牌下方，用户明确要留在底部，别再挪上去。选中导航整块品牌渐变填充，不再用左侧竖条；`.page-head` 为非终端页加底部分割线和毛玻璃；总览指标区 `.stat-strip`（`.stat-cell` 竖线分隔，1080 断点两列）
