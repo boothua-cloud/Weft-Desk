@@ -9,6 +9,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { api, type SshHost, type SshOpenResult, type SerialConfig } from '../api'
 import { ZmodemLink, type ZmodemProgress } from '../zmodem'
+import { zmDraw, type ZmView } from '../zmview'
 import { patchTerminalInput } from '../terminput'
 import SshHostDialog from '../components/SshHostDialog.vue'
 import SerialDialog from '../components/SerialDialog.vue'
@@ -54,71 +55,67 @@ const tabs = ref<Tab[]>([])
 const activeId = ref('')
 const filesOpen = ref(false)
 const canvas = ref<HTMLElement | null>(null)
-// ZMODEM（sz / rz）的进度。串口上 1MB 要传一分多钟，没有进度条就只剩
-// 一个不动的屏幕，用户分不清是在传还是已经卡死。
-type ZmProgView = ZmodemProgress & { tabId: string; rate: number }
-const zmProg = ref<ZmProgView | null>(null)
-let zmSampleAt = 0
-let zmSampleDone = 0
-let zmHideTimer: ReturnType<typeof setTimeout> | undefined
-// 兜底看护：真卡住的传输收不到收尾信号（会话已死、远端不回话），
-// 进度卡会一直挂在右下角。按「多久没有更新」清一次
-let zmStaleTimer: ReturnType<typeof setTimeout> | undefined
+// ZMODEM（sz / rz）的进度直接画在终端里（样式见 zmview.ts，参照 Tabby）。
+// 串口上 1MB 要传一分多钟，没有进度就只剩一个不动的屏幕，分不清是在传还是卡死。
+const zmViews = new Map<string, ZmView>()
 
-function onZmProgress(tabId: string, p: ZmodemProgress) {
-  const now = Date.now()
-  // 速度用「最近一段的增量 / 时间」估，再和上一次平滑一下；
-  // 采样窗口太短会被串口的突发抖动带偏，0.5 秒比较稳
-  if (p.state !== 'run' || !zmSampleAt || p.done < zmSampleDone) {
-    zmSampleAt = now
-    zmSampleDone = p.done
-  }
-  let rate = zmProg.value?.tabId === tabId ? zmProg.value.rate : 0
-  if (p.state === 'run') {
-    const dt = (now - zmSampleAt) / 1000
-    if (dt >= 0.5) {
-      const inst = Math.max(0, p.done - zmSampleDone) / dt
-      rate = rate ? rate * 0.5 + inst * 0.5 : inst
-      zmSampleAt = now
-      zmSampleDone = p.done
-    }
-  } else {
-    rate = 0
-  }
-  zmProg.value = { ...p, tabId, rate }
-  clearTimeout(zmHideTimer)
-  if (p.state !== 'run') {
-    // 成功停一下让人看到 100%；失败多留几秒，够看清是哪个文件
-    zmHideTimer = setTimeout(() => {
-      if (zmProg.value?.tabId === tabId) zmProg.value = null
-    }, p.state === 'fail' ? 6000 : 1400)
-  }
-  // 传输中每一块都会刷新，两分钟一点没动就是真死了，别再挂着
-  clearTimeout(zmStaleTimer)
-  if (p.state === 'run') {
-    zmStaleTimer = setTimeout(() => {
-      if (zmProg.value?.tabId === tabId && zmProg.value.state === 'run') zmProg.value = null
-    }, 120_000)
-  }
+function zmDropView(id: string) {
+  const v = zmViews.get(id)
+  if (v) clearTimeout(v.stale)
+  zmViews.delete(id)
 }
 
-const zmActive = computed(() => !!zmProg.value && !!activeTab.value && zmProg.value.tabId === activeTab.value.id)
-const zmPct = computed(() => {
-  const p = zmProg.value
-  if (!p) return 0
-  // 失败也按真实进度画：一个字节没发出去就是 0，画满一整条红条反而看不懂
-  if (!p.total) return 0
-  return Math.min(100, Math.round((p.done / p.total) * 100))
-})
-const zmLabel = computed(() => {
-  const p = zmProg.value
-  if (!p) return ''
-  if (p.state === 'fail') return tr('失败')
-  if (p.state === 'done') return tr('完成')
-  if (!p.total) return tr('传输中')
-  return zmPct.value + '%'
-})
-const zmSize = (n: number) => (n > 0 ? fmtSize(n) : '0 B')
+function onZmProgress(tabId: string, p: ZmodemProgress) {
+  const it = inst.get(tabId)
+  if (!it) return
+  const term = it.term
+  let v = zmViews.get(tabId)
+  if (!v || v.closed) {
+    // 已经收尾的那块不再认后续的收尾事件，免得一块传输画出两遍
+    if (v?.closed && p.state !== 'run') return
+    v = {
+      name: p.name, state: p.state, done: p.done, total: p.total,
+      rate: 0, sampleAt: Date.now(), sampleDone: p.done, closed: false,
+    }
+    zmViews.set(tabId, v)
+    zmDraw(term, v, true)
+  } else {
+    const now = Date.now()
+    if (p.state !== 'run' || p.done < v.sampleDone) {
+      v.sampleAt = now
+      v.sampleDone = p.done
+    } else {
+      const dt = (now - v.sampleAt) / 1000
+      if (dt >= 0.5) {
+        const instRate = Math.max(0, p.done - v.sampleDone) / dt
+        v.rate = v.rate ? v.rate * 0.5 + instRate * 0.5 : instRate
+        v.sampleAt = now
+        v.sampleDone = p.done
+      }
+    }
+    v.name = p.name
+    v.state = p.state
+    v.done = p.done
+    v.total = p.total
+    if (p.state !== 'run') v.rate = 0
+    zmDraw(term, v, false)
+  }
+  clearTimeout(v.stale)
+  if (p.state === 'run') {
+    // 看护：两分钟没进展多半是会话已经死了，别让光标一直停在进度行上
+    v.stale = setTimeout(() => {
+      const cur = zmViews.get(tabId)
+      if (!cur || cur.closed || cur.state !== 'run') return
+      cur.state = 'fail'
+      zmDraw(term, cur, false)
+      term.write('\r\n')
+      cur.closed = true
+    }, 120_000)
+  } else {
+    term.write('\r\n')
+    v.closed = true
+  }
+}
 const dialogOpen = ref(false)
 // 「新建」页：SSH 和串口都在里面，入口只有一个
 const createOpen = ref(false)
@@ -724,6 +721,14 @@ function makeTerm(tab: Tab) {
     // 不用再伸手去点标签上的 ↻。放到下一拍再做，别在输入回调里拆掉自己
     if (tab.state === 'closed') { setTimeout(() => reconnectTab(tab.id), 0); return }
     if (tab.state !== 'open') return
+    if (d === '\x03') {
+      const cur = inst.get(tab.id)
+      // 弹着 ZMODEM 的确认框时按 Ctrl+C：等同点取消，把这次 rz 收掉，
+      // 不然确认框一直挂着，库还每 5 秒往 shell 里发保活头
+      if (cur?.zm.awaitingUpload && askResolve) { cur.zm.interrupt(); finishAsk(false); return }
+      // rz 传了一半按 Ctrl+C：中止发送，字节不再往 shell 里倒
+      if (cur?.zm.interrupt()) return
+    }
     // 字符串按 UTF-8 编成字节，和后面的写入一起排进会话的串行队列：
     // 一次按键就是一条独立请求，后端并发处理，不等顺序会乱
     void api.sshWrite(tab.sessionId, d).catch(() => { /* 断线瞬间丢几个键无所谓 */ })
@@ -1151,6 +1156,7 @@ function closeTab(id: string, keepTab = false) {
   const it = inst.get(id)
   if (it) {
     it.zm.abort()
+    zmDropView(id)
     it.term.dispose()
     it.pane.remove()
     inst.delete(id)
@@ -1421,20 +1427,6 @@ function fmtSize(n: number): string {
           <div v-if="!tabs.length" class="term-blank">
             <p class="tb-title">{{ tr('还没有打开的终端') }}</p>
             <p class="tb-sub">{{ tr('点标签栏末尾的 + ，选一台机器连上去。') }}</p>
-          </div>
-
-          <!-- sz / rz 的进度：浮在终端右下角，不挡内容也不打断输入 -->
-          <div v-if="zmActive && zmProg" class="zm-prog" :class="{ bad: zmProg.state === 'fail' }">
-            <div class="zm-top">
-              <span class="zm-arrow">{{ zmProg.dir === 'upload' ? '↑' : '↓' }}</span>
-              <span class="zm-name" :title="zmProg.name">{{ zmProg.name }}</span>
-              <span class="zm-pct">{{ zmLabel }}</span>
-            </div>
-            <div class="zm-bar"><i :style="{ width: zmPct + '%' }"></i></div>
-            <div class="zm-meta">
-              <span>{{ zmSize(zmProg.done) }}<template v-if="zmProg.total"> / {{ zmSize(zmProg.total) }}</template></span>
-              <span v-if="zmProg.state === 'run' && zmProg.rate > 0">{{ zmSize(Math.round(zmProg.rate)) }}/s</span>
-            </div>
           </div>
         </div>
 
@@ -1935,26 +1927,6 @@ function fmtSize(n: number): string {
 
 .term-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-canvas { flex: 1; min-width: 0; position: relative; }
-
-/* sz / rz 进度条：终端是整块画布，只能浮在上面。位置靠右下，
-   和 xterm 自己滚到最底时的内容不冲突，也不挡输入行 */
-.zm-prog {
-  position: absolute; right: 18px; bottom: 16px; z-index: 4;
-  width: 264px; padding: 10px 12px; border-radius: 10px;
-  background: var(--surface); border: 1px solid var(--line);
-  box-shadow: var(--shadow-pop); font-size: 11px; color: var(--text);
-}
-.zm-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.zm-arrow { flex: none; color: var(--brand); font-weight: 700; }
-.zm-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.zm-pct { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
-.zm-bar { height: 4px; border-radius: 2px; background: var(--line-soft); overflow: hidden; }
-.zm-bar i { display: block; height: 100%; background: var(--brand); transition: width .2s; }
-.zm-prog.bad .zm-bar i { background: var(--danger); }
-.zm-meta {
-  display: flex; justify-content: space-between; gap: 8px; margin-top: 5px;
-  color: var(--faint); font-size: 10px; font-variant-numeric: tabular-nums;
-}
 
 /* 主机密钥变了：横幅在标签栏下面，按钮直接可点 */
 .term-keybar {

@@ -259,6 +259,43 @@ export class ZmodemLink {
   private sentry: any
   private opts: any
   private hooks: ZmodemHooks
+  // 远端敲了 rz、Weft 正在等用户点确认或选文件。界面据此判断 Ctrl+C 是取消这次上传。
+  get awaitingUpload(): boolean {
+    return this.busy && !!this.sending && this.awaiting
+  }
+
+  // 用户在终端里按 Ctrl+C：正在 rz 上传（等确认、等选文件、传一半）就中止这次发送。
+  // 返回 true 表示这次按键已经被接管，终端不要再把 Ctrl+C 自己写给远端。
+  interrupt(): boolean {
+    const session = this.sending
+    if (!this.busy || !session || session.type !== 'send') return false
+    if (this.cancelled) return true
+    this.cancelled = true
+    const err = new Error(t('已取消上传'))
+    this.sendBroken = err
+    // 正在等帧尾 ZACK 的话立刻叫醒，不必等到 20 秒超时
+    try { session.__weftAckFail?.(err) } catch { /* 已经叫停过 */ }
+    return true
+  }
+
+  // 中止一场 ZMODEM 会话：发中止序列，让库停掉保活和后续输出。
+  //
+  // 不能调 session.close()：close() 会发 ZFIN 头。rz 收到中止序列（或用户 Ctrl+C）
+  // 已经退出回到 shell，这个 ZFIN 会落在提示符上被当成命令执行，屏幕上就是
+  // `**08000000022d: command not found`；而且 close() 不停保活，之后每 5 秒还会
+  // 再冒一个 ZSINIT 头（`**02…: command not found`）。
+  private abortSession(session: Session) {
+    if (!session) return
+    try {
+      if (typeof session.abort === 'function' && !session.aborted?.()) {
+        session.abort()
+        return
+      }
+    } catch { /* 库的状态不对，退回手动发中止序列 */ }
+    try { session._stop_keepalive?.() } catch { /* 忽略 */ }
+    try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 通道可能已经断了 */ }
+  }
+
   // 正在进行的发送会话：远端敲了 rz 之后它一直在等文件
   private sending: Session | null = null
   private busy = false
@@ -278,6 +315,10 @@ export class ZmodemLink {
   private lastProg: ZmodemProgress | null = null
   // 这一场是什么时候开始的，用来判断「卡死了没有」
   private busyAt = 0
+  // 正在弹「要不要传 / 选哪个文件」的框：这时按 Ctrl+C 要能把这个框按取消收掉
+  private awaiting = false
+  // 用户主动取消（Ctrl+C 或点取消）：用来给出更明确的提示，不再说「上传中断」
+  private cancelled = false
   // 发送途中库内部炸了（对端发来它不认的头、会话已经断了）。必须立刻停手：
   // 继续灌下去就是把整个文件倒进 shell，屏幕上全是回显
   private sendBroken: Error | null = null
@@ -558,26 +599,39 @@ export class ZmodemLink {
     this.busyAt = Date.now()
     this.sending = session
     this.sendBroken = null
+    this.cancelled = false
+    this.awaiting = false
     this.recentOut = new Uint8Array(0)
     this.inTail = new Uint8Array(0)
 
+    this.awaiting = true
     const ok = await this.hooks.askAccept({ dir: 'upload' })
+    this.awaiting = false
     if (!ok) {
-      this.abortSend(session, t('已拒绝发送'))
+      this.abortSend(session, this.cancelled ? t('已取消上传') : t('已拒绝发送'))
       return
     }
     this.hooks.notify(t('等待选择要上传的文件'))
 
     let pick: ZmodemFile | null = null
     try {
+      this.awaiting = true
       pick = await this.hooks.askFile()
     } catch (e: any) {
       // 选文件或读文件本身失败（没权限、文件被移走）：把原因说清楚，别笼统地说「已取消」
+      this.awaiting = false
       this.abortSend(session, t('上传中断：') + String(e?.message ?? e))
       return
+    } finally {
+      this.awaiting = false
     }
 
     if (!pick) {
+      this.abortSend(session, t('已取消上传'))
+      return
+    }
+    if (this.sendBroken) {
+      // 等选文件的时候已经被取消了（比如终端里按了 Ctrl+C）
       this.abortSend(session, t('已取消上传'))
       return
     }
@@ -695,21 +749,27 @@ export class ZmodemLink {
       this.reportProgress({ dir: 'upload', name: pick.name, done: total, total, state: 'done' }, true)
       this.hooks.notify(t('已上传 {name}（{size}）', { name: pick.name, size: fmtSize(pick.size) }), 'ok')
     } catch (e: any) {
+      const wasCancelled = this.cancelled
       this.reportProgress(
         { dir: 'upload', name: pick.name, done: this.lastProg?.done ?? 0, total: pick.size, state: 'fail' },
         true,
       )
-      // 传不下去了就发一串 CAN，让 rz 自己退出，别把远端 shell 留在接收状态
-      try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 通道可能已经断了 */ }
+      // 传不下去了就中止会话：发中止序列让 rz 退出，别把远端 shell 留在接收状态；
+      // 只发中止序列不发 ZFIN，避免协议头落到 shell 里
+      this.abortSession(session)
       const why = String(e?.message ?? e)
       this.hooks.notify(
-        why === 'ACK_TIMEOUT'
-          ? t('远端没有响应，传输已中断。请重新执行 rz 再传一次')
-          : t('上传中断：') + why,
+        wasCancelled
+          ? t('已取消上传')
+          : why === 'ACK_TIMEOUT'
+            ? t('远端没有响应，传输已中断。请重新执行 rz 再传一次')
+            : t('上传中断：') + why,
         'bad',
       )
     } finally {
       this.sendBroken = null
+      this.cancelled = false
+      this.awaiting = false
       this.busy = false
       this.busyAt = 0
       this.sending = null
@@ -736,18 +796,25 @@ export class ZmodemLink {
   //「waiting to receive」卡着 shell。
   private abortSend(session: Session, msg: string) {
     this.sendBroken = null
+    this.cancelled = false
+    this.awaiting = false
     this.busy = false
     this.busyAt = 0
     this.sending = null
-    try { this.enqueue(new Uint8Array((Zmodem as any).ZMLIB.ABORT_SEQUENCE)) } catch { /* 远端可能已经走了 */ }
-    // 不等 close 的回音：rz 收到 CAN 就直接退出了，没人会给 ZFIN
-    void Promise.resolve(session.close()).catch(() => { /* 远端已经放弃 */ })
+    // 只发中止序列、停掉保活，不要 close()：close() 的 ZFIN 会漏到 shell 上
+    this.abortSession(session)
     this.resetSentry()
     this.hooks.notify(msg)
   }
 
   // abort 在会话断开时调用，把库里的状态清掉，避免下次连接还挂着旧会话
   abort() {
+    if (this.sending) {
+      try { this.sending._stop_keepalive?.() } catch { /* 忽略 */ }
+      try { if (typeof this.sending.abort === 'function' && !this.sending.aborted?.()) this.sending.abort() } catch { /* 通道可能已断 */ }
+    }
+    this.cancelled = false
+    this.awaiting = false
     // 传到一半断了：进度条不能一直停在那一格，改成失败让用户知道要重来
     if (this.lastProg?.state === 'run') {
       try { this.hooks.progress({ ...this.lastProg, state: 'fail' }) } catch { /* 界面可能已经拆了 */ }
