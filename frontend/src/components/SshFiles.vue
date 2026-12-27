@@ -61,6 +61,97 @@ function toggleHidden() {
   if (!showHidden.value) selected.value = new Set(picked.value.map((f) => f.path))
 }
 
+// 点行不等于选中：目录点了就进去，文件双击才下载；要选只能点左边的选择框，
+// 或者从空白处拉框把一片行一起选中。
+let lastEnter = 0
+function onRowClick(_e: MouseEvent, f: SshFile) {
+  if (!f.dir) return
+  // 双击目录时第二下会落进刚换好的列表里，短时间内的连点直接忽略
+  const now = Date.now()
+  if (now - lastEnter < 400) return
+  lastEnter = now
+  void load(f.path)
+}
+
+function onRowDblClick(_e: MouseEvent, f: SshFile) {
+  if (f.dir) return
+  void download(f)
+}
+
+// ---------- 框选 ----------
+// 只能在列表空白处起手：行上的按住拖动留给「拖到目录上移动」。
+// 拖动时实时把框碰到的行设为选中，松开就定住。
+const listEl = ref<HTMLElement | null>(null)
+const box = ref<{ left: number; top: number; width: number; height: number } | null>(null)
+let boxCancel: (() => void) | null = null
+
+function samePick(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const x of a) if (!b.has(x)) return false
+  return true
+}
+
+function onListMouseDown(e: MouseEvent) {
+  if (e.button !== 0) return
+  const target = e.target as HTMLElement | null
+  // 只从空白处起手：行、按钮、输入框、空目录提示都按自己的逻辑走
+  if (!target || target.closest('.fp-row, button, input, .fp-empty')) return
+  if (renaming.value || menu.value || !listEl.value) return
+  const list = listEl.value
+  const bounds = list.getBoundingClientRect()
+  // 压在滚动条上时不去抢，留给滚动条自己拖
+  if (e.clientX >= bounds.left + list.clientWidth || e.clientY >= bounds.top + list.clientHeight) return
+  e.preventDefault()
+
+  const x0 = e.clientX
+  const y0 = e.clientY
+  let active = false
+  // 起手时把各行的位置记下来：拖动中列表不会滚，不必每次重新量
+  const rows = Array.from(list.querySelectorAll<HTMLElement>('.fp-row'))
+    .map((el) => ({ path: el.dataset.path || '', rect: el.getBoundingClientRect() }))
+    .filter((r) => r.path)
+
+  const update = (ev: MouseEvent) => {
+    const dx = ev.clientX - x0
+    const dy = ev.clientY - y0
+    if (!active && Math.abs(dx) < 4 && Math.abs(dy) < 4) return
+    active = true
+    const x1 = Math.min(Math.max(ev.clientX, bounds.left), bounds.right)
+    const y1 = Math.min(Math.max(ev.clientY, bounds.top), bounds.bottom)
+    const rect = {
+      left: Math.min(x0, x1),
+      top: Math.min(y0, y1),
+      width: Math.abs(x1 - x0),
+      height: Math.abs(y1 - y0),
+    }
+    box.value = rect
+    const right = rect.left + rect.width
+    const bottom = rect.top + rect.height
+    const next = new Set<string>()
+    for (const r of rows) {
+      if (r.rect.left < right && r.rect.right > rect.left && r.rect.top < bottom && r.rect.bottom > rect.top) {
+        next.add(r.path)
+      }
+    }
+    if (!samePick(next, selected.value)) selected.value = next
+  }
+
+  const cleanup = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    boxCancel = null
+    box.value = null
+  }
+  const onMove = (ev: MouseEvent) => update(ev)
+  const onUp = (ev: MouseEvent) => {
+    if (active) update(ev)
+    cleanup()
+  }
+  boxCancel = cleanup
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
+
 // ---------- 路径联想 ----------
 type Sug = { dirPart: string; prefix: string; items: string[]; idx: number }
 const sug = ref<Sug | null>(null)
@@ -185,7 +276,8 @@ async function load(p = '', keep = false) {
   if (!props.sessionId) return
   loading.value = true
   err.value = ''
-  // 换目录或刷新：勾选和目录联想缓存都跟着作废
+  // 换目录或刷新：勾选、正在拉的框和目录联想缓存都跟着作废
+  boxCancel?.()
   selected.value = new Set()
   dirCache.clear()
   clearTimeout(sugTimer)
@@ -586,6 +678,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onMenuKey, true)
+  boxCancel?.()
   for (const off of offs) { try { off() } catch { /* 忽略 */ } }
 })
 
@@ -681,20 +774,21 @@ watch(() => props.sessionId, (id) => {
       </button>
     </div>
 
-    <div class="fp-list" :class="{ dragging: !!dragging }"
+    <div ref="listEl" class="fp-list" :class="{ dragging: !!dragging }"
          @contextmenu.prevent="openMenu($event, null)"
+         @mousedown="onListMouseDown"
          @dragover="onDragOver($event, path)" @dragleave="onDragLeave(path)"
          @drop="onDrop($event, path)">
       <div v-if="err" class="fp-err">{{ err }}</div>
       <template v-else>
         <div v-for="f in visible" :key="f.path" class="fp-row"
              :class="{ dir: f.dir, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path, picked: isPicked(f) }"
-             :title="f.path" draggable="true"
+             :title="f.path" :data-path="f.path" draggable="true"
              @dragstart="onDragStart($event, f)" @dragend="onDragEnd"
              @dragover="f.dir && onDragOver($event, f.path)"
              @dragleave="f.dir && onDragLeave(f.path)"
              @drop="f.dir && onDrop($event, f.path)"
-             @click="togglePick(f)" @dblclick="open(f)" @contextmenu="openMenu($event, f)">
+             @click="onRowClick($event, f)" @dblclick="onRowDblClick($event, f)" @contextmenu="openMenu($event, f)">
           <button class="fp-check" :class="{ on: isPicked(f) }" role="checkbox" :aria-checked="isPicked(f)"
                   tabindex="-1" @click.stop="togglePick(f)" @dblclick.stop>
             <svg v-if="isPicked(f)" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -738,6 +832,9 @@ watch(() => props.sessionId, (id) => {
         <div v-if="t.error" class="fp-tr-err">{{ t.error }}</div>
       </div>
     </div>
+
+    <div v-if="box" class="fp-box"
+         :style="{ left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px' }"></div>
 
     <ConfirmDialog v-if="asking" :title="asking.title" :desc="asking.desc"
                    :ok="asking.ok" :tone="asking.tone" :action="asking.action"
@@ -958,6 +1055,12 @@ watch(() => props.sessionId, (id) => {
   display: flex; align-items: center; justify-content: center;
 }
 .fp-err { color: var(--danger); text-align: left; line-height: 1.6; }
+/* 拖出来的选择框：压在手势层上，不挡鼠标 */
+.fp-box {
+  position: fixed; z-index: 40; pointer-events: none;
+  border: 1px solid var(--brand); border-radius: 2px;
+  background: color-mix(in srgb, var(--brand) 14%, transparent);
+}
 
 .fp-transfers {
   border-top: 1px solid var(--line-soft); padding: 8px 10px;
