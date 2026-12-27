@@ -115,7 +115,7 @@ async function save() {
 </script>
 
 <template>
-  <div ref="root" data-esc class="modal-mask" @click.self="!saving && emit('close')">
+  <div ref="root" data-esc class="modal-mask">
     <div class="modal pf">
       <!-- 仿设置窗口：顶栏单独固定，只有中间表单滚动 -->
       <header class="pf-head">
