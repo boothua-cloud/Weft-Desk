@@ -140,12 +140,12 @@ function saveFab() {
 }
 function fabDown(e: PointerEvent) {
   if (e.pointerType === 'mouse' && e.button !== 0) return
-  // 收起时点一下只负责滑出来，不在这里起拖
-  if (fabDocked.value) return
   clearFabHide()
   const el = e.currentTarget as HTMLElement
   const r = el.getBoundingClientRect()
-  dragStart = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left, oy: r.top, moved: false }
+  // 收起时小圆是居中在大按钮位置上画的，拖动展开时左上角要退回差值，指针才不会脱离
+  const sh = fabDocked.value ? (FAB_SIZE - FAB_MINI) / 2 : 0
+  dragStart = { id: e.pointerId, sx: e.clientX, sy: e.clientY, ox: r.left - sh, oy: r.top - sh, moved: false }
   try { el.setPointerCapture?.(e.pointerId) } catch { /* 合成事件没有活跃指针 */ }
 }
 function fabMove(e: PointerEvent) {
@@ -154,6 +154,8 @@ function fabMove(e: PointerEvent) {
   if (!dragStart.moved) {
     if (Math.hypot(dx, dy) < 4) return
     dragStart.moved = true
+    // 从收起的小圆拖起来就恢复成大按钮，松手后再贴边折叠
+    fabDocked.value = false
     fabDrag.value = true
   }
   fabPos.value = clampFab(dragStart.ox + dx, dragStart.oy + dy)
