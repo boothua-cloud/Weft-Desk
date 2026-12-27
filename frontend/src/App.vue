@@ -54,7 +54,9 @@ function closeAI() {
 // 竖直位置可以拖，拖到哪边就贴哪边，位置记在本地。
 const FAB_KEY = 'weft.ai.fab'
 const FAB_SIZE = 52
-const FAB_PEEK = 18
+// 收起后变成贴边的小把手，不再是切掉一半的圆
+const FAB_TAB_W = 22
+const FAB_TAB_H = 46
 const FAB_MARGIN = 12
 const FAB_HIDE_MS = 3500
 const FAB_PAD = 8
@@ -100,10 +102,13 @@ const fabY = computed(() => {
 })
 const fabStyle = computed(() => {
   let x: number
-  if (fabDrag.value && fabPos.value) x = fabPos.value.x
-  else if (fabDocked.value) x = fabSide.value === 'left' ? -(FAB_SIZE - FAB_PEEK) : winW.value - FAB_PEEK
+  let y = fabY.value
+  if (fabDocked.value) {
+    x = fabSide.value === 'left' ? 0 : Math.max(0, winW.value - FAB_TAB_W)
+    y = fabY.value + (FAB_SIZE - FAB_TAB_H) / 2
+  } else if (fabDrag.value && fabPos.value) x = fabPos.value.x
   else x = edgeX(fabSide.value)
-  return { left: `${x}px`, top: `${fabY.value}px`, right: 'auto', bottom: 'auto' }
+  return { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' }
 })
 // 按钮收在左边时气泡翻到右边，别飘出窗口
 const fabTipRight = computed(() => fabSide.value === 'left')
@@ -877,13 +882,17 @@ onUnmounted(() => {
 
     <!-- 助手入口：贴左右侧边，可上下拖，空闲几秒自动收到屏幕外，点一下露出的部分再滑出来；
          抽屉（45）比它高一层又贴右边，设置窗口和命令面板的遮罩（60）也压得住，所以不需要写显隐逻辑 -->
-    <button class="ai-fab" :class="{ on: aiOpen, dragging: fabDrag, docked: fabDocked, 'tip-right': fabTipRight }"
+    <button class="ai-fab" :class="{ on: aiOpen, dragging: fabDrag, docked: fabDocked, 'dock-left': fabDocked && fabSide === 'left', 'tip-right': fabTipRight }"
             :style="fabStyle"
             :title="fabDocked ? t('助手（{k}），点击展开', { k: formatChord(bindings.assistant) }) : t('助手（{k}），可拖动', { k: formatChord(bindings.assistant) })"
             @pointerdown="fabDown" @pointermove="fabMove" @pointerup="fabUp" @pointercancel="fabCancel"
             @pointerenter="fabEnter" @pointerleave="fabLeave"
             @click="fabClick">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+      <svg v-if="fabDocked" class="ai-fab-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.2 3.5L5.4 8l4.8 4.5" />
+      </svg>
+      <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
            stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 3.2l1.8 5.1 5.1 1.8-5.1 1.8-1.8 5.1-1.8-5.1L5.1 10l5.1-1.8z" />
         <path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
