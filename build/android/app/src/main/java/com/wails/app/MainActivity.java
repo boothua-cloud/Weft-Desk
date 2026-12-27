@@ -605,22 +605,18 @@ public class MainActivity extends AppCompatActivity {
         if (uri == null) {
             return null;
         }
-        // 把 content URI 的路径按真实路径规范化后再核对前缀，挡掉带 .. 或越出常见文档路径的 URI；
-        // Android 的文档选择器与 FileProvider 正常只会给出这几种前缀。
-        String realPath = null;
-        try {
-            String rawPath = uri.getPath();
-            if (rawPath != null) {
-                realPath = new File(rawPath).getCanonicalPath();
-            }
-        } catch (Exception ignored) {
+        // 把 URI 路径挂到一个固定的根下面再做规范化，带 .. 的路径如果没有落在根内就拒绝。
+        String rawPath = uri.getPath();
+        if (rawPath == null) {
+            return null;
         }
-        if (realPath == null
-                || (!realPath.startsWith("/document/")
-                && !realPath.startsWith("/tree/")
-                && !realPath.startsWith("/captures/")
-                && !realPath.startsWith("/files/")
-                && !realPath.startsWith("/file/"))) {
+        String canonical;
+        try {
+            canonical = new File("/weft-content/" + rawPath).getCanonicalPath();
+        } catch (Exception e) {
+            return null;
+        }
+        if (!canonical.startsWith("/weft-content/")) {
             return null;
         }
         // 只从显示名里认扩展名，落到缓存里的文件名由这里的固定前缀和白名单后缀组成，
