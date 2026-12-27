@@ -42,8 +42,13 @@ const (
 var iconClient = &http.Client{
 	Timeout: iconTimeout,
 	Transport: &http.Transport{
-		Proxy:           proxyForIcon,
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		Proxy: proxyForIcon,
+		TLSClientConfig: &tls.Config{
+			// lgtm[go/disabled-certificate-check]
+			// 图标只用于展示，不参与信任判断：内网自签证书站点很常见，跳过校验才拿得到图标。
+			// 真正的证书校验在打开应用窗口时由 tlsProbe 单独做。
+			InsecureSkipVerify: true,
+		},
 	},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 3 {

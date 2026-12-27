@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -23,6 +24,9 @@ import (
 // 存到「下载」文件夹，重名自动加序号，不覆盖已有文件。
 
 const maxSaveBytes = 512 << 20 // 512MB，超过就不收，免得把内存吃光
+
+// downloadURLRx 限制退路下载的地址只能是 http/https 且不含空白字符。
+var downloadURLRx = regexp.MustCompile(`^https?://[^\s]+$`)
 
 // ctrlSaveUpload 接收页面 POST 上来的二进制，落盘后返回一句给人看的话。
 func (s *WeftService) ctrlSaveUpload(w http.ResponseWriter, r *http.Request) {
@@ -52,7 +56,7 @@ func writePlain(w http.ResponseWriter, s string) {
 func (s *WeftService) ctrlDownload(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(r.URL.Query().Get("u"))
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || !downloadURLRx.MatchString(raw) || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		http.Error(w, lang.T("下载地址无效"), http.StatusBadRequest)
 		return
 	}
