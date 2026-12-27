@@ -36,16 +36,18 @@ async function load() {
 }
 
 // 拨一下就落库，不用另外点保存；失败把开关弹回去，别让人以为已经生效
-type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'sshRecord' | 'acceptRoutes'
-// 子网路由开关缺省为开（老版本行为），不能按 !undefined 算
+type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'sshRecord' | 'acceptRoutes' | 'preferDirect'
+// 子网路由和优先直连缺省为开（老版本行为），不能按 !undefined 算
 function prefOn(key: PrefKey): boolean {
   if (key === 'acceptRoutes') return cfg.value.acceptRoutes !== false
+  if (key === 'preferDirect') return cfg.value.preferDirect !== false
   return !!cfg.value[key]
 }
 async function toggle(key: PrefKey) {
   if (busy.value) return
   const next = !prefOn(key)
   if (key === 'acceptRoutes') cfg.value.acceptRoutes = next
+  else if (key === 'preferDirect') cfg.value.preferDirect = next
   else cfg.value[key] = next
   busy.value = key
   try {
@@ -53,10 +55,12 @@ async function toggle(key: PrefKey) {
     patch[key] = next
     const saved = await api.setUIPrefs(patch)
     if (key === 'acceptRoutes') cfg.value.acceptRoutes = saved.acceptRoutes !== false
+    else if (key === 'preferDirect') cfg.value.preferDirect = saved.preferDirect !== false
     else cfg.value[key] = saved[key]
     if (key === 'minimizeToTray') emit('notify', next ? t('托盘图标已显示') : t('托盘图标已隐藏'))
   } catch (err: any) {
     if (key === 'acceptRoutes') cfg.value.acceptRoutes = !next
+    else if (key === 'preferDirect') cfg.value.preferDirect = !next
     else cfg.value[key] = !next
     emit('notify', t('设置保存失败：{e}', { e: err?.message ?? err }))
   } finally { busy.value = '' }
@@ -125,7 +129,7 @@ onMounted(load)
         <button class="switch" :class="{ on: cfg.sshRecord }" :disabled="busy === 'sshRecord'"
                 @click="toggle('sshRecord')"></button>
       </div>
-      <div class="spread">
+      <div class="spread" style="margin-bottom:14px">
         <div style="min-width:0;padding-right:12px">
           <span style="font-size:11.5px">{{ t('接管对端通告的子网路由') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px;line-height:1.6">
@@ -134,6 +138,16 @@ onMounted(load)
         </div>
         <button class="switch" :class="{ on: prefOn('acceptRoutes') }" :disabled="busy === 'acceptRoutes'"
                 @click="toggle('acceptRoutes')"></button>
+      </div>
+      <div class="spread">
+        <div style="min-width:0;padding-right:12px">
+          <span style="font-size:11.5px">{{ t('优先直连') }}</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px;line-height:1.6">
+            {{ t('设备之间优先打通直连；关掉后始终走中继，稳定但延迟高一些。重连后生效') }}
+          </div>
+        </div>
+        <button class="switch" :class="{ on: prefOn('preferDirect') }" :disabled="busy === 'preferDirect'"
+                @click="toggle('preferDirect')"></button>
       </div>
     </div>
 

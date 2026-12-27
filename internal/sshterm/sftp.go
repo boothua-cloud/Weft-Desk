@@ -28,7 +28,10 @@ func (s *Session) SFTP() (*sftp.Client, error) {
 	if s.sftp != nil {
 		return s.sftp, nil
 	}
-	c, err := sftp.NewClient(s.client)
+	// 并发写：默认的 io.Copy 每发 32KB 就等一次 SSH_FXP_STATUS 回执，
+	// 上传速度 = 32KB / 往返延迟（50ms 的链路只有 640KB/s）。
+	// 打开并发写后同时在途 64 个包，把往返延迟藏掉；下载方向的并发读本来就是开的。
+	c, err := sftp.NewClient(s.client, sftp.UseConcurrentWrites(true))
 	if err != nil {
 		return nil, lang.Errf("服务器不支持 SFTP：%v", err)
 	}
@@ -320,6 +323,10 @@ type progressReader struct {
 	last  time.Time
 	cb    func(done, total int64)
 }
+
+// Size 让 pkg/sftp 的 ReadFrom 知道总长度，才会按长度拆分并发写；
+// 没有它时并发写退化成逐块等待回执。
+func (p *progressReader) Size() int64 { return p.total }
 
 func (p *progressReader) Read(b []byte) (int, error) {
 	n, err := p.r.Read(b)

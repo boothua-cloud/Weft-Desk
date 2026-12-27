@@ -34,6 +34,8 @@ type uiPrefsPatch struct {
 	// AcceptRoutes 是是否接管对端通告的子网路由。它不是纯界面偏好：
 	// 引擎在跑时要当场把 RouteAll 重新下发，所以下面单独通知引擎。
 	AcceptRoutes *bool `json:"acceptRoutes"`
+	// PreferDirect 是优先直连；关掉后下一次连接统一走中继。
+	PreferDirect *bool `json:"preferDirect"`
 }
 
 // SetUIPrefs 只改偏好开关，不动 BaseURL / 引擎等需要重连的字段。
@@ -66,6 +68,9 @@ func (s *WeftService) SetUIPrefs(ctx context.Context, raw string) (string, error
 	}
 	if p.AcceptRoutes != nil {
 		s.cfg.AcceptRoutes = p.AcceptRoutes
+	}
+	if p.PreferDirect != nil {
+		s.cfg.PreferDirect = p.PreferDirect
 	}
 	cfg, hook := s.cfg, s.prefsHook
 	upd, preview := s.upd, s.cfg.PreviewChannel

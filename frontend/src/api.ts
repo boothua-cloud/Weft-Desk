@@ -269,6 +269,8 @@ export interface Config {
   nameSync: boolean
   // 是否接管对端通告的子网路由；缺省为 true（老版本行为）
   acceptRoutes?: boolean
+  // 设备之间优先直连；缺省为 true，关掉后始终走中继
+  preferDirect?: boolean
   // 全局会话录制；单台机器还能再单独开
   sshRecord: boolean
   // 审计保留：超过就裁旧的，0 表示不限

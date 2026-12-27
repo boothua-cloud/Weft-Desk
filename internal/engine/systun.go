@@ -18,6 +18,7 @@ import (
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
 	wgtun "github.com/tailscale/wireguard-go/tun"
+	"tailscale.com/envknob"
 	"tailscale.com/ipn"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/netns"
@@ -489,6 +490,13 @@ func (e *systemTUNEngine) Up(c model.Config) error {
 	InstallBoundResolver()
 	// 探测只用于日志和故障提示：导出给界面看本机有没有 TUN 代理在跑。
 	e.refreshProxyTUN()
+	// 连接方式：默认优先直连；关掉后让 magicsock 不再发直连探测，
+	// 所有对端统一走中继，不会在直连与中继之间来回切。
+	if c.PrefersDirect() {
+		envknob.Setenv("TS_DEBUG_NEVER_DIRECT_UDP", "0")
+	} else {
+		envknob.Setenv("TS_DEBUG_NEVER_DIRECT_UDP", "1")
+	}
 
 	srv := &tsnet.Server{
 		Dir:       dir,

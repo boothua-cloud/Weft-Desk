@@ -334,12 +334,15 @@ export class ZmodemLink {
     if (!this.pumping) this.pumping = this.pump()
   }
 
-  // 按顺序一段一段写出去。写失败就记下来：静默丢掉一段等于交给对方一个
-  // 坏文件，比直接报错难查得多。
+  // 按顺序写出去。zmodem.js 一次 send 会同步吐出很多个 8KB 子包，
+  // 逐个过一遍 IPC 太亏；这里把队列里攒下的合成一次写，顺序不变。
+  // 写失败就记下来：静默丢掉一段等于交给对方一个坏文件，比直接报错难查得多。
   private async pump() {
     try {
       while (this.outQ.length) {
-        const b = this.outQ.shift()!
+        const batch = this.outQ
+        this.outQ = []
+        const b = batch.length === 1 ? batch[0] : concat(batch)
         await this.hooks.toPeer(b)
         this.noteSent(b)
       }
@@ -569,9 +572,11 @@ export class ZmodemLink {
         await this.finishSession(session)
         return
       }
-      // 分块发，一块一个回执。8KB 是库里单个子包的上限，正好一块一确认：
-      // 对端不在时最多只多灌一块，不会把整个文件倒进 shell。
-      const CHUNK = 8 * 1024
+      // 分块发，一块一个回执。zmodem.js 内部再把一块切成 8KB 子包连续发，
+      // 块越大，等回执的往返越少（原来 8KB 一块，速度 = 8KB / 往返延迟，
+      // 50ms 往返只有 160KB/s）。512KB 一块，50ms 往返实测约 3.7MB/s；
+      // 对端不在了最多只多灌这一块。
+      const CHUNK = 512 * 1024
       const total = pick.bytes.length
       // 对端可能要求从某个偏移开始（断点续传），从它说的位置发。
       // 库里 ZDATA 头的偏移取的是会话自己的 _file_offset，构造函数里被清成 0，

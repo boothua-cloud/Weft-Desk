@@ -2679,6 +2679,8 @@ export const EN: Record<string, Translation> = {
   '同时用普通算法和抗量子算法协商密钥，量子计算机也难破解': 'Negotiates keys with both classic and quantum-resistant algorithms, so even quantum computers cannot break it',
   '目前安全，但挡不住将来的量子计算机': 'Secure today, but not against future quantum computers',
   '上次握手：{how}': 'Last handshake: {how}',
+  '优先直连': 'Prefer direct connections',
+  '设备之间优先打通直连；关掉后始终走中继，稳定但延迟高一些。重连后生效': 'Try direct peer-to-peer connections first; when off, always relay (steadier, slightly higher latency). Takes effect after reconnecting',
   '上次：{label}': 'Last: {label}',
   '当前会话的 WireGuard 握手方式': 'WireGuard handshake mode of the current session',
   '当前会话还没记录握手方式，这是上一次握手用的方式': 'The current session has no handshake mode yet; this is the mode of the last handshake',

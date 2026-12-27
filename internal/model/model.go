@@ -53,6 +53,10 @@ type Config struct {
 	// 「服务端批准一条假路由就把内网流量引到对方机器」这条路堵上。
 	AcceptRoutes *bool `json:"acceptRoutes,omitempty"`
 
+	// PreferDirect 是设备之间优先直连。为 nil 表示默认（优先直连）；
+	// 关掉后不再探测直连，所有流量统一走中继，不会在直连与中继之间来回切。
+	PreferDirect *bool `json:"preferDirect,omitempty"`
+
 	// SshRecord 打开后所有终端会话都录到本地（单台机器的 Record 可以再开）。
 	SshRecord bool `json:"sshRecord"`
 
@@ -78,6 +82,11 @@ const ConfigVersion = 1
 // AcceptsSubnetRoutes 返回是否接管对端通告的子网路由，没设置过时默认接管。
 func (c Config) AcceptsSubnetRoutes() bool {
 	return c.AcceptRoutes == nil || *c.AcceptRoutes
+}
+
+// PrefersDirect 返回是否优先直连，没设置过时默认优先直连。
+func (c Config) PrefersDirect() bool {
+	return c.PreferDirect == nil || *c.PreferDirect
 }
 
 // Profile 是一个 Headscale 服务端的连接配置。
