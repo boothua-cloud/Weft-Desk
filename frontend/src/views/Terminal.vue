@@ -664,12 +664,13 @@ function bindTermKeys(term: Terminal, pane: HTMLElement) {
   }
   term.attachCustomKeyEventHandler((e) => {
     if (e.isComposing) return true
+    // 拦下来就停在这一层，别让 ⌘⇧C 冒到 App 的全局监听去断开隧道
     if (isTermCopyKey(e)) {
-      if (e.type === 'keydown') { e.preventDefault(); void copySelection() }
+      if (e.type === 'keydown') { e.preventDefault(); e.stopPropagation(); void copySelection() }
       return false
     }
     if (isTermPasteKey(e)) {
-      if (e.type === 'keydown') { e.preventDefault(); void pasteClipboard() }
+      if (e.type === 'keydown') { e.preventDefault(); e.stopPropagation(); void pasteClipboard() }
       return false
     }
     // 其余平台上不带 Shift 的 Ctrl+V 不再当粘贴，也别把 ^V 发给远端

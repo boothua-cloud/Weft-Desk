@@ -38,13 +38,19 @@ export const DEFS: ShortcutDef[] = [
   { action: 'refresh', label: '刷新数据', desc: '刷新状态与列表', def: 'mod+r' },
   { action: 'settings', label: '打开设置', desc: '', def: 'mod+,' },
   { action: 'terminal', label: '终端工具', desc: '', def: 'mod+t' },
-  { action: 'connect', label: '连接 / 断开', desc: '连接或断开隧道', def: 'mod+shift+c' },
+  // 不用 mod+shift+c：终端里那是复制，留着会一按就断隧道
+  { action: 'connect', label: '连接 / 断开', desc: '连接或断开隧道', def: 'mod+shift+x' },
   { action: 'theme', label: '切换主题', desc: '切换亮色 / 暗色', def: 'mod+shift+l' },
   { action: 'bundle', label: '生成诊断包', desc: '脱敏打包', def: 'mod+shift+d' },
   { action: 'assistant', label: '内置助手', desc: '问设备、规则和报错', def: 'mod+j' },
 ]
 
 const STORE_KEY = 'weft.shortcuts.v1'
+
+// 改过默认值的动作：本机存过的旧默认顺手迁到新键，改过自定义键的保持不动
+const LEGACY_DEFAULTS: Partial<Record<Action, { from: string; to: string }>> = {
+  connect: { from: 'mod+shift+c', to: 'mod+shift+x' },
+}
 
 function defaults(): Record<Action, string> {
   const out = {} as Record<Action, string>
@@ -64,6 +70,13 @@ function load(): Record<Action, string> {
       if (typeof saved[d.action] === 'string') base[d.action] = saved[d.action] as string
     }
   } catch { /* 存坏了就按默认来 */ }
+  for (const d of DEFS) {
+    const old = LEGACY_DEFAULTS[d.action]
+    if (!old || base[d.action] !== old.from) continue
+    // 新键已经被别的动作占了就不迁，免得把另一个动作顶掉
+    if (Object.values(base).includes(old.to)) continue
+    base[d.action] = old.to
+  }
   return base
 }
 

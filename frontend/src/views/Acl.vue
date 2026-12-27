@@ -285,7 +285,19 @@ async function load() {
   }
 }
 onMounted(load)
-watch(reloadTick, load)
+// 有未保存改动时刷新不覆盖草稿，免得按 ⌘R 或点刷新把正在写的规则冲掉
+let reloadSkipped = false
+watch(reloadTick, () => {
+  if (dirty.value && !loading.value) {
+    if (!reloadSkipped) {
+      reloadSkipped = true
+      emit('notify', t('ACL 有未保存的改动，已跳过刷新'))
+    }
+    return
+  }
+  reloadSkipped = false
+  void load()
+})
 
 // ⌘S / Ctrl+S 和点「保存并应用」走同一条路，同样先看差异再落盘
 function onSaveKey(e: KeyboardEvent) {

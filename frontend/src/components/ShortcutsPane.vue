@@ -90,6 +90,41 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
       </div>
     </div>
 
+    <div class="sc-fixed">
+      <div class="sc-fixed-head">
+        <b>{{ t('固定快捷键') }}</b>
+        <span class="faint">{{ t('这些键位在对应场景里生效，不能改') }}</span>
+      </div>
+      <div class="sc-fixed-row">
+        <span>{{ t('终端复制 / 粘贴') }}</span>
+        <span class="sc-fixed-keys">
+          <kbd>{{ formatChord('mod+shift+c') }}</kbd>
+          <kbd>{{ formatChord('mod+shift+v') }}</kbd>
+        </span>
+      </div>
+      <div class="sc-fixed-row">
+        <span>{{ t('终端字号') }}</span>
+        <span class="sc-fixed-keys">
+          <kbd>{{ formatChord('mod+=') }}</kbd>
+          <kbd>{{ formatChord('mod+-') }}</kbd>
+          <kbd>{{ formatChord('mod+0') }}</kbd>
+        </span>
+      </div>
+      <div class="sc-fixed-row">
+        <span>{{ t('终端中断') }}</span>
+        <span class="sc-fixed-keys"><kbd>Ctrl+C</kbd></span>
+      </div>
+      <div class="sc-fixed-row">
+        <span>{{ t('ACL 编辑器保存') }}</span>
+        <span class="sc-fixed-keys"><kbd>{{ formatChord('mod+s') }}</kbd></span>
+      </div>
+      <div class="sc-fixed-row">
+        <span>{{ t('关闭弹窗') }}</span>
+        <span class="sc-fixed-keys"><kbd>Esc</kbd></span>
+        <span class="sc-fixed-note">{{ t('设置窗口除外') }}</span>
+      </div>
+    </div>
+
     <div v-if="clash" class="notice warn" style="margin-top:12px">{{ clash }}</div>
 
     <div class="faint sc-note">
@@ -157,6 +192,27 @@ onUnmounted(() => window.removeEventListener('keydown', onKey, true))
 .sc-reset:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
 .sc-reset:disabled { opacity: .28; }
 .sc-reset svg { width: 13px; height: 13px; }
+
+.sc-fixed {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--bg);
+  padding: 10px 14px 9px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.sc-fixed-head { display: flex; align-items: baseline; gap: 8px; }
+.sc-fixed-head b { font-size: 11.5px; font-weight: 600; }
+.sc-fixed-head .faint { font-size: 10.5px; }
+.sc-fixed-row { display: flex; align-items: center; gap: 10px; font-size: 11px; }
+.sc-fixed-row > span:first-child { flex: 1; color: var(--muted); }
+.sc-fixed-keys { display: inline-flex; gap: 4px; }
+.sc-fixed-keys kbd {
+  font-family: var(--mono);
+  font-size: 10.5px; line-height: 1; font-weight: 500;
+  padding: 4px 6px; border-radius: 5px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--text);
+}
+.sc-fixed-note { font-size: 10px; color: var(--faint); }
 
 .sc-note { font-size: 10.5px; line-height: 1.8; }
 </style>

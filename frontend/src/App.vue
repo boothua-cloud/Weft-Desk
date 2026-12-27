@@ -19,7 +19,7 @@ import UpdateDialog from './components/UpdateDialog.vue'
 import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import AiPanel from './components/AiPanel.vue'
-import { bindings, matchAction, formatChord, accelOf, setPlatform } from './shortcuts'
+import { bindings, matchAction, formatChord, accelOf, isMac, setPlatform } from './shortcuts'
 import { langRev, t } from './i18n'
 
 const page = ref('overview')
@@ -388,8 +388,13 @@ async function runAction(name: string) {
 // 全局按键：只认设置里配过、且带 ⌘/Ctrl 的组合，免得跟输入抢键
 function onGlobalKey(e: KeyboardEvent) {
   if (e.isComposing || e.repeat) return
+  // 非 mac 上全局键位用的是 Ctrl，在终端里 Ctrl+K / R / T / J 都是控制字符，终端聚焦时全让给终端
+  if (!isMac.value && (e.target as Element | null)?.closest?.('.xterm')) return
   const act = matchAction(e)
   if (!act) return
+  // 设置窗口或任何弹层开着时全局键让位，配置到一半不会被切走；命令面板自己还能用同一个键收起
+  const layered = settingsOpen.value || !!document.querySelector('[data-esc], .modal-mask, .cp-mask')
+  if (layered && !(act === 'palette' && paletteOpen.value)) return
   e.preventDefault()
   void runAction(act)
 }
