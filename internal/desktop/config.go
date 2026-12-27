@@ -312,6 +312,12 @@ func (s *WeftService) DeleteProfile(ctx context.Context, id string) error {
 	// 删本地配置不该把别人的钥匙作废。
 	secret.Delete(secret.Main + "." + id)
 	secret.Delete(secret.Auth + "." + id)
+	// 这个服务端的授权 Key 备注也没用了，一并清掉（备注是全局表里的独立行）
+	if notes, err := s.store.ListKV("authkey_note:" + id + ":"); err == nil {
+		for k := range notes {
+			_ = s.store.DeleteKV("authkey_note:" + id + ":" + k)
+		}
+	}
 
 	if deletingActive {
 		store.LoadProfileSecrets(next)

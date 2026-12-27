@@ -300,13 +300,42 @@ func (h *Hub) stopLocked(e *entry) {
 }
 
 func (h *Hub) acceptLoop(e *entry, ln net.Listener) {
+	var delay time.Duration
 	for {
 		c, err := ln.Accept()
 		if err != nil {
-			return // listener 被关闭（换监听地址或规则被删）
+			if model.IsClosedErr(err) {
+				return // listener 被关闭（换监听地址或规则被删）
+			}
+			// 临时错误（同时开的连接太多、描述符暂时不够等）：退避一下接着接。
+			// 不然协程一退，条目还显示 listening，实际再也接不进新连接。
+			if ne, ok := err.(net.Error); ok && (ne.Timeout() || ne.Temporary()) {
+				if delay == 0 {
+					delay = 5 * time.Millisecond
+				} else if delay *= 2; delay > time.Second {
+					delay = time.Second
+				}
+				time.Sleep(delay)
+				continue
+			}
+			h.failListener(e, ln, err)
+			return
 		}
+		delay = 0
 		go h.pipe(e, c)
 	}
+}
+
+// failListener 把已经不可用的监听器标成 error，关掉交给重试计时器重建。
+func (h *Hub) failListener(e *entry, ln net.Listener, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_ = ln.Close()
+	if e.ln != ln {
+		return // 已经被重新同步换掉了
+	}
+	e.ln, e.state, e.err = nil, "error", lang.F("监听端口 %d 出错：%v", e.rule.LocalPort, err)
+	h.scheduleRetryLocked()
 }
 
 // pipe 只做字节搬运，不碰协议。上游连接用引擎 Dialer 发起，

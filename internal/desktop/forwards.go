@@ -219,8 +219,11 @@ func (s *WeftService) SaveForward(ctx context.Context, raw string) error {
 			}
 		}
 		s.mu.Lock()
-		on, bind := s.forwardOn, s.cfg.ForwardBind
+		on, bind, socksOn, socksPort := s.forwardOn, s.cfg.ForwardBind, s.cfg.SocksEnabled, s.cfg.SocksPort
 		s.mu.Unlock()
+		if socksOn && socksPort == r.LocalPort {
+			return lang.Errf("本地端口 %d 已被 SOCKS5 代理占用", r.LocalPort)
+		}
 		// 同一条规则同端口已经在监听时不能再试听，否则会把自己判成占用
 		ours := false
 		if on {
@@ -288,8 +291,11 @@ func (s *WeftService) ToggleForward(ctx context.Context, id string, enabled bool
 					}
 				}
 				s.mu.Lock()
-				on, bind := s.forwardOn, s.cfg.ForwardBind
+				on, bind, socksOn, socksPort := s.forwardOn, s.cfg.ForwardBind, s.cfg.SocksEnabled, s.cfg.SocksPort
 				s.mu.Unlock()
+				if socksOn && socksPort == r.LocalPort {
+					return lang.Errf("本地端口 %d 已被 SOCKS5 代理占用", r.LocalPort)
+				}
 				// 总开关关着时这条规则不会真的起监听，也就谈不上占用
 				if on {
 					if err := checkPortFree(bind, r.LocalPort); err != nil {

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/boothua/weft/internal/controlplane"
 	"github.com/boothua/weft/internal/lang"
@@ -97,7 +99,49 @@ func (s *WeftService) ListAuthKeys(ctx context.Context) (string, error) {
 	if msg := s.manageErr(); msg != "" {
 		return toJSON(model.Cached[model.AuthKey]{Items: []model.AuthKey{}, Source: "none", Error: msg})
 	}
-	return cachedList(s.store, s.cacheKey("authkeys"), s.cp.AuthKeys)
+	key := s.cacheKey("authkeys")
+	items, err := s.cp.AuthKeys()
+	if err == nil {
+		// 在别的终端或命令行删掉的 Key 不会走本机的删除接口，顺手把这类
+		// 服务端已经没有的本地备注清掉
+		s.pruneAuthKeyNotes(items)
+		_ = s.store.CachePut(key, items)
+		return toJSON(model.Cached[model.AuthKey]{Items: items, Source: "live", UpdatedAt: fmtTime(time.Now())})
+	}
+	var cached []model.AuthKey
+	if ts, ok := s.store.CacheRead(key, &cached); ok {
+		return toJSON(model.Cached[model.AuthKey]{Items: cached, Source: "cache", UpdatedAt: fmtTime(parseTS(ts)), Error: err.Error()})
+	}
+	return "", err
+}
+
+// pruneAuthKeyNotes 清掉当前服务端的本地备注里、服务端已经不存在的 Key。
+// 备注只存在本机，列表刷新时对一遍是唯一的回收时机。
+func (s *WeftService) pruneAuthKeyNotes(keys []model.AuthKey) {
+	notes, err := s.authNotes()
+	if err != nil || len(notes) == 0 {
+		return
+	}
+	prefix := s.authNotePrefix()
+	for _, id := range orphanAuthKeyNotes(notes, keys) {
+		_ = s.store.DeleteKV(prefix + id)
+	}
+}
+
+// orphanAuthKeyNotes 找出本地有备注、服务端列表里已经没有的 Key ID。
+func orphanAuthKeyNotes(notes map[string]string, keys []model.AuthKey) []string {
+	alive := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		alive[k.ID] = true
+	}
+	var out []string
+	for id := range notes {
+		if !alive[id] {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *WeftService) CreateAuthKey(ctx context.Context, user string, reusable, ephemeral bool, days int, tags string) (string, error) {
@@ -113,13 +157,48 @@ func (s *WeftService) CreateAuthKey(ctx context.Context, user string, reusable, 
 	return key, nil
 }
 
+// authNotePrefix 是当前服务端的授权 Key 备注前缀。
+// 备注只存本机，但 Key 的 ID 是各家服务端各自编号的，带上服务端 ID 才不会串。
+func (s *WeftService) authNotePrefix() string {
+	return s.cacheKey("authkey_note") + ":"
+}
+
+// authNotes 列出当前服务端的备注，键是 Key ID。遇到旧版没带服务端标识的
+// 全局备注就顺手迁到当前服务端名下，升级后原来的备注照常看得到。
+func (s *WeftService) authNotes() (map[string]string, error) {
+	all, err := s.store.ListKV("authkey_note:")
+	if err != nil {
+		return nil, err
+	}
+	prefix := s.authNotePrefix()
+	// ListKV 已经把 authkey_note: 去掉了，剩下的键形如 <服务端ID>:<Key ID>
+	rel := strings.TrimPrefix(prefix, "authkey_note:")
+	out := map[string]string{}
+	for k, v := range all {
+		if id, ok := strings.CutPrefix(k, rel); ok {
+			if id != "" {
+				out[id] = v
+			}
+			continue
+		}
+		if strings.Contains(k, ":") {
+			continue // 别的服务端的备注
+		}
+		if err := s.store.SetKV(prefix+k, v); err == nil {
+			_ = s.store.DeleteKV("authkey_note:" + k)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
 // AuthKeyNotes 返回本地存的授权 Key 备注，键是 Key 的 ID。
 // headscale 不记这把 Key 给了谁，备注只存在本机。
 func (s *WeftService) AuthKeyNotes(ctx context.Context) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
 	}
-	notes, err := s.store.ListKV("authkey_note:")
+	notes, err := s.authNotes()
 	if err != nil {
 		return "", err
 	}
@@ -135,10 +214,11 @@ func (s *WeftService) SetAuthKeyNote(ctx context.Context, id, note string) error
 	if len([]rune(note)) > 120 {
 		return lang.E("备注最多 120 个字")
 	}
+	key := s.authNotePrefix() + id
 	if note == "" {
-		return s.store.DeleteKV("authkey_note:" + id)
+		return s.store.DeleteKV(key)
 	}
-	return s.store.SetKV("authkey_note:"+id, note)
+	return s.store.SetKV(key, note)
 }
 
 func (s *WeftService) ExpireAuthKey(ctx context.Context, id string) error {
@@ -162,7 +242,7 @@ func (s *WeftService) DeleteAuthKey(ctx context.Context, id string) error {
 		return err
 	}
 	// Key 没了，本机那条备注也别留着（备注不占服务端，删失败不影响结果）
-	_ = s.store.DeleteKV("authkey_note:" + id)
+	_ = s.store.DeleteKV(s.authNotePrefix() + id)
 	s.audit("删除授权 Key", id, nil)
 	return nil
 }
@@ -199,7 +279,7 @@ func (s *WeftService) BatchAuthKeys(ctx context.Context, ids []string, op string
 			continue
 		}
 		if op == "delete" {
-			_ = s.store.DeleteKV("authkey_note:" + id)
+			_ = s.store.DeleteKV(s.authNotePrefix() + id)
 		}
 		res.Done++
 	}

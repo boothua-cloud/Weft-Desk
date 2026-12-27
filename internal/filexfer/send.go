@@ -184,11 +184,14 @@ func baseURL(ip string, port int) string {
 	return "http://" + net.JoinHostPort(ip, strconv.Itoa(port))
 }
 
+// client 每次调用都新建，没有地方复用连接池；所以一个请求用完就关。
+// 不关的话，每次 Ping 完都会在各自的 Transport 里留一条空闲连接和读协程
+// （默认 IdleConnTimeout 90 秒），选设备时逐台探一遍就会攒下一堆。
 func client(dial DialFunc) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
-			DialContext:         dial,
-			MaxIdleConnsPerHost: 1,
+			DialContext:       dial,
+			DisableKeepAlives: true,
 			// 关掉自动压缩：这个请求体是文件流，压了等于先读一遍整个文件
 			DisableCompression: true,
 			// 大文件在慢链路上可能要传几分钟，别让 Transport 自己掐

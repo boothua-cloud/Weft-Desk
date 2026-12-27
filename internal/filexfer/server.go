@@ -264,13 +264,14 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		rid     string
 		idx     int
 		allowed bool
+		want    int64
 		cached  *savedFile
 	)
 	if !same {
 		// 跨账号：必须带着已同意请求的编号和文件序号，且文件跟申请时对得上
 		rid = r.URL.Query().Get("rid")
 		idx, _ = strconv.Atoi(r.URL.Query().Get("idx"))
-		allowed, cached, perr = s.permitUpload(ip, rid, idx, normalizeName(name), r.ContentLength)
+		allowed, want, cached, perr = s.permitUpload(ip, rid, idx, normalizeName(name), r.ContentLength)
 		if perr != nil {
 			writeErr(w, http.StatusBadRequest, perr.Error())
 			return
@@ -289,10 +290,24 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	path, n, err := s.save(name, r.Body)
+	// 跨账号分块传输时请求头里没有长度（ContentLength 是 -1），单靠请求头
+	// 判不出多少字节，只能在这里卡住：最多读「申请的大小 + 1」，多一个就算不符。
+	body := io.Reader(r.Body)
+	if !same {
+		body = io.LimitReader(r.Body, want+1)
+	}
+	path, n, err := s.save(name, body)
 	if err != nil {
 		s.record(model.FileXfer{Dir: "in", Peer: host, Name: name, OK: false, Error: err.Error()})
 		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !same && n != want {
+		// 实际字节数和申请时说的不一致，落盘的那份不能留
+		_ = os.Remove(path)
+		msg := lang.T("文件大小和申请时说的不一致")
+		s.record(model.FileXfer{Dir: "in", Peer: host, Name: filepath.Base(path), OK: false, Error: msg})
+		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
 	if !same {
@@ -383,10 +398,22 @@ func reserve(dir, name string) (string, error) {
 			return "", lang.Errf("建不了文件：%v", err)
 		}
 	}
-	// 同名上千个基本是有人在刷，用随机后缀收下，总比直接丢掉好
-	suffix := make([]byte, 4)
-	_, _ = rand.Read(suffix)
-	return filepath.Join(dir, base+"-"+hex.EncodeToString(suffix)+ext), nil
+	// 同名上千个基本是有人在刷，用随机后缀收下，总比直接丢掉好。
+	// 也要用 O_EXCL 占位：Rename 会覆盖已有文件，光拼个随机名字不够。
+	for i := 0; i < 16; i++ {
+		suffix := make([]byte, 4)
+		_, _ = rand.Read(suffix)
+		path := filepath.Join(dir, base+"-"+hex.EncodeToString(suffix)+ext)
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if err == nil {
+			_ = f.Close()
+			return path, nil
+		}
+		if !os.IsExist(err) {
+			return "", lang.Errf("建不了文件：%v", err)
+		}
+	}
+	return "", lang.E("收件目录里同名文件太多")
 }
 
 // cleanName 把对端送来的名字压成一个安全的文件名。

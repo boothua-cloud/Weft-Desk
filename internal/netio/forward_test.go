@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -221,5 +222,45 @@ func TestApplyRestartsWhenViaChanges(t *testing.T) {
 	_ = c.Close()
 	if calls != 0 {
 		t.Fatalf("改成直连后还在走跳板机：via 被调了 %d 次", calls)
+	}
+}
+
+type tempAcceptErr struct{}
+
+func (tempAcceptErr) Error() string   { return "too many open files" }
+func (tempAcceptErr) Timeout() bool   { return false }
+func (tempAcceptErr) Temporary() bool { return true }
+
+type scriptedListener struct {
+	calls atomic.Int32
+}
+
+func (l *scriptedListener) Accept() (net.Conn, error) {
+	if l.calls.Add(1) == 1 {
+		return nil, tempAcceptErr{}
+	}
+	return nil, net.ErrClosed
+}
+func (l *scriptedListener) Close() error   { return nil }
+func (l *scriptedListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// Accept 碰到临时错误（描述符暂时不够等）不能直接退出：退出后条目仍是
+// listening，但错误没人知道，连接就再也进不来了。只有关闭错误才该退出。
+func TestAcceptLoopRetriesTemporaryError(t *testing.T) {
+	h := New(nil)
+	ln := &scriptedListener{}
+	e := &entry{rule: model.ForwardRule{Name: "r", LocalPort: 1234}, ln: ln, state: "listening"}
+	done := make(chan struct{})
+	go func() {
+		h.acceptLoop(e, ln)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("acceptLoop 没有退出")
+	}
+	if got := ln.calls.Load(); got != 2 {
+		t.Fatalf("Accept 调用次数 = %d，期望 2（临时错误后应重试，关闭错误才退出）", got)
 	}
 }

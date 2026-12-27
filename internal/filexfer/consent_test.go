@@ -442,6 +442,22 @@ func TestConsentUploadChecksNameAndSize(t *testing.T) {
 	if code := post("原名.txt", "另一个编号1234", 0, "abcdef"); code != http.StatusForbidden {
 		t.Fatalf("编号对不上应当 403，实际 %d", code)
 	}
+	// 分块传输不带 Content-Length，请求头里看不了大小，只能在收的时候卡住：
+	// 多一个字节就判不符，不能把超出申请大小的内容留下来
+	chunked, err := http.NewRequest(http.MethodPost,
+		ts.URL+"/v1/file?name="+url.QueryEscape("原名.txt")+"&rid="+url.QueryEscape(c.ID)+"&idx=0",
+		struct{ io.Reader }{strings.NewReader("abcdefg")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cresp, err := http.DefaultClient.Do(chunked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cresp.Body.Close()
+	if cresp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("分块上传大小不符应当 400，实际 %d", cresp.StatusCode)
+	}
 	if names := dirNames(t, dir); len(names) != 0 {
 		t.Fatalf("校验没过不该落盘：%v", names)
 	}
@@ -450,5 +466,34 @@ func TestConsentUploadChecksNameAndSize(t *testing.T) {
 	}
 	if names := dirNames(t, dir); len(names) != 1 || names[0] != "原名.txt" {
 		t.Fatalf("收件目录不对：%v", names)
+	}
+}
+
+// 关了文件接收之后：待确认的请求不再出现在收件箱、界面点同意会报错、
+// 发送方轮询拿到过期并收到明确原因，而不是继续弹窗或一直挂着。
+func TestPendingRequestHiddenWhenReceiveOff(t *testing.T) {
+	s, _, port, _ := startXferServer(t, false)
+	var on atomic.Bool
+	on.Store(true)
+	s.SetEnabled(on.Load)
+	got := make(chan model.FileRequest, 1)
+	s.OnRequest(func(r model.FileRequest) { got <- r })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := NewConsent([]model.FileRequestFile{{Name: "a.txt", Size: 3}})
+	go func() { _ = AwaitConsent(ctx, plainDial, "127.0.0.1", port, c, nil) }()
+	req := waitReq(t, got)
+
+	on.Store(false)
+	if list := s.Inbox(); len(list) != 0 {
+		t.Fatalf("关了接收不该还列待确认请求：%v", list)
+	}
+	if _, err := s.Answer(req.ID, true); err == nil {
+		t.Fatal("关了接收时点同意应当报错")
+	}
+	state, err := consentDecisionOnce(context.Background(), plainDial, "127.0.0.1", port, c.ID, 1)
+	if err != nil || state != "expired" {
+		t.Fatalf("关了接收后轮询应过期，实际 state=%q err=%v", state, err)
 	}
 }

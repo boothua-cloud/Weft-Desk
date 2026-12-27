@@ -193,6 +193,11 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodGet:
 		id := r.URL.Query().Get("id")
+		if !s.receiveOn() {
+			// 关了文件接收，挂着的请求直接当过期，发送方重发 POST 时会拿到明确原因
+			writeJSON(w, map[string]any{"state": "expired"})
+			return
+		}
 		wait := 20 * time.Second
 		if v := r.URL.Query().Get("wait"); v != "" {
 			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 30 {
@@ -258,6 +263,9 @@ func (s *Server) dropExpiredLocked(now time.Time) {
 
 // Answer 是本机界面点「同意」或「拒绝」。
 func (s *Server) Answer(id string, allow bool) (model.FileRequest, error) {
+	if !s.receiveOn() {
+		return model.FileRequest{}, lang.E("这台设备关了文件接收")
+	}
 	s.reqMu.Lock()
 	defer s.reqMu.Unlock()
 	now := time.Now()
@@ -282,6 +290,10 @@ func (s *Server) Answer(id string, allow bool) (model.FileRequest, error) {
 
 // Inbox 列出还在等人确认的跨账号发送请求，界面轮询它兜底弹窗。
 func (s *Server) Inbox() []model.FileRequest {
+	if !s.receiveOn() {
+		// 接收关了就不该再弹确认框：弹出来点了同意也传不进来
+		return []model.FileRequest{}
+	}
 	s.reqMu.Lock()
 	defer s.reqMu.Unlock()
 	s.dropExpiredLocked(time.Now())
@@ -296,10 +308,11 @@ func (s *Server) Inbox() []model.FileRequest {
 }
 
 // permitUpload 校验一次跨账号上传：来源地址、请求编号、文件序号、名字、大小
-// 都要跟同意的那一条对得上。返回 cached 非空表示这份文件之前已经收过。
-func (s *Server) permitUpload(ip, rid string, idx int, name string, contentLen int64) (bool, *savedFile, error) {
+// 都要跟同意的那一条对得上。返回 want 是申请时声明的文件大小，cached 非空
+// 表示这份文件之前已经收过。
+func (s *Server) permitUpload(ip, rid string, idx int, name string, contentLen int64) (ok bool, want int64, cached *savedFile, err error) {
 	if rid == "" {
-		return false, nil, nil
+		return false, 0, nil, nil
 	}
 	s.reqMu.Lock()
 	defer s.reqMu.Unlock()
@@ -307,25 +320,25 @@ func (s *Server) permitUpload(ip, rid string, idx int, name string, contentLen i
 	s.dropExpiredLocked(now)
 	p := s.reqs[rid]
 	if p == nil || p.req.IP != ip || p.state != "approved" {
-		return false, nil, nil
+		return false, 0, nil, nil
 	}
 	if idx < 0 || idx >= len(p.req.Files) {
-		return false, nil, lang.E("请求里的文件序号不对")
+		return false, 0, nil, lang.E("请求里的文件序号不对")
 	}
 	meta := p.req.Files[idx]
 	if name != meta.Name {
-		return false, nil, lang.E("文件名和申请时说的不一致")
+		return false, 0, nil, lang.E("文件名和申请时说的不一致")
 	}
 	if contentLen >= 0 && contentLen != meta.Size {
-		return false, nil, lang.E("文件大小和申请时说的不一致")
+		return false, 0, nil, lang.E("文件大小和申请时说的不一致")
 	}
-	if cached, ok := p.files[idx]; ok {
-		c := cached
-		return true, &c, nil
+	if got, ok := p.files[idx]; ok {
+		c := got
+		return true, meta.Size, &c, nil
 	}
 	// 还在传就续期，大文件和断线重发不会被时间掐掉
 	p.approvedUntil = now.Add(approvalTTL)
-	return true, nil, nil
+	return true, meta.Size, nil, nil
 }
 
 // rememberUpload 记下已经收好的文件，重发时直接返回结果，不再落一份。

@@ -287,7 +287,7 @@ function push(s: PingSample) {
 
 async function tick() {
   const ip = watchIP.value
-  if (!ip || watchBusy) return
+  if (!ip || watchBusy || document.hidden) return
   watchBusy = true
   try {
     const s = await api.pingPeer(ip)
