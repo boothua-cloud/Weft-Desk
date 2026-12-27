@@ -41,6 +41,8 @@ type TunnelEngine interface {
 	SetExitNode(ip string) error
 	// SetAdvertise 改本机对外提供的东西：子网列表，或者整台机器当出口节点。
 	SetAdvertise(routes []string, serveExit bool) error
+	// SetAcceptRoutes 开关「接管对端通告的子网路由」。
+	SetAcceptRoutes(on bool) error
 	Shutdown()
 }
 

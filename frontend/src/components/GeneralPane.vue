@@ -14,7 +14,7 @@ const cfg = ref<Config>({
   authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
-  nameSync: false, previewChannel: false, sshRecord: false,
+  nameSync: false, previewChannel: false, sshRecord: false, acceptRoutes: true,
   auditKeepDays: 90, auditKeepRows: 50000,
 })
 const themes: { value: ThemeMode; label: string }[] = [
@@ -36,20 +36,28 @@ async function load() {
 }
 
 // 拨一下就落库，不用另外点保存；失败把开关弹回去，别让人以为已经生效
-type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'sshRecord'
+type PrefKey = 'autoConnect' | 'autoReconnect' | 'minimizeToTray' | 'sshRecord' | 'acceptRoutes'
+// 子网路由开关缺省为开（老版本行为），不能按 !undefined 算
+function prefOn(key: PrefKey): boolean {
+  if (key === 'acceptRoutes') return cfg.value.acceptRoutes !== false
+  return !!cfg.value[key]
+}
 async function toggle(key: PrefKey) {
   if (busy.value) return
-  const next = !cfg.value[key]
-  cfg.value[key] = next
+  const next = !prefOn(key)
+  if (key === 'acceptRoutes') cfg.value.acceptRoutes = next
+  else cfg.value[key] = next
   busy.value = key
   try {
     const patch: Partial<Config> = {}
     patch[key] = next
     const saved = await api.setUIPrefs(patch)
-    cfg.value[key] = saved[key]
+    if (key === 'acceptRoutes') cfg.value.acceptRoutes = saved.acceptRoutes !== false
+    else cfg.value[key] = saved[key]
     if (key === 'minimizeToTray') emit('notify', next ? t('托盘图标已显示') : t('托盘图标已隐藏'))
   } catch (err: any) {
-    cfg.value[key] = !next
+    if (key === 'acceptRoutes') cfg.value.acceptRoutes = !next
+    else cfg.value[key] = !next
     emit('notify', t('设置保存失败：{e}', { e: err?.message ?? err }))
   } finally { busy.value = '' }
 }
@@ -107,7 +115,7 @@ onMounted(load)
         <button class="switch" :class="{ on: cfg.autoReconnect }" :disabled="busy === 'autoReconnect'"
                 @click="toggle('autoReconnect')"></button>
       </div>
-      <div class="spread">
+      <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('录下终端会话') }}</span>
           <div class="faint" style="font-size:10.5px;margin-top:3px">
@@ -116,6 +124,16 @@ onMounted(load)
         </div>
         <button class="switch" :class="{ on: cfg.sshRecord }" :disabled="busy === 'sshRecord'"
                 @click="toggle('sshRecord')"></button>
+      </div>
+      <div class="spread">
+        <div style="min-width:0;padding-right:12px">
+          <span style="font-size:11.5px">{{ t('接管对端通告的子网路由') }}</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px;line-height:1.6">
+            {{ t('关掉后只能访问 tailnet 内地址；要访问网关背后的内网网段才需要开') }}
+          </div>
+        </div>
+        <button class="switch" :class="{ on: prefOn('acceptRoutes') }" :disabled="busy === 'acceptRoutes'"
+                @click="toggle('acceptRoutes')"></button>
       </div>
     </div>
 

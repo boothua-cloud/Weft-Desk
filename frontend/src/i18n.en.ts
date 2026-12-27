@@ -1131,6 +1131,10 @@ export const EN: Record<string, Translation> = {
     'Weft quits on its own and reopens after the install.',
   '退出云栈': 'Quit Weft',
   '知道了': 'Got it',
+  '接管对端通告的子网路由': 'Accept advertised subnet routes',
+  '关掉后只能访问 tailnet 内地址；要访问网关背后的内网网段才需要开': 'When off, only tailnet addresses are reachable; turn it on only to reach subnets behind a gateway',
+  '发现 {n} 台新设备': { one: '{n} new device found', other: '{n} new devices found' },
+  '如果不是你刚添加的，先断开连接并检查服务端。': 'If you did not just add it, disconnect and check the control server.',
   '检查更新失败': 'Update check failed',
   '离线或网络受限时可以到发布页手动下载。': 'Offline or on a restricted network? Download from the releases page.',
 

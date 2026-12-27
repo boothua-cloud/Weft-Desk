@@ -31,6 +31,9 @@ type uiPrefsPatch struct {
 	// SshRecord 是「所有终端会话都录下来」。单台机器的开关在服务器编辑框里，
 	// 两者取或，所以这里关掉不会影响单独勾过的那几台。
 	SshRecord *bool `json:"sshRecord"`
+	// AcceptRoutes 是是否接管对端通告的子网路由。它不是纯界面偏好：
+	// 引擎在跑时要当场把 RouteAll 重新下发，所以下面单独通知引擎。
+	AcceptRoutes *bool `json:"acceptRoutes"`
 }
 
 // SetUIPrefs 只改偏好开关，不动 BaseURL / 引擎等需要重连的字段。
@@ -61,8 +64,12 @@ func (s *WeftService) SetUIPrefs(ctx context.Context, raw string) (string, error
 	if p.SshRecord != nil {
 		s.cfg.SshRecord = *p.SshRecord
 	}
+	if p.AcceptRoutes != nil {
+		s.cfg.AcceptRoutes = p.AcceptRoutes
+	}
 	cfg, hook := s.cfg, s.prefsHook
 	upd, preview := s.upd, s.cfg.PreviewChannel
+	eng := s.engine
 	s.mu.Unlock()
 
 	if err := s.store.SaveConfig(cfg); err != nil {
@@ -71,6 +78,11 @@ func (s *WeftService) SetUIPrefs(ctx context.Context, raw string) (string, error
 	// 拨完就生效，不用等下次启动。
 	if p.PreviewChannel != nil && upd != nil {
 		upd.SetPreview(preview)
+	}
+	if p.AcceptRoutes != nil && eng != nil {
+		if err := eng.SetAcceptRoutes(*p.AcceptRoutes); err != nil {
+			return "", err
+		}
 	}
 	if hook != nil {
 		hook(cfg)

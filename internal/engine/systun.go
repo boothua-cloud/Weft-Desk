@@ -649,6 +649,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 	for ctx.Err() == nil {
 		e.mu.Lock()
 		login, curSrv, baseURL := e.loginURL, e.srv, e.cfg.BaseURL
+		acceptRoutes := e.cfg.AcceptsSubnetRoutes()
 		e.mu.Unlock()
 		// 期间断开或重新连过：这张卡和这条 srv 都不归这一轮管了
 		if curSrv != srv {
@@ -716,7 +717,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 		if exitErr != nil {
 			hlog("出口节点写得不对，先不管：%v", exitErr)
 		}
-		if perr := applyPrefs(ctx, srv, prefsWant{advertise: advertise, exitNode: exitNode}); perr != nil {
+		if perr := applyPrefs(ctx, srv, prefsWant{advertise: advertise, exitNode: exitNode, acceptRoutes: acceptRoutes}); perr != nil {
 			hlog("下发连接偏好失败: %v", perr)
 		}
 		if len(advertise) > 0 {
@@ -734,7 +735,7 @@ func (e *systemTUNEngine) waitUp(ctx context.Context, srv *tsnet.Server, dev wgt
 				hlog("已通告子网 %v，转发与 NAT 已配好", prefixStrings(advertise))
 			}
 		}
-		routes := collectRoutes(ctx, srv, dev)
+		routes := collectRoutes(ctx, srv, dev, acceptRoutes)
 		if err := router.Configure(dev, ip, routes.keep); err != nil {
 			e.mu.Lock()
 			e.lastErr = err.Error()
@@ -815,7 +816,7 @@ type routePlan struct {
 
 // collectRoutes 汇总需要装进系统路由表的网段：tailnet 段 + 各 peer 通告的子网路由。
 // 与本机直连网段重叠的一律丢弃 —— 否则会把本地局域网流量导进隧道，直接断网。
-func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) routePlan {
+func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, acceptRoutes bool) routePlan {
 	base, _ := netip.ParsePrefix(tailnetPrefix)
 	var subs, hosts []netip.Prefix
 
@@ -825,7 +826,9 @@ func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) rou
 		for i := 0; i < 20; i++ {
 			st, serr := lc.Status(cctx)
 			if serr == nil {
-				subs = subnetRoutes(st, base)
+				if acceptRoutes {
+					subs = subnetRoutes(st, base)
+				}
 				hosts = tailnetHostRoutes(st, base)
 				if len(subs) > 0 {
 					break
@@ -855,7 +858,7 @@ func collectRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) rou
 
 // snapshotRoutes 读一次当前 netmap 并算出应装的路由，不轮询。
 // 连接后后台看护用它发现「对端晚上线 / 子网刚批准」后补装路由。
-func snapshotRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) (routePlan, error) {
+func snapshotRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device, acceptRoutes bool) (routePlan, error) {
 	lc, err := srv.LocalClient()
 	if err != nil {
 		return routePlan{}, err
@@ -867,7 +870,10 @@ func snapshotRoutes(ctx context.Context, srv *tsnet.Server, dev wgtun.Device) (r
 		return routePlan{}, serr
 	}
 	base, _ := netip.ParsePrefix(tailnetPrefix)
-	all := append([]netip.Prefix{base}, subnetRoutes(st, base)...)
+	all := []netip.Prefix{base}
+	if acceptRoutes {
+		all = append(all, subnetRoutes(st, base)...)
+	}
 	all = append(all, tailnetHostRoutes(st, base)...)
 	ifName := ""
 	if dev != nil {
@@ -892,7 +898,10 @@ func (e *systemTUNEngine) watchRoutes(ctx context.Context, srv *tsnet.Server, de
 			return
 		case <-t.C:
 		}
-		plan, err := snapshotRoutes(ctx, srv, dev)
+		e.mu.Lock()
+		acceptRoutes := e.cfg.AcceptsSubnetRoutes()
+		e.mu.Unlock()
+		plan, err := snapshotRoutes(ctx, srv, dev, acceptRoutes)
 		if err != nil {
 			continue
 		}
@@ -992,6 +1001,9 @@ type prefsWant struct {
 	advertise []netip.Prefix
 	// exitNode 是借道出去的那台设备，零值表示用自己的出口。
 	exitNode netip.Addr
+	// acceptRoutes 是是否接管对端通告的子网路由。控制面失守时，假路由
+	// 能把内网流量引向对方机器，关掉它则只保留 tailnet 内地址。
+	acceptRoutes bool
 }
 
 // applyPrefs 一次改三项偏好：
@@ -1009,7 +1021,7 @@ func applyPrefs(ctx context.Context, srv *tsnet.Server, want prefsWant) error {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	mp := &ipn.MaskedPrefs{
-		Prefs:              ipn.Prefs{RouteAll: true, AdvertiseRoutes: want.advertise, ExitNodeIP: want.exitNode},
+		Prefs:              ipn.Prefs{RouteAll: want.acceptRoutes, AdvertiseRoutes: want.advertise, ExitNodeIP: want.exitNode},
 		RouteAllSet:        true,
 		AdvertiseRoutesSet: true,
 		ExitNodeIPSet:      true,
@@ -1051,7 +1063,7 @@ func (e *systemTUNEngine) prefsNow() prefsWant {
 	e.mu.Lock()
 	cfg := e.cfg
 	e.mu.Unlock()
-	want := prefsWant{}
+	want := prefsWant{acceptRoutes: cfg.AcceptsSubnetRoutes()}
 	if routes, err := model.ParseAdvertise(cfg.AdvertiseRoutes, cfg.ExitNodeServe); err == nil {
 		want.advertise = routes
 	}
@@ -1078,6 +1090,22 @@ func (e *systemTUNEngine) SetExitNode(ip string) error {
 	// 出口节点会把默认路由换成自己的 TUN，这时候必须把出站绑回默认网卡，
 	// 否则控制连接会绕进自己的隧道里出不来。
 	e.syncBindPolicy()
+	if srv == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return applyPrefs(ctx, srv, e.prefsNow())
+}
+
+// SetAcceptRoutes 开关「接管对端通告的子网路由」。不改通告也不改出口，
+// 只动 RouteAll；隧道在跑就当场下发生效，不在跑就等下次上线读取配置。
+func (e *systemTUNEngine) SetAcceptRoutes(on bool) error {
+	v := on
+	e.mu.Lock()
+	e.cfg.AcceptRoutes = &v
+	srv := e.srv
+	e.mu.Unlock()
 	if srv == nil {
 		return nil
 	}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { api, type State, type AppBookmark, type AuditEvent, type Device, type APIKey, type AuthKey } from '../api'
+import { api, type State, type PeerInfo, type AppBookmark, type AuditEvent, type Device, type APIKey, type AuthKey } from '../api'
 import Pick from '../components/Pick.vue'
 import TrafficChart from '../components/TrafficChart.vue'
 import { reloadTick } from '../bus'
@@ -42,6 +42,47 @@ const peerList = computed(() =>
 )
 const routes = computed(() => props.state?.routes ?? [])
 const skipped = computed(() => props.state?.skipped ?? [])
+
+// 新设备提醒：控制面被攻破时最直接的动作就是往里塞一台设备。记住见过的
+// 对端地址（按服务端分开存本机），出现没见过的就挂在总览上，确认前不消失。
+const newPeers = ref<PeerInfo[]>([])
+let knownIPs: string[] = []
+function knownKey() { return 'weft.knownPeers:' + (props.state?.endpoint || 'default') }
+function readKnown(key: string): string[] | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === null) return null
+    const v = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x: unknown) => typeof x === 'string') : null
+  } catch { return null }
+}
+function saveKnown(key: string, ips: string[]) {
+  try { localStorage.setItem(key, JSON.stringify(ips)) } catch { /* 存不了就只在本次有效 */ }
+}
+function scanPeers() {
+  const list = peers.value.filter(p => p.ip)
+  if (!list.length) return
+  const key = knownKey()
+  let known = readKnown(key)
+  if (known === null) {
+    // 第一次用或清了缓存：把当前设备记下来当基线，不弹提醒
+    known = list.map(p => p.ip)
+    saveKnown(key, known)
+  }
+  knownIPs = known
+  newPeers.value = list.filter(p => !known.includes(p.ip))
+}
+function ackNewPeers() {
+  const merged = [...new Set([...knownIPs, ...peers.value.filter(p => p.ip).map(p => p.ip)])]
+  knownIPs = merged
+  saveKnown(knownKey(), merged)
+  newPeers.value = []
+}
+watch(
+  [() => props.state?.endpoint, () => peers.value.map(p => p.ip).join(',')],
+  scanPeers,
+  { immediate: true },
+)
 
 // 到期提醒：节点密钥过期会直接掉线，管理密钥过期就管不了服务端
 const EXPIRY_WARN_DAYS = 7
@@ -441,6 +482,15 @@ async function fetchAuth() {
         <small>{{ t('本节点地址') }}</small>
       </div>
     </section>
+
+    <div v-if="newPeers.length" class="notice warn" style="margin-bottom:14px;display:flex;align-items:flex-start;gap:12px">
+      <div style="flex:1;min-width:0">
+        <b>{{ t('发现 {n} 台新设备', { n: newPeers.length }) }}</b>
+        <div style="margin-top:3px;word-break:break-all">{{ newPeers.map(p => p.name || p.ip).join('、') }}</div>
+        <div style="margin-top:3px">{{ t('如果不是你刚添加的，先断开连接并检查服务端。') }}</div>
+      </div>
+      <button class="btn sm" style="flex:none" @click="ackNewPeers">{{ t('知道了') }}</button>
+    </div>
 
     <div v-if="hasAPIKey && alerts.length" class="card" style="margin-bottom:14px">
       <div class="spread" style="margin-bottom:6px">

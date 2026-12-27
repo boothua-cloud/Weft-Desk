@@ -97,6 +97,8 @@ Windows 注意点：
 - Wails v3 会把 `*WeftService` 的全部导出方法暴露给每个窗口的页面，应用内窗口加载第三方内网页面，所以每个导出方法都必须先调 `callerAllowed(ctx)`（`internal/desktop/caller_guard_test.go` 会逐个扫源码兜底）。Wails 只会给带 `context.Context` 首参的方法注入窗口上下文，新方法要带上这个参数
 - 应用窗口控制端点的令牌按窗口发放（`ctrlTokens` 窗口 ID → 令牌），不能用进程级共享令牌；注入脚本在开头把 `window.fetch` 绑定成局部变量再用，避免页面后改全局 fetch 截走请求。每个窗口还记当前页面 Origin（`ctrlOrigins`，脚本加载时 POST `/hello` 报到），带 Origin 的请求必须同源才放行并回显 CORS；`/paste` 要求窗口在前台（`IsFocused`）。注入脚本新增需要 Origin 的调用要先等 `hello()`
 - 配置导出口令最短 8 位（`minExportPasswordLen`），导出弹窗带随机口令生成；只限制新导出，导入校验只解密不查长度
+- 是否接管对端子网路由（`--accept-routes`）以前在桌面引擎里写死 `RouteAll: true`，现在读 `Config.AcceptsSubnetRoutes()`（`acceptRoutes` 为 nil 时默认 true，老配置不变）。关掉时 `collectRoutes`/`snapshotRoutes` 要跳过 `subnetRoutes()`，否则系统路由表和引擎里留着的路由会对不上；`SetUIPrefs` 改这个开关时必须同时调 `eng.SetAcceptRoutes`，只改配置文件不会影响正在跑的隧道
+- 总览页「新设备提醒」用 localStorage 按服务端记对端 IP（`weft.knownPeers:<endpoint>`），首次只写基线；属于「控制面失守」的检测手段，别改成自动清理或无条件弹窗
 - `devtools` 标签会编入 WebView 检查器；不加时 `OpenDevTools` 为空实现
 - `tailscale.com` 保持 v1.104.7，1.106+ 的握手机制与 1.104 以下版本不兼容
 

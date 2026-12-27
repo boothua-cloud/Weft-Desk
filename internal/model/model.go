@@ -47,6 +47,11 @@ type Config struct {
 	// 这是全局开关：不同服务端里的设备名本来就会撞。
 	NameSync bool `json:"nameSync"`
 
+	// AcceptRoutes 是是否接管对端通告的子网路由（等价 --accept-routes）。
+	// 为 nil 表示沿用旧行为（接管）；控制面可能失守时，关掉它可以把
+	// 「服务端批准一条假路由就把内网流量引到对方机器」这条路堵上。
+	AcceptRoutes *bool `json:"acceptRoutes,omitempty"`
+
 	// SshRecord 打开后所有终端会话都录到本地（单台机器的 Record 可以再开）。
 	SshRecord bool `json:"sshRecord"`
 
@@ -68,6 +73,11 @@ type Config struct {
 
 // ConfigVersion 是当前配置文件的结构版本。
 const ConfigVersion = 1
+
+// AcceptsSubnetRoutes 返回是否接管对端通告的子网路由，没设置过时默认接管。
+func (c Config) AcceptsSubnetRoutes() bool {
+	return c.AcceptRoutes == nil || *c.AcceptRoutes
+}
 
 // Profile 是一个 Headscale 服务端的连接配置。
 type Profile struct {

@@ -18,7 +18,7 @@ const cfg = ref<Config>({
   authKey: '',
   autoConnect: true, autoReconnect: true, minimizeToTray: true,
   socksEnabled: false, socksPort: 1080, autoForward: false, devTools: false,
-  nameSync: false, previewChannel: false, sshRecord: false,
+  nameSync: false, previewChannel: false, sshRecord: false, acceptRoutes: true,
   auditKeepDays: 90, auditKeepRows: 50000,
 })
 const secret = ref('')
