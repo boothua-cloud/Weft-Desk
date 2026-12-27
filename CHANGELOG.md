@@ -22,7 +22,7 @@
 
 ### 其他
 
-- Go 工具链升至 1.27.5，`golang.org/x/net` 升至 v0.64.0，已知漏洞扫描无告警
+- 依赖升级：Wails v3.0.0 → v3.2.0（CLI 与 `@wailsio/runtime` 同步到 3.2.0）、`tailscale.com` v1.104.7 → v1.106.8、`modernc.org/sqlite` v1.44.3 → v1.64.0、`golang.org/x/*` 补丁升级、`go-keyring` 0.2.9、`wireguard/windows` 1.1.1；前端 vite 8.4.6、vue 3.5.48、vue-tsc 3.4.5；Go 工具链保持 1.27.5，`govulncheck` 与 `npm audit` 无告警
 - 补齐 11 条缺失的英文翻译，去掉 11 条导航词译文的前导空格，单元测试全部通过
 
 ## [1.2.6] - 2026-12-27

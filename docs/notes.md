@@ -117,3 +117,4 @@ Windows 注意点：
 - 子网路由需要服务端批准
 - 应用内窗口使用系统 WebView，不支持浏览器扩展
 - Windows 提权作用于整个进程，提权后资源管理器拖放不可用
+- Wails v3.2.0 起 `internal/buildguard` 会在 darwin/linux 且 `CGO_ENABLED=0`、没带 `purego` 标签时直接编译失败；macOS 原生构建默认带 cgo 不受影响，Linux 正式构建走 Docker 里的 cgo，纯 Go 无头交叉编译检查要加 `-tags purego`。Windows 不受这条约束

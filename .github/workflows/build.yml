@@ -25,7 +25,7 @@ on:
 
 env:
   APP_VERSION: 1.2.6
-  WAILS_VERSION: v3.0.0
+  WAILS_VERSION: v3.2.0
   GOTOOLCHAIN: local
 
 jobs:
