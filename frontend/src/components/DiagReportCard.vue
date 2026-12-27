@@ -85,7 +85,12 @@ const hints = computed(() => {
         <span>{{ t('对端版本') }}</span>
         <b v-if="r.peerWeft && r.version" class="mono">{{ t('云栈 {v}', { v: r.version }) }}</b>
         <b v-else-if="r.peerWeft" class="mono">{{ t('云栈（旧版，没上报版本号）') }}</b>
-        <b v-else class="warn" :title="t('对方没有回应云栈身份探测：可能不是云栈，或是旧版且关了文件接收')">{{ t('不是云栈设备') }}</b>
+        <!-- 不是云栈：对方跑的是 tailscale，就把它的版本号写出来，并标明来源 -->
+        <b v-else-if="r.tsVersion" class="warn mono"
+           :title="t('对方不是云栈，这里显示的是它上报的 tailscale 版本，不是云栈版本')">
+          {{ t('非云栈 · tailscale {v}', { v: r.tsVersion }) }}
+        </b>
+        <b v-else class="warn" :title="t('对方没有回应云栈身份探测，也没上报 tailscale 版本：可能不是云栈，或是旧版且关了文件接收')">{{ t('不是云栈设备') }}</b>
       </div>
     </div>
 

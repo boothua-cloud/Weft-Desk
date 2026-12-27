@@ -2778,4 +2778,7 @@ export const EN: Record<string, Translation> = {
   '云栈（旧版，没上报版本号）': 'Weft (older version, version not reported)',
   '不是云栈设备': 'Not a Weft device',
   '对方没有回应云栈身份探测：可能不是云栈，或是旧版且关了文件接收': 'The peer did not answer the Weft identity probe: it may not be a Weft device, or it is an older Weft with file receiving turned off',
+  '非云栈 · tailscale {v}': 'Not Weft · tailscale {v}',
+  '对方不是云栈，这里显示的是它上报的 tailscale 版本，不是云栈版本': 'The peer is not Weft; this is the tailscale version it reports, not a Weft version',
+  '对方没有回应云栈身份探测，也没上报 tailscale 版本：可能不是云栈，或是旧版且关了文件接收': 'The peer did not answer the Weft identity probe and reported no tailscale version: it may not be a Weft device, or it is an older Weft with file receiving turned off',
 }

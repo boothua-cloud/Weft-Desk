@@ -68,6 +68,8 @@ export interface DiagReport {
   peerWeft: boolean
   // 对端在线时才会做身份探测；没探测过就不知道它是不是云栈
   peerChecked: boolean
+  // 对端上报的 tailscale 客户端/库版本；非云栈设备用它说明对方跑的是哪版 tailscale
+  tsVersion?: string
   pingMs: number
   pingWorst: number
   pingLost: number
