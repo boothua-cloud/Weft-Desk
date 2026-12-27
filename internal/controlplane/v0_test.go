@@ -44,7 +44,9 @@ func TestV0DetectionAndNodePaging(t *testing.T) {
 					"owner":{"user":{"id":"3","name":"alice","loginName":"alice"},"tags":[]},
 					"connectedToControl":true,"lastSeen":"2026-12-27T02:00:00Z","expiry":null,"expired":false,
 					"created":"2026-12-26T02:00:00Z","enabledRoutes":["10.0.0.0/8"],"advertisedRoutes":["10.0.0.0/8","10.1.0.0/16"],
-					"servingRoutes":["10.0.0.0/8"],"registerMethod":"authKey","machineKey":"mkey:1","nodeKey":"nodekey:1","discoKey":"discokey:1"
+					"servingRoutes":["10.0.0.0/8"],"registerMethod":"authKey","machineKey":"mkey:1","nodeKey":"nodekey:1","discoKey":"discokey:1",
+					"clientVersion":"1.88.1","updateAvailable":true,"os":"linux","approved":true,
+					"problems":["node_expiry_invalid"],"attributes":{"nextdns":"profile-1"}
 				}],"nextPageToken":"p2"}`)
 				return
 			}
@@ -55,7 +57,7 @@ func TestV0DetectionAndNodePaging(t *testing.T) {
 				"id":"2","name":"tagged-1","hostname":"host-2","addresses":["100.64.0.6"],
 				"owner":{"user":null,"tags":["tag:ci","tag:prod"]},
 				"connectedToControl":false,"expired":true,"created":"2026-12-26T02:00:00Z",
-				"registerMethod":"cli"
+				"registerMethod":"cli","approved":false,"problems":[]
 			}]}`)
 		default:
 			t.Errorf("不该请求：%s %s", r.Method, r.URL.Path)
@@ -74,10 +76,13 @@ func TestV0DetectionAndNodePaging(t *testing.T) {
 	if a.ID != "1" || a.Name != "web-1" || a.Hostname != "web-1" || a.User != "alice" || a.UserID != "3" ||
 		a.IP != "100.64.0.5" || len(a.IPs) != 2 || !a.Online || a.Status != "在线" ||
 		a.RegisterMethod != "Auth Key" || a.ApprovedRoutes != "10.0.0.0/8" ||
-		a.AdvertisedRoutes != "10.0.0.0/8, 10.1.0.0/16" || a.SubnetRoutes != "10.0.0.0/8" || a.Expiry != "" {
+		a.AdvertisedRoutes != "10.0.0.0/8, 10.1.0.0/16" || a.SubnetRoutes != "10.0.0.0/8" || a.Expiry != "" ||
+		a.ClientVersion != "1.88.1" || !a.UpdateAvailable || !a.Approved || a.OS != "linux" ||
+		len(a.Problems) != 1 || a.Problems[0] != "node_expiry_invalid" || a.Attributes["nextdns"] != "profile-1" {
 		t.Fatalf("第一条映射不对：%+v", a)
 	}
-	if b.ID != "2" || b.User != "" || b.Tags != "tag:ci, tag:prod" || b.Status != "已过期" || b.RegisterMethod != "CLI" {
+	if b.ID != "2" || b.User != "" || b.Tags != "tag:ci, tag:prod" || b.Status != "已过期" || b.RegisterMethod != "CLI" ||
+		b.Approved || len(b.Problems) != 0 {
 		t.Fatalf("第二条映射不对：%+v", b)
 	}
 }
@@ -263,5 +268,77 @@ func TestV0CreateRequestShapes(t *testing.T) {
 	}
 	if got[3]["policy"] != `{"acls":[]}` || len(gotQuery) != 1 || gotQuery[0] != "true" {
 		t.Fatalf("策略校验请求不对：body=%v query=%v", got[3], gotQuery)
+	}
+}
+
+func TestV0ClientUpdateApprovalAndServerInfo(t *testing.T) {
+	var updateHit, approvalHit bool
+	var approvalBody map[string]any
+	srv := v0TestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/headscale/v0/nodes/7/update-client":
+			updateHit = true
+			_, _ = io.WriteString(w, `{}`)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/headscale/v0/nodes/7/approval":
+			approvalHit = true
+			_ = json.NewDecoder(r.Body).Decode(&approvalBody)
+			_, _ = io.WriteString(w, `{}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/api/headscale/v0/nodes/8/update-client":
+			w.WriteHeader(409)
+			_, _ = io.WriteString(w, `{"code":"update_refused","status":409,"title":"refused","details":{"reason":"notConnected"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/headscale/v0/health":
+			_, _ = io.WriteString(w, `{"healthy":true,"databaseConnectivity":true,"warnings":[{"code":"node_expiry_invalid","message":"1 node has a key expiry that is not valid."}]}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/headscale/v0/config":
+			if r.URL.Query().Get("docs") != "false" {
+				t.Errorf("config 应带 docs=false：%q", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "application/yaml")
+			_, _ = io.WriteString(w, "server_url: http://127.0.0.1:8787\n"+
+				"node:\n  device_approval: true # wait for admin\n  expiry: 2160h\n"+
+				"dns:\n  magic_dns: true\n  base_domain: example.internal\n"+
+				"policy:\n  mode: database\n  path: \"\"\n"+
+				"auto_update:\n  enabled: true\n  check_client_versions: false\n")
+		case r.Method == http.MethodGet && r.URL.Path == "/api/headscale/v0/me":
+			_, _ = io.WriteString(w, `{"principal":{"kind":"apiKey"},"credential":{"kind":"apiKey","id":"5","prefix":"abc123def456","expiry":"2027-01-01T00:00:00Z"},"authorization":{"scopes":["devices:core","policy:read"],"resources":"all"}}`)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/headscale/v0/api-keys":
+			_, _ = io.WriteString(w, `{"apiKeys":[{"id":"5","prefix":"abc123def456","state":"valid","expiry":"2027-01-01T00:00:00Z","created":"2026-12-01T00:00:00Z","lastSeen":"2026-12-27T03:00:00Z"}]}`)
+		default:
+			t.Errorf("不该请求：%s %s", r.Method, r.URL.Path)
+		}
+	})
+	cp := New(model.Config{BaseURL: srv.URL})
+
+	// 先触发 v0 探测
+	if err := cp.UpdateDeviceClient("7"); err != nil || !updateHit {
+		t.Fatalf("UpdateDeviceClient: hit=%v err=%v", updateHit, err)
+	}
+	if err := cp.SetDeviceApproval("7", false); err != nil || !approvalHit || approvalBody["approved"] != false {
+		t.Fatalf("SetDeviceApproval: hit=%v body=%v err=%v", approvalHit, approvalBody, err)
+	}
+	if err := cp.UpdateDeviceClient("8"); err == nil {
+		t.Fatalf("404 update 应直接报错")
+	}
+	// update_refused 的翻译
+	if got := v0Err(&apiError{status: 409, raw: []byte(`{"code":"update_refused","status":409,"details":{"reason":"notConnected"}}`)}).Error(); !strings.Contains(got, "不在线") {
+		t.Fatalf("update_refused 翻译不对：%s", got)
+	}
+	if got := v0Err(&apiError{status: 409, raw: []byte(`{"code":"update_refused","status":409,"details":{"reason":"clientRefused","clientError":"no updater"}}`)}).Error(); !strings.Contains(got, "no updater") {
+		t.Fatalf("update_refused clientError 翻译不对：%s", got)
+	}
+
+	info, err := cp.ServerInfo()
+	if err != nil {
+		t.Fatalf("ServerInfo: %v", err)
+	}
+	if !info.Available || !info.Database || len(info.Warnings) != 1 {
+		t.Fatalf("健康字段不对：%+v", info)
+	}
+	if info.PolicyMode != "database" || info.BaseDomain != "example.internal" || !info.MagicDNS ||
+		!info.DeviceApproval || !info.AutoUpdate || info.CheckClientVersions || info.PolicyPath != "" {
+		t.Fatalf("配置字段不对：%+v", info)
+	}
+	if info.CredentialKind != "apiKey" || info.CredentialPrefix != "hskey-api-abc123def456-***" ||
+		info.CredentialExpiry == "" || info.CredentialLastSeen == "" || len(info.Scopes) != 2 {
+		t.Fatalf("凭据字段不对：%+v", info)
 	}
 }

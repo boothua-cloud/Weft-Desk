@@ -6,9 +6,12 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"log"
+	"sync/atomic"
 	"time"
 
 	"github.com/boothua/weft/internal/lang"
+	"github.com/boothua/weft/internal/remoteupdate"
 	"github.com/boothua/weft/internal/update"
 )
 
@@ -20,6 +23,49 @@ func (s *WeftService) initUpdater() {
 	// 先按上次的选择定好发布源，再初始化：Init 只跑一次，之后靠 provider 自己判断。
 	s.upd.SetPreview(s.prefs().PreviewChannel)
 	s.upd.Init()
+	// 让服务端（headscale 0.30）的「远程更新客户端」能触发桌面版的更新流程
+	remoteupdate.SetUpdater(s.startRemoteUpdate)
+}
+
+var remoteUpdating atomic.Bool
+
+// startRemoteUpdate 响应服务端发来的远程更新请求：立刻返回，后台检查并下载
+// 安装包，有安装助手时本进程退出让助手装完再拉起，和界面里点「检查更新」一致。
+func (s *WeftService) startRemoteUpdate() error {
+	if !remoteUpdating.CompareAndSwap(false, true) {
+		return lang.E("更新已经在进行中")
+	}
+	go func() {
+		defer remoteUpdating.Store(false)
+		raw, err := s.upd.CheckUpdate()
+		if err != nil {
+			log.Printf("[remote-update] 检查更新失败：%v", err)
+			return
+		}
+		var st struct {
+			HasUpdate bool `json:"hasUpdate"`
+		}
+		if json.Unmarshal([]byte(raw), &st) != nil || !st.HasUpdate {
+			log.Printf("[remote-update] 已是最新，没有可安装的版本")
+			return
+		}
+		log.Printf("[remote-update] 服务端要求更新，开始下载安装包")
+		res, err := s.upd.DownloadInstaller()
+		if err != nil {
+			log.Printf("[remote-update] 下载安装包失败：%v", err)
+			return
+		}
+		if res.AutoInstall {
+			time.Sleep(1200 * time.Millisecond)
+			s.mu.Lock()
+			app := s.app
+			s.mu.Unlock()
+			if app != nil {
+				app.Quit()
+			}
+		}
+	}()
+	return nil
 }
 
 func (s *WeftService) CheckUpdate(ctx context.Context) (string, error) {

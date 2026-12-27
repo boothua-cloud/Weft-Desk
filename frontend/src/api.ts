@@ -292,6 +292,14 @@ export interface Device {
   machineKey: string
   nodeKey: string
   discoKey: string
+  // 以下来自 headscale 0.30：旧版服务端没有客户端版本、批准与健康检查字段，
+  // approved 旧版固定为 true，problems 为空
+  clientVersion?: string
+  updateAvailable?: boolean
+  approved?: boolean
+  os?: string
+  problems?: string[]
+  attributes?: Record<string, string>
 }
 export interface User {
   id: string; name: string; rawName: string; displayName: string
@@ -307,6 +315,25 @@ export interface APIKey {
 }
 export interface PolicyDoc { content: string; updatedAt: string; source?: string; reason?: string }
 export interface HealthInfo { database: boolean }
+// ServerInfo 是服务端运行配置与当前凭据摘要（headscale 0.30+），只读
+export interface ServerInfo {
+  available: boolean
+  database: boolean
+  warnings: string[]
+  policyMode: string
+  policyPath: string
+  baseDomain: string
+  magicDNS: boolean
+  deviceApproval: boolean
+  autoUpdate: boolean
+  checkClientVersions: boolean
+  credentialKind: string
+  credentialPrefix: string
+  credentialExpiry: string
+  credentialLastSeen: string
+  scopes: string[]
+  configNote: string
+}
 export interface AppBookmark {
   id: string
   name: string
@@ -686,6 +713,7 @@ export const api = {
   // 没配授权 Key 时手动要一次网页授权链接
   loginURL: (): Promise<string> => (WeftService as any).GetLoginURL(),
   health: () => parse<HealthInfo>(WeftService.GetHealth()),
+  serverInfo: () => parse<ServerInfo>(WeftService.GetServerInfo()),
   audit: () => parse<AuditEvent[]>(WeftService.AuditList()),
   // 整条链的校验：页面打开时先跑一遍，断了就在顶上标出来
   auditVerify: () => parse<AuditIntegrity>(WeftService.AuditVerify()),
@@ -717,6 +745,8 @@ export const api = {
   expireDevice: (id: string) => WeftService.ExpireDevice(id),
   disableDeviceExpiry: (id: string) => WeftService.DisableDeviceExpiry(id),
   approveRoutes: (id: string, name: string, routes: string) => WeftService.ApproveRoutes(id, name, routes),
+  updateDeviceClient: (id: string) => parse<string>(WeftService.UpdateDeviceClient(id)),
+  setDeviceApproval: (id: string, approved: boolean) => WeftService.SetDeviceApproval(id, approved),
   // 出口节点与子网发布：本机怎么出去、本机对外提供什么
   egress: () => parse<EgressView>(WeftService.Egress()),
   setExitNode: (ip: string) => WeftService.SetExitNode(ip),

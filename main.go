@@ -12,6 +12,7 @@ import (
 	"github.com/boothua/weft/internal/cli"
 	"github.com/boothua/weft/internal/engine"
 	"github.com/boothua/weft/internal/firewall"
+	"github.com/boothua/weft/internal/remoteupdate"
 	"github.com/boothua/weft/internal/updpapply"
 )
 
@@ -19,6 +20,12 @@ func main() {
 	// 关掉 tsnet 的运维日志上报：国内连 log.tailscale.com 会卡 30 秒超时。
 	// CLI 与界面都需要，放到最前面。
 	_ = os.Setenv("TS_NO_LOGS_NO_SUPPORT", "1")
+
+	// 服务器版：让节点响应 headscale 0.30 的远程更新请求（走 weft upgrade 那套）。
+	// 桌面版在界面服务初始化时设置更新器。要排在命令行分支前面，serve 直接就进隧道了。
+	if appinfo.Headless {
+		remoteupdate.SetUpdater(cli.StartRemoteUpgrade)
+	}
 
 	// 命令行优先：weft serve / status / login 这些不进界面，也不碰单实例锁。
 	if handled, code := cli.MaybeRun(os.Args); handled {

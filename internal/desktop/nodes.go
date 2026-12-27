@@ -114,6 +114,36 @@ func (s *WeftService) DisableDeviceExpiry(ctx context.Context, id string) error 
 	return nil
 }
 
+// UpdateDeviceClient 让在线节点立刻开始更新 Tailscale 客户端（headscale 0.30+）。
+func (s *WeftService) UpdateDeviceClient(ctx context.Context, id string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	if err := s.cp.UpdateDeviceClient(id); err != nil {
+		s.audit("远程更新设备客户端", id, err)
+		return "", err
+	}
+	s.audit("远程更新设备客户端", id, nil)
+	return toJSON(lang.T("已通知节点开始更新，更新完成后客户端会短暂重连"))
+}
+
+// SetDeviceApproval 批准或取消批准一台设备（headscale 0.30+ 开启设备批准时用）。
+func (s *WeftService) SetDeviceApproval(ctx context.Context, id string, approved bool) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	action := "取消设备批准"
+	if approved {
+		action = "批准设备"
+	}
+	if err := s.cp.SetDeviceApproval(id, approved); err != nil {
+		s.audit(action, id, err)
+		return err
+	}
+	s.audit(action, id, nil)
+	return nil
+}
+
 func (s *WeftService) ApproveRoutes(ctx context.Context, id, name, routes string) error {
 	if !s.callerAllowed(ctx) {
 		return errNotMainWindow

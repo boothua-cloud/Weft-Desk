@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
 import EgressPane from '../components/EgressPane.vue'
-import { api, type Config, type HelperStatus, type State } from '../api'
+import { api, type Config, type HelperStatus, type ServerInfo, type State } from '../api'
 import { reloadTick, requestReload } from '../bus'
 import ProfileDialog from '../components/ProfileDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -39,6 +39,22 @@ const serverVersion = computed(() => {
   if (!v || v === '未知版本') return ''
   return v.startsWith('v') ? v : 'v' + v
 })
+// 服务端信息：运行配置与当前凭据摘要，仅 headscale 0.30+ 能读到
+const serverInfo = ref<ServerInfo | null>(null)
+const serverInfoBusy = ref(false)
+async function loadServerInfo() {
+  if (serverInfoBusy.value) return
+  serverInfoBusy.value = true
+  try {
+    serverInfo.value = await api.serverInfo()
+  } catch {
+    // 旧版服务端没有这个接口，整块不显示
+    serverInfo.value = null
+  } finally {
+    serverInfoBusy.value = false
+  }
+}
+watch(() => [props.state?.endpoint, props.state?.capabilities?.apiStyle], loadServerInfo)
 const newProfileName = ref('')
 const switching = ref('')
 // 行内重命名：点「重命名」把名字变成输入框，回车保存、Esc 取消
@@ -169,6 +185,7 @@ onMounted(async () => {
   loadProfiles()
   await loadCfg()
   loadHelper()
+  loadServerInfo()
 })
 watch(reloadTick, () => { loadCfg(); loadHelper() })
 let helperTimer: number | undefined
@@ -269,6 +286,37 @@ async function uninstallHelper() {
           <button class="btn ghost sm" @click="startRename(p)">{{ t('重命名') }}</button>
           <button class="btn ghost sm" @click="removeProfile(p)">{{ t('删除') }}</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 服务端信息：headscale 0.30+ 的 /config、/me、/health 摘要 -->
+    <div v-if="serverInfo?.available" class="card" style="margin-bottom:14px">
+      <div class="spread" style="margin-bottom:10px">
+        <div>
+          <span style="font-size:11.5px">{{ t('服务端信息') }}</span>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">{{ t('来自服务端配置与当前连接凭据，只读') }}</div>
+        </div>
+        <button class="btn ghost sm" :disabled="serverInfoBusy" @click="loadServerInfo">{{ t('刷新') }}</button>
+      </div>
+      <div class="kv"><span>{{ t('数据库') }}</span><b>
+        <span class="tag" :class="serverInfo.database ? 'green' : 'red'">{{ serverInfo.database ? t('正常') : t('不可用') }}</span></b></div>
+      <div class="kv"><span>{{ t('策略模式') }}</span><b>
+        {{ serverInfo.policyMode === 'file' ? t('文件') : (serverInfo.policyMode === 'database' ? t('数据库') : '—') }}<span v-if="serverInfo.policyMode === 'file' && serverInfo.policyPath" class="faint mono" style="font-size:10.5px"> · {{ serverInfo.policyPath }}</span></b></div>
+      <div class="kv"><span>{{ t('DNS 基础域') }}</span><b class="mono">{{ serverInfo.baseDomain || '—' }}</b></div>
+      <div class="kv"><span>MagicDNS</span><b>{{ serverInfo.magicDNS ? t('已开启') : t('未开启') }}</b></div>
+      <div class="kv"><span>{{ t('新设备批准') }}</span><b>{{ serverInfo.deviceApproval ? t('已开启') : t('未开启') }}</b></div>
+      <div class="kv"><span>{{ t('客户端自动更新') }}</span><b>
+        {{ serverInfo.autoUpdate ? t('已开启') : t('未开启') }}
+        <span class="faint" style="font-size:10.5px"> · {{ serverInfo.checkClientVersions ? t('会检查客户端新版本') : t('不检查客户端新版本') }}</span></b></div>
+      <template v-if="serverInfo.credentialKind">
+        <div class="kv"><span>{{ t('当前凭据') }}</span><b class="mono">{{ serverInfo.credentialKind }}<template v-if="serverInfo.credentialPrefix"> · {{ serverInfo.credentialPrefix }}</template></b></div>
+        <div class="kv"><span>{{ t('凭据到期') }}</span><b>{{ serverInfo.credentialExpiry || '—' }}</b></div>
+        <div class="kv"><span>{{ t('凭据最后使用') }}</span><b>{{ serverInfo.credentialLastSeen || '—' }}</b></div>
+      </template>
+      <div v-if="serverInfo.configNote" class="notice info" style="margin-top:8px">{{ t('部分配置读不到：') }}{{ serverInfo.configNote }}</div>
+      <div v-if="serverInfo.warnings && serverInfo.warnings.length" class="notice warn" style="margin-top:8px">
+        <b>{{ t('服务端警告') }}</b>
+        <div v-for="(w, i) in serverInfo.warnings" :key="i" style="margin-top:4px">· {{ w }}</div>
       </div>
     </div>
 

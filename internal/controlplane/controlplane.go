@@ -52,6 +52,8 @@ func IsRejected(err error) bool {
 type ControlPlane interface {
 	Health() (model.HealthInfo, error)
 	Probe() (model.Capabilities, error)
+	// ServerInfo 汇总服务端配置与当前凭据（仅 headscale 0.30 v0 可用）。
+	ServerInfo() (model.ServerInfo, error)
 
 	// 节点
 	Devices(user string) ([]model.Device, error)
@@ -63,6 +65,10 @@ type ControlPlane interface {
 	ExpireDevice(id string) error
 	DisableExpiry(id string) error
 	ApproveRoutes(id string, routes []string) error
+	// UpdateDeviceClient 让在线节点立即更新客户端，需要 headscale 0.30+。
+	UpdateDeviceClient(id string) error
+	// SetDeviceApproval 批准或取消批准一台设备，需要 headscale 0.30+。
+	SetDeviceApproval(id string, approved bool) error
 	BackfillIPs(confirmed bool) (int, error)
 	DebugCreateNode(user, key, name string, routes []string) (model.Device, error)
 
@@ -405,6 +411,8 @@ func (n hsNode) toDevice() model.Device {
 		AdvertisedRoutes: strings.Join(n.AvailableRoutes, ", "),
 		ApprovedRoutes:   strings.Join(n.ApprovedRoutes, ", "),
 		SubnetRoutes:     strings.Join(n.SubnetRoutes, ", "),
+		// 旧接口没有设备批准这一概念，设备一律视为已批准
+		Approved: true,
 	}
 	if n.User != nil {
 		d.User, d.UserID = n.User.Name, n.User.ID
@@ -735,6 +743,30 @@ func (c *HeadscaleCP) ApproveRoutes(id string, routes []string) error {
 // 只对老数据（升级前注册、ip_addresses 为空的节点）有意义，正常注册的节点都有 IP。
 // headscale 要求显式带 confirmed=true，否则直接拒绝。
 // 返回的 changes 是节点名数组，不是数量。
+// ServerInfo 旧版接口没有配置与凭据摘要，提示升级服务端。
+func (c *HeadscaleCP) ServerInfo() (model.ServerInfo, error) {
+	if c.useV0() {
+		return c.serverInfoV0()
+	}
+	return model.ServerInfo{}, lang.E("服务端信息需要 headscale 0.30 及以上版本")
+}
+
+// UpdateDeviceClient 旧版接口没有远程更新，只能提示升级服务端。
+func (c *HeadscaleCP) UpdateDeviceClient(id string) error {
+	if c.useV0() {
+		return c.updateDeviceClientV0(id)
+	}
+	return lang.E("远程更新客户端需要 headscale 0.30 及以上版本")
+}
+
+// SetDeviceApproval 旧版接口没有设备批准，只能提示升级服务端。
+func (c *HeadscaleCP) SetDeviceApproval(id string, approved bool) error {
+	if c.useV0() {
+		return c.setDeviceApprovalV0(id, approved)
+	}
+	return lang.E("设备批准需要 headscale 0.30 及以上版本")
+}
+
 func (c *HeadscaleCP) BackfillIPs(confirmed bool) (int, error) {
 	// v0 没有补齐地址的接口，继续走 /api/v1（0.30 仍保留）。
 	q := url.Values{}

@@ -438,6 +438,13 @@ export function GetPolicyVersion(id: number): $CancellablePromise<string> {
     return $Call.ByID(3994618719, id);
 }
 
+/**
+ * GetServerInfo 返回服务端配置与当前凭据的摘要，设置页的「服务端信息」用。
+ */
+export function GetServerInfo(): $CancellablePromise<string> {
+    return $Call.ByID(1613892116);
+}
+
 export function GetState(): $CancellablePromise<string> {
     return $Call.ByID(2557329900);
 }
@@ -831,6 +838,13 @@ export function SetAdvertise(routes: string, serveExit: boolean): $CancellablePr
  */
 export function SetCredential(kind: string, value: string): $CancellablePromise<void> {
     return $Call.ByID(4010328310, kind, value);
+}
+
+/**
+ * SetDeviceApproval 批准或取消批准一台设备（headscale 0.30+ 开启设备批准时用）。
+ */
+export function SetDeviceApproval(id: string, approved: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3733474870, id, approved);
 }
 
 export function SetDeviceTags(id: string, tags: string): $CancellablePromise<void> {
@@ -1279,6 +1293,13 @@ export function TrayAlerts(): $CancellablePromise<string> {
 
 export function UninstallHelper(): $CancellablePromise<string> {
     return $Call.ByID(4087897565);
+}
+
+/**
+ * UpdateDeviceClient 让在线节点立刻开始更新 Tailscale 客户端（headscale 0.30+）。
+ */
+export function UpdateDeviceClient(id: string): $CancellablePromise<string> {
+    return $Call.ByID(298829745, id);
 }
 
 export function UpdateInfo(): $CancellablePromise<string> {

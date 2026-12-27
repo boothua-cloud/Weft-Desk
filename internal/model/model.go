@@ -186,6 +186,14 @@ type Device struct {
 	MachineKey       string `json:"machineKey"`
 	NodeKey          string `json:"nodeKey"`
 	DiscoKey         string `json:"discoKey"`
+	// 以下四项来自 headscale 0.30 的 v0 接口，旧版服务端拿不到时保持零值
+	// （Approved 旧版默认 true，见 hsNode.toDevice）。
+	ClientVersion   string            `json:"clientVersion"`
+	UpdateAvailable bool              `json:"updateAvailable"`
+	Approved        bool              `json:"approved"`
+	OS              string            `json:"os"`
+	Problems        []string          `json:"problems"`
+	Attributes      map[string]string `json:"attributes"`
 }
 
 type User struct {
@@ -225,6 +233,27 @@ type APIKey struct {
 // HealthInfo 服务端健康状态。
 type HealthInfo struct {
 	Database bool `json:"database"`
+}
+
+// ServerInfo 是服务端运行配置与当前凭据的摘要（headscale 0.30 的 /config、/me、
+// /health 拼起来），只读，给设置页的「服务端信息」用。
+type ServerInfo struct {
+	Available           bool     `json:"available"`
+	Database            bool     `json:"database"`
+	Warnings            []string `json:"warnings"`
+	PolicyMode          string   `json:"policyMode"` // database / file
+	PolicyPath          string   `json:"policyPath"`
+	BaseDomain          string   `json:"baseDomain"`
+	MagicDNS            bool     `json:"magicDNS"`
+	DeviceApproval      bool     `json:"deviceApproval"`
+	AutoUpdate          bool     `json:"autoUpdate"`
+	CheckClientVersions bool     `json:"checkClientVersions"`
+	CredentialKind      string   `json:"credentialKind"` // apiKey / oauthToken
+	CredentialPrefix    string   `json:"credentialPrefix"`
+	CredentialExpiry    string   `json:"credentialExpiry"`
+	CredentialLastSeen  string   `json:"credentialLastSeen"`
+	Scopes              []string `json:"scopes"`
+	ConfigNote          string   `json:"configNote"` // 读 /config 失败时的原因（比如权限不够）
 }
 
 // Policy 是 ACL 策略文档，Headscale v1 只有内容与更新时间，没有 ETag。

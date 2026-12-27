@@ -106,23 +106,30 @@ func (o *v0Owner) userName() string {
 }
 
 type v0Node struct {
-	ID                 string   `json:"id"`
-	Name               string   `json:"name"`
-	Hostname           string   `json:"hostname"`
-	Owner              *v0Owner `json:"owner"`
-	Addresses          []string `json:"addresses"`
-	ConnectedToControl bool     `json:"connectedToControl"`
-	LastSeen           *string  `json:"lastSeen"`
-	Expiry             *string  `json:"expiry"`
-	Expired            bool     `json:"expired"`
-	Created            string   `json:"created"`
-	EnabledRoutes      []string `json:"enabledRoutes"`
-	AdvertisedRoutes   []string `json:"advertisedRoutes"`
-	ServingRoutes      []string `json:"servingRoutes"`
-	RegisterMethod     string   `json:"registerMethod"`
-	MachineKey         string   `json:"machineKey"`
-	NodeKey            string   `json:"nodeKey"`
-	DiscoKey           string   `json:"discoKey"`
+	ID                 string            `json:"id"`
+	Name               string            `json:"name"`
+	Hostname           string            `json:"hostname"`
+	Owner              *v0Owner          `json:"owner"`
+	Addresses          []string          `json:"addresses"`
+	ConnectedToControl bool              `json:"connectedToControl"`
+	LastSeen           *string           `json:"lastSeen"`
+	Expiry             *string           `json:"expiry"`
+	Expired            bool              `json:"expired"`
+	Created            string            `json:"created"`
+	ClientVersion      string            `json:"clientVersion"`
+	UpdateAvailable    bool              `json:"updateAvailable"`
+	OS                 string            `json:"os"`
+	Approved           bool              `json:"approved"`
+	Ephemeral          bool              `json:"ephemeral"`
+	Problems           []string          `json:"problems"`
+	Attributes         map[string]string `json:"attributes"`
+	EnabledRoutes      []string          `json:"enabledRoutes"`
+	AdvertisedRoutes   []string          `json:"advertisedRoutes"`
+	ServingRoutes      []string          `json:"servingRoutes"`
+	RegisterMethod     string            `json:"registerMethod"`
+	MachineKey         string            `json:"machineKey"`
+	NodeKey            string            `json:"nodeKey"`
+	DiscoKey           string            `json:"discoKey"`
 }
 
 func ptrTS(p *string) string {
@@ -153,6 +160,8 @@ func (n v0Node) toDevice() model.Device {
 		LastSeen: ptrTS(n.LastSeen), CreatedAt: FmtTS(n.Created), Expiry: ptrTS(n.Expiry),
 		Online: n.ConnectedToControl, RegisterMethod: v0RegisterName(n.RegisterMethod),
 		MachineKey: n.MachineKey, NodeKey: n.NodeKey, DiscoKey: n.DiscoKey,
+		ClientVersion: n.ClientVersion, UpdateAvailable: n.UpdateAvailable, Approved: n.Approved,
+		OS: n.OS, Problems: append([]string{}, n.Problems...), Attributes: n.Attributes,
 		AdvertisedRoutes: strings.Join(n.AdvertisedRoutes, ", "),
 		ApprovedRoutes:   strings.Join(n.EnabledRoutes, ", "),
 		SubnetRoutes:     strings.Join(n.ServingRoutes, ", "),
@@ -336,6 +345,19 @@ func (c *HeadscaleCP) approveRoutesV0(id string, routes []string) error {
 		routes = []string{}
 	}
 	_, err := c.v0JSON(http.MethodPut, "/nodes/"+url.PathEscape(id)+"/routes", nil, map[string]any{"routes": routes}, nil)
+	return v0Err(err)
+}
+
+// updateDeviceClientV0 让节点立即更新客户端。接口在节点开始更新时就返回，
+// 不是等更新装完；节点不配合时返回 update_refused，原因在 details.reason。
+func (c *HeadscaleCP) updateDeviceClientV0(id string) error {
+	_, err := c.v0JSON(http.MethodPost, "/nodes/"+url.PathEscape(id)+"/update-client", nil, nil, nil)
+	return v0Err(err)
+}
+
+// setDeviceApprovalV0 批准或取消批准一台设备（影响同一台机器注册的所有节点）。
+func (c *HeadscaleCP) setDeviceApprovalV0(id string, approved bool) error {
+	_, err := c.v0JSON(http.MethodPut, "/nodes/"+url.PathEscape(id)+"/approval", nil, map[string]any{"approved": approved}, nil)
 	return v0Err(err)
 }
 
@@ -682,6 +704,145 @@ func (c *HeadscaleCP) healthV0() (model.HealthInfo, error) {
 	return model.HealthInfo{Database: v.DatabaseConnectivity}, nil
 }
 
+// ---------- 服务端信息 ----------
+
+// serverInfoV0 把 /health、/config、/me 拼成一份只读摘要。
+// /config 要全部权限，OAuth 令牌可能读不到：读不到时其余信息照常返回，
+// 失败原因放在 ConfigNote 里。
+func (c *HeadscaleCP) serverInfoV0() (model.ServerInfo, error) {
+	info := model.ServerInfo{Available: true, Warnings: []string{}, Scopes: []string{}}
+	var h struct {
+		DatabaseConnectivity bool `json:"databaseConnectivity"`
+		Warnings             []struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"warnings"`
+	}
+	if _, err := c.v0JSON(http.MethodGet, "/health", nil, nil, &h); err != nil {
+		return info, v0Err(err)
+	}
+	info.Database = h.DatabaseConnectivity
+	for _, w := range h.Warnings {
+		if w.Message != "" {
+			info.Warnings = append(info.Warnings, w.Message)
+		} else if w.Code != "" {
+			info.Warnings = append(info.Warnings, w.Code)
+		}
+	}
+	if cfg, err := c.v0ConfigYAML(); err != nil {
+		info.ConfigNote = v0Err(err).Error()
+	} else {
+		info.PolicyMode = cfg["policy.mode"]
+		info.PolicyPath = cfg["policy.path"]
+		info.BaseDomain = cfg["dns.base_domain"]
+		info.MagicDNS = cfg["dns.magic_dns"] == "true"
+		info.DeviceApproval = cfg["node.device_approval"] == "true"
+		info.AutoUpdate = cfg["auto_update.enabled"] == "true"
+		info.CheckClientVersions = cfg["auto_update.check_client_versions"] == "true"
+	}
+	var me struct {
+		Credential *struct {
+			Kind   string  `json:"kind"`
+			ID     string  `json:"id"`
+			Prefix string  `json:"prefix"`
+			Expiry *string `json:"expiry"`
+		} `json:"credential"`
+		Authorization struct {
+			Scopes []string `json:"scopes"`
+		} `json:"authorization"`
+	}
+	if _, err := c.v0JSON(http.MethodGet, "/me", nil, nil, &me); err == nil {
+		info.Scopes = append(info.Scopes, me.Authorization.Scopes...)
+		if me.Credential != nil {
+			info.CredentialKind = me.Credential.Kind
+			info.CredentialPrefix = v0DisplayPrefix("api", me.Credential.Prefix)
+			info.CredentialExpiry = ptrTS(me.Credential.Expiry)
+			if me.Credential.Kind == "apiKey" && me.Credential.ID != "" {
+				if keys, kerr := c.apiKeysV0(); kerr == nil {
+					for _, k := range keys {
+						if k.ID == me.Credential.ID {
+							info.CredentialLastSeen = k.LastSeen
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	return info, nil
+}
+
+// v0ConfigYAML 读服务端当前配置（YAML 文本，无 JSON 结构，键名随版本变）。
+// 加 docs=false 去掉每行上方的注释。
+func (c *HeadscaleCP) v0ConfigYAML() (map[string]string, error) {
+	req, err := http.NewRequest(http.MethodGet, c.url(v0Prefix+"/config?docs=false"), nil)
+	if err != nil {
+		return nil, err
+	}
+	if b := c.bearer(); b != "" {
+		req.Header.Set("Authorization", "Bearer "+b)
+	}
+	resp, err := ClientFor().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &apiError{status: resp.StatusCode, text: Short(raw), raw: append([]byte(nil), raw...)}
+	}
+	return parseHeadscaleConfigYAML(string(raw)), nil
+}
+
+// parseHeadscaleConfigYAML 只认两层键：顶层的 key: value，以及
+// 「顶层段:」下面缩进一层的 key: value，拼成 "段.键"。够读 device_approval、
+// dns.base_domain、policy.mode 这些配置项，不追求完整 YAML 语义。
+func parseHeadscaleConfigYAML(s string) map[string]string {
+	out := map[string]string{}
+	section := ""
+	for _, line := range strings.Split(s, "\n") {
+		line = strings.TrimRight(line, " \t\r")
+		body := strings.TrimSpace(line)
+		if body == "" || strings.HasPrefix(body, "#") || strings.HasPrefix(body, "-") {
+			continue
+		}
+		k, v, ok := strings.Cut(body, ":")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if v == "" {
+			// 只有顶层段（缩进为零）才算新段；更深层的子段忽略
+			if len(line) == len(strings.TrimLeft(line, " ")) {
+				section = k
+			}
+			continue
+		}
+		// 去掉未加引号值后面的行内注释
+		if !strings.HasPrefix(v, `"`) && !strings.HasPrefix(v, `'`) {
+			if i := strings.Index(v, " #"); i >= 0 {
+				v = strings.TrimSpace(v[:i])
+			}
+		}
+		v = strings.Trim(v, `"'`)
+		if len(line) == len(strings.TrimLeft(line, " ")) {
+			section = ""
+			out[k] = v
+			continue
+		}
+		if section != "" {
+			out[section+"."+k] = v
+		} else {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // ---------- v0 错误（RFC 9457 problem+json）翻译 ----------
 
 type v0FieldError struct {
@@ -737,6 +898,32 @@ func v0FieldMessage(p v0Problem) string {
 	return strings.Join(msgs, "；")
 }
 
+// v0UpdateRefusedErr 翻译 POST /nodes/{id}/update-client 的 update_refused，
+// details.reason 说明节点为什么没有开始更新。
+func v0UpdateRefusedErr(p v0Problem) error {
+	var d struct {
+		Reason      string `json:"reason"`
+		ClientError string `json:"clientError"`
+	}
+	if len(p.Details) > 0 {
+		_ = json.Unmarshal(p.Details, &d)
+	}
+	switch d.Reason {
+	case "notConnected":
+		return lang.E("节点不在线，连上之后才能远程更新客户端")
+	case "updatesNotAllowed":
+		return lang.E("节点关闭了自动更新，需要在那台设备上手动允许或手动升级")
+	case "clientRefused":
+		if d.ClientError != "" {
+			return lang.Errf("节点拒绝开始更新：%s", d.ClientError)
+		}
+		return lang.E("节点拒绝开始更新，需要在那台设备上手动升级")
+	case "timeout":
+		return lang.E("节点没有在时限内响应更新请求，稍后重试")
+	}
+	return lang.E("节点没有开始更新，需要在那台设备上手动升级")
+}
+
 // v0Err 把 v0 的常见错误码翻成人话，认不出的保留服务端说明和错误码。
 func v0Err(err error) error {
 	if err == nil {
@@ -774,6 +961,8 @@ func v0Err(err error) error {
 		return lang.Errf("名字已被占用：%s", p.Detail)
 	case "email_taken":
 		return lang.Errf("邮箱已被占用：%s", p.Detail)
+	case "update_refused":
+		return v0UpdateRefusedErr(p)
 	case "invalid_field":
 		msg := v0FieldMessage(p)
 		if msg == "" {
@@ -812,6 +1001,8 @@ func v0AuthErr(err error, action string) error {
 		return lang.E("设备申请的标签不在策略的 tagOwners 里，先在策略里允许这些标签")
 	case "registration_refused":
 		return lang.Errf("设备注册被拒绝：%s", p.Detail)
+	case "update_refused":
+		return v0UpdateRefusedErr(p)
 	case "invalid_field":
 		return lang.Errf("请求参数不对：%s", v0FieldMessage(p))
 	}

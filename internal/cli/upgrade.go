@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
@@ -123,6 +125,11 @@ func cmdUpgrade(args []string) error {
 		return fmt.Errorf("要以 root 跑：sudo weft upgrade")
 	}
 
+	return installRelease(rel, want)
+}
+
+// installRelease 挑当前装法对应的包，下载、校验后安装。
+func installRelease(rel ghRelease, want semver) error {
 	kind := detectInstallKind()
 	a, ok := pickAsset(rel.Assets, want, runtimeArch(), kind)
 	if !ok {
@@ -151,6 +158,40 @@ func cmdUpgrade(args []string) error {
 	default:
 		return replaceBinary(tmp)
 	}
+}
+
+var remoteUpgradeRunning atomic.Bool
+
+// StartRemoteUpgrade 响应服务端（headscale 0.30）发来的「远程更新客户端」：
+// 立刻返回，后台查最新版本，有新版才下载安装。只有服务器版走这里，
+// 桌面版由界面进程里的更新器处理。
+func StartRemoteUpgrade() error {
+	if !appinfo.Headless || runtimeOS() != "linux" {
+		return fmt.Errorf("当前版本不支持远程更新，请在应用内升级")
+	}
+	if remoteUpgradeRunning.Swap(true) {
+		return fmt.Errorf("更新已经在进行中")
+	}
+	go func() {
+		defer remoteUpgradeRunning.Store(false)
+		rel, err := latestRelease(false)
+		if err != nil {
+			log.Printf("[remote-update] 查最新版本失败：%v", err)
+			return
+		}
+		cur, want := parseSemver(appinfo.Version), parseSemver(rel.Tag)
+		if !want.ok || (cur.ok && want.cmp(cur) <= 0) {
+			log.Printf("[remote-update] 已是最新（%s），没有可安装的版本", appinfo.Version)
+			return
+		}
+		log.Printf("[remote-update] 开始升级 %s → %s", appinfo.Version, rel.Tag)
+		if err := installRelease(rel, want); err != nil {
+			log.Printf("[remote-update] 升级失败：%v", err)
+			return
+		}
+		log.Printf("[remote-update] 升级完成，当前进程随后由服务管理器重启")
+	}()
+	return nil
 }
 
 func kindName(k installKind) string {

@@ -447,3 +447,11 @@ func (s *WeftService) GetHealth(ctx context.Context) (string, error) {
 	}
 	return wrap(s.cp.Health())
 }
+
+// GetServerInfo 返回服务端配置与当前凭据的摘要，设置页的「服务端信息」用。
+func (s *WeftService) GetServerInfo(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	return wrap(s.cp.ServerInfo())
+}
