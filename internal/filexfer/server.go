@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/boothua/weft/internal/appinfo"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 )
@@ -57,6 +58,9 @@ type Server struct {
 	peer      Peer
 	onFile    func(model.FileXfer)
 	onRequest func(model.FileRequest)
+	// enabled 决定收不收文件；为 nil 时默认收。监听在隧道连着时一直开着，
+	// 关了接收只拒绝上传，/v1/ping 照常回答，对端诊断要靠它认身份。
+	enabled func() bool
 
 	// reqMu 保护跨账号发送的同意请求；和 mu 分开，回调界面时不能占着它
 	reqMu sync.Mutex
@@ -77,6 +81,23 @@ type Server struct {
 
 func New(st Recorder, dir func() string, listen func(port int) (net.Listener, error), peer Peer) *Server {
 	return &Server{st: st, dir: dir, listen: listen, peer: peer, reqs: map[string]*fileReq{}}
+}
+
+// SetEnabled 注入「现在收不收文件」的判定。要在 Start 之前设好。
+func (s *Server) SetEnabled(f func() bool) {
+	s.mu.Lock()
+	s.enabled = f
+	s.mu.Unlock()
+}
+
+func (s *Server) receiveOn() bool {
+	s.mu.Lock()
+	f := s.enabled
+	s.mu.Unlock()
+	if f == nil {
+		return true
+	}
+	return f()
 }
 
 // OnFile 注册「收到一个文件」的回调：界面用它弹提示、刷新收件箱。
@@ -202,15 +223,24 @@ func (s *Server) Mux() http.Handler {
 	return mux
 }
 
-// handlePing 让发送方先确认「对面开着互传」，而不是传完才知道连不上。
-// 只回一个名字和端口，不碰任何数据。
+// handlePing 让发送方先确认「对面开着互传」，也让对端诊断认出
+// 「这是云栈、哪一版」。只回身份，不碰任何数据。
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]any{"app": "云栈", "port": Port})
+	writeJSON(w, map[string]any{
+		"app":     "云栈",
+		"version": appinfo.Version,
+		"port":    Port,
+		"receive": s.receiveOn(),
+	})
 }
 
 func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, http.StatusMethodNotAllowed, lang.T("只支持 POST"))
+		return
+	}
+	if !s.receiveOn() {
+		writeErr(w, http.StatusForbidden, lang.T("这台设备关了文件接收"))
 		return
 	}
 	ip, _, err := net.SplitHostPort(r.RemoteAddr)

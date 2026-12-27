@@ -43,6 +43,14 @@ func Ping(ctx context.Context, dial DialFunc, ip string, port int) error {
 	if resp.StatusCode != http.StatusOK {
 		return lang.Errf("对方返回 %s", resp.Status)
 	}
+	// 新版本关了文件接收也会回 ping（给诊断认身份用），收不收要单独看。
+	// 老版本没有 receive 字段，能连上 ping 就说明它在收。
+	var id Ident
+	if derr := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&id); derr == nil {
+		if id.Receive != nil && !*id.Receive {
+			return lang.E("对方关了文件接收")
+		}
+	}
 	return nil
 }
 

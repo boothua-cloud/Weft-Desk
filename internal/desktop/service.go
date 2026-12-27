@@ -230,6 +230,8 @@ func New(store *store.Store) *WeftService {
 		})
 	})
 	s.xferSrv = filexfer.New(store, s.inboxDir, s.listenTailnet, s.xferPeer)
+	// 收不收文件由开关决定；监听本身一直开着，给诊断留个认身份的 ping
+	s.xferSrv.SetEnabled(s.fileXferOn)
 	// 收到文件就告诉界面：底部弹一条，点开是收件箱。窗口没开时事件会丢，
 	// 那边下次进页面会重新拉一遍清单，不影响文件本身已经落盘。
 	s.xferSrv.OnFile(func(f model.FileXfer) {

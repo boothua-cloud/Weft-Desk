@@ -618,7 +618,15 @@ type DiagReport struct {
 	Relay     string `json:"relay"`     // 当前用的 DERP 区域
 	CurAddr   string `json:"curAddr"`   // 直连地址，空表示全靠 DERP
 	Handshake string `json:"handshake"` // 最近一次握手，多久以前
-	Version   string `json:"version"`
+	// Version 是对端的云栈版本。只有确认对方是云栈且上报了版本号才有值。
+	Version string `json:"version"`
+	// PeerWeft 表示对端回应了云栈的身份探测；PeerChecked 表示做过这次探测
+	// （对端在线才探）。两者配合区分「不是云栈」和「离线没探到」。
+	PeerWeft    bool `json:"peerWeft"`
+	PeerChecked bool `json:"peerChecked"`
+	// TsVersion 是对端上报的 tailscale 库版本，只在排查问题时看，
+	// 界面不显示：版本对不上是 tailscale 的事，和云栈是不是同一版无关。
+	TsVersion string `json:"tsVersion,omitempty"`
 
 	// disco 探测：走 magicsock，不碰 wireguard 与 IP 层。
 	// 通了说明对端可达、密钥协商没问题；不通就是链路本身的事，跟服务和 ACL 无关。

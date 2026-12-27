@@ -63,7 +63,11 @@ export interface DiagReport {
   relay: string
   curAddr: string
   handshake: string
+  // 对端的云栈版本，只在对端是云栈且上报了版本号时有值
   version: string
+  peerWeft: boolean
+  // 对端在线时才会做身份探测；没探测过就不知道它是不是云栈
+  peerChecked: boolean
   pingMs: number
   pingWorst: number
   pingLost: number

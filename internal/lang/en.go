@@ -642,4 +642,6 @@ var en = map[string]string{
 	"只支持 weft:// 链接":              "Only weft:// links are supported",
 	"不支持的链接：%s":                "Unsupported link: %s",
 	"链接里缺少 host 或 url 参数":        "The link is missing the host or url parameter",
+	"这台设备关了文件接收":                "This device has file receiving turned off",
+	"对方关了文件接收":                  "The other side has file receiving turned off",
 }

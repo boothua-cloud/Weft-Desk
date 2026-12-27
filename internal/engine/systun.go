@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/boothua/weft/internal/appinfo"
+	"github.com/boothua/weft/internal/filexfer"
 	"github.com/boothua/weft/internal/lang"
 	"github.com/boothua/weft/internal/model"
 	"github.com/boothua/weft/internal/secret"
@@ -1627,9 +1628,18 @@ func (e *systemTUNEngine) DiagPeer(ctx context.Context, ip netip.Addr, port uint
 	if !peer.LastHandshake.IsZero() {
 		rep.Handshake = lang.F("%s 前", time.Since(peer.LastHandshake).Round(time.Second))
 	}
-	// 对端版本只用于解释「版本差太多导致静默丢包」，拿不到就留空
+	// 对端版本要显示云栈自己的版本，不是 tailscale 库的版本。在线时问
+	// 一句对端 4161 的 /v1/ping：认 app 是云栈才记版本，认不出来就是
+	// 非云栈设备或旧版没上报。tailscale 版本只留作排查，不进界面。
 	if node, nerr := lc.PeerByID(ctx, peer.NodeID); nerr == nil && node != nil {
-		rep.Version = node.Hostinfo.IPNVersion()
+		rep.TsVersion = node.Hostinfo.IPNVersion()
+	}
+	if peer.Online {
+		rep.PeerChecked = true
+		if id, ierr := filexfer.ProbeIdent(ctx, filexfer.DialFunc(e.Dialer()), ip.String()); ierr == nil && id.IsWeft() {
+			rep.PeerWeft = true
+			rep.Version = id.Version
+		}
 	}
 
 	// 连发三次 disco 探测。一次通可能只是刚好赶上，三次能看出是否稳定。

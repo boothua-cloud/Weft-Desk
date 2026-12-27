@@ -120,16 +120,7 @@ func (s *WeftService) SetFileXfer(ctx context.Context, enabled bool) (string, er
 	if err := s.store.SetKV(xferEnabledKey, v); err != nil {
 		return "", err
 	}
-	s.mu.Lock()
-	srv := s.xferSrv
-	connected := s.connected
-	s.mu.Unlock()
-	if srv != nil {
-		srv.Stop()
-	}
-	if enabled && connected {
-		s.startXferServer()
-	}
+	// 监听不用动：关掉接收只拒绝上传，/v1/ping 照常回答，对端诊断靠它认身份
 	return s.GetFileXfer(context.Background())
 }
 
@@ -452,10 +443,11 @@ func (s *WeftService) startXferServer() {
 	s.mu.Lock()
 	srv := s.xferSrv
 	s.mu.Unlock()
-	if srv == nil || !s.fileXferOn() {
+	if srv == nil {
 		return
 	}
-	// 文件互传是另一个端口，规则也得单独放行；不开这个开关就不用加
+	// 监听在隧道连着时一直开着，收不收文件由 SetEnabled 注入的开关在请求里判。
+	// 这样关了接收也能回 /v1/ping，对端诊断才能认出这是云栈、哪一版。
 	firewall.EnsureInbound(filexfer.Port)
 	srv.Start(filexfer.Port)
 }
@@ -483,19 +475,17 @@ func (s *WeftService) watchListeners() {
 		selfIP, _ := s.selfPlace()
 
 		if xsrv != nil {
-			want := s.fileXferOn()
 			listening, _ := xsrv.State()
 			bound := xsrv.BoundIP()
+			// 收件监听一直开着（关了接收只在请求里拒绝），这里只管别让它掉
 			switch {
-			case want && listening && movedAddr(bound, selfIP):
+			case listening && movedAddr(bound, selfIP):
 				log.Printf("[xfer] 本机地址从 %s 变成 %s，重新绑定", bound, selfIP)
 				s.stopXferServer()
 				s.startXferServer()
-			case want && !listening && !xsrv.Pending():
+			case !listening && !xsrv.Pending():
 				log.Printf("[xfer] 接收端没在监听，重新拉起")
 				s.startXferServer()
-			case !want && (listening || xsrv.Pending()):
-				s.stopXferServer()
 			}
 		}
 

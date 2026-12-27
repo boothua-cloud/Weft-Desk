@@ -89,6 +89,10 @@ func validRequestID(id string) bool {
 func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodPost:
+		if !s.receiveOn() {
+			writeErr(w, http.StatusForbidden, lang.T("这台设备关了文件接收"))
+			return
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		var ask consentAsk
 		if err := json.NewDecoder(r.Body).Decode(&ask); err != nil {

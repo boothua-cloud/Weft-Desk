@@ -2774,4 +2774,8 @@ export const EN: Record<string, Translation> = {
   '适合数据库、管理后台这类要先建隧道的应用': 'For apps that need a tunnel first, such as databases and admin panels',
   '服务端列表': 'Server list',
   '策略快照': 'Policy snapshot',
+  '云栈 {v}': 'Weft {v}',
+  '云栈（旧版，没上报版本号）': 'Weft (older version, version not reported)',
+  '不是云栈设备': 'Not a Weft device',
+  '对方没有回应云栈身份探测：可能不是云栈，或是旧版且关了文件接收': 'The peer did not answer the Weft identity probe: it may not be a Weft device, or it is an older Weft with file receiving turned off',
 }

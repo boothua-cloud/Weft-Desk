@@ -103,6 +103,7 @@ func New(cfgPath string, cfg *Config) *Runner {
 		forwards: append([]model.ForwardRule(nil), cfg.Forwards...),
 	}
 	r.xfer = filexfer.New(rec, r.inboxDir, eng.ListenTailnet, r.peerCheck)
+	r.xfer.SetEnabled(r.cfg.fileXferOn)
 	r.xfer.OnFile(func(f model.FileXfer) {
 		log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", f.Peer, f.Name, f.Size)
 	})
@@ -196,10 +197,9 @@ func (r *Runner) Up() error {
 	// 无界面节点也自动放行入站：Linux 服务器上常见 ufw / firewalld 默认拦着，
 	// 本机看监听正常、对端却连不上。服务以 root 跑，直接补规则。
 	firewall.EnsureICMPInbound()
-	if r.cfg.fileXferOn() {
-		firewall.EnsureInbound(filexfer.Port)
-		r.xfer.Start(filexfer.Port)
-	}
+	// 监听一直开着：/v1/ping 要用来认云栈身份；收不收文件由开关在请求里判
+	firewall.EnsureInbound(filexfer.Port)
+	r.xfer.Start(filexfer.Port)
 	if err := r.applyForwards(); err != nil {
 		log.Printf("[node] 拉起端口转发失败: %v", err)
 	}

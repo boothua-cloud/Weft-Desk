@@ -81,9 +81,11 @@ const hints = computed(() => {
         <b v-else-if="r.aclState === 'deny'" class="bad" :title="r.aclNote">{{ t('规则中没有这一条') }}</b>
         <b v-else class="warn" :title="r.aclNote">{{ t('判不了') }}</b>
       </div>
-      <div v-if="r.version" class="fact wide">
+      <div v-if="r.peerChecked" class="fact wide">
         <span>{{ t('对端版本') }}</span>
-        <b class="mono">{{ r.version }}</b>
+        <b v-if="r.peerWeft && r.version" class="mono">{{ t('云栈 {v}', { v: r.version }) }}</b>
+        <b v-else-if="r.peerWeft" class="mono">{{ t('云栈（旧版，没上报版本号）') }}</b>
+        <b v-else class="warn" :title="t('对方没有回应云栈身份探测：可能不是云栈，或是旧版且关了文件接收')">{{ t('不是云栈设备') }}</b>
       </div>
     </div>
 
