@@ -1,5 +1,7 @@
 #!/bin/bash
-# 在 Apple 芯片的 Mac 上编一份 universal 二进制（arm64 + x86_64），放到 bin/weft。
+# 编一份 universal 二进制（arm64 + x86_64），放到 bin/weft。
+# Apple 芯片和 Intel 的 Mac 都能跑：两个架构各自编译再 lipo，和本机架构无关；
+# CI 固定用 Intel 的 macos-15-intel，避开 arm64 runner 的排队。
 # CI 和本机走同一段，别在 workflow 里另写一遍。
 #
 # 两个坑：
