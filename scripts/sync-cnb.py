@@ -175,6 +175,23 @@ def upload_many(repo, token, release_id, files):
         raise CNBError("以下文件上传失败，未更新清单：" + ", ".join(failed))
 
 
+def prune_assets(repo, token, release_id, keep):
+    """删除版本 Release 里不在本次附件清单中的旧文件。
+
+    同名 tag 重发（如产物改名后）会残留过期附件，下载页上会同时出现新旧两套包。
+    先传完新文件再清旧文件，避免中途失败时连原有附件都被删掉。
+    """
+    base = f"{API_BASE}/{repo}/-/releases"
+    rel = api_call("GET", f"{base}/{quote_path(release_id)}", token)
+    for asset in rel.get("assets") or []:
+        name = asset.get("name") or asset.get("path") or ""
+        asset_id = asset.get("id")
+        if not asset_id or name in keep:
+            continue
+        api_call("DELETE", f"{base}/{quote_path(release_id)}/assets/{quote_path(asset_id)}", token)
+        print(f"已删除过期附件 {name}", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="上传发布附件与更新清单到 CNB Release")
     ap.add_argument("--repo", default=os.environ.get("CNB_REPO", ""), help="CNB 仓库，owner/repo")
@@ -216,6 +233,7 @@ def main():
         )
         print(f"Release {args.tag} id={rel_id}", flush=True)
         upload_many(repo, token, rel_id, files)
+        prune_assets(repo, token, rel_id, {p.name for p in files})
 
     manifests = [Path(p) for p in args.put if Path(p).is_file()]
     if args.put and len(manifests) != len(args.put):
