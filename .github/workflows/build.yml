@@ -181,6 +181,13 @@ jobs:
             esac
           done
 
+          # deb 文件名里的 ~ 上传到 GitHub Release 时会被改写成 .，SHA256SUMS 里就写成点的名字，
+          # 和发布页附件对得上；包内 Version 元数据仍是 1.2.11~rc1，升级排序不受影响
+          for f in dist/*~*.deb; do
+            [ -e "$f" ] || continue
+            mv "$f" "$(printf '%s' "$f" | tr '~' '.')"
+          done
+
           # 品牌化的终端自解压安装程序（自动停旧版、选 deb/rpm、装完拉起新版）
           mkdir -p release
           VERSION="$VER" bash scripts/make-linux-installer.sh \
