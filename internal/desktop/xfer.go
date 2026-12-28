@@ -32,14 +32,27 @@ const (
 	deviceIDKey    = "xfer.deviceid"
 )
 
-// defaultInboxDir 是收件目录的默认位置。和浏览器下载同一个地方：用户找文件
-// 的第一反应是「下载」，藏进数据目录等于要人记住一个路径。
+// defaultInboxDir 是收件目录的默认位置：用户目录下的 weft。
 func (s *WeftService) defaultInboxDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return filepath.Join(appinfo.DataDir(), "收件")
 	}
-	return filepath.Join(home, "Downloads", lang.T("云栈收件"))
+	return filepath.Join(home, "weft")
+}
+
+// legacyInboxDirs 是早期版本的默认收件目录（下载/云栈收件）。默认位置换到
+// ~/weft 之后，之前收下的文件还在旧目录里，预览时也要认。
+func legacyInboxDirs() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	dirs := []string{filepath.Join(home, "Downloads", "云栈收件")}
+	if en := filepath.Join(home, "Downloads", lang.T("云栈收件")); en != dirs[0] {
+		dirs = append(dirs, en)
+	}
+	return dirs
 }
 
 // inboxDir 是当前的收件目录。设置里改过就用改过的，否则用默认位置。
@@ -857,8 +870,15 @@ func (s *WeftService) ChatImage(ctx context.Context, id int64) (string, error) {
 		// 收件目录改过之后，之前收下的图片还在旧目录里，两个位置都要认
 		in := s.inboxDir()
 		def := s.defaultInboxDir()
-		ok := strings.HasPrefix(m.Path, in+string(os.PathSeparator)) ||
-			strings.HasPrefix(m.Path, def+string(os.PathSeparator))
+		ok := underDir(m.Path, in) || underDir(m.Path, def)
+		if !ok {
+			for _, old := range legacyInboxDirs() {
+				if underDir(m.Path, old) {
+					ok = true
+					break
+				}
+			}
+		}
 		if !ok {
 			return "", lang.E("这条消息的图片不在收件目录里")
 		}
@@ -875,6 +895,10 @@ func (s *WeftService) ChatImage(ctx context.Context, id int64) (string, error) {
 		return "", lang.Errf("读不了这张图：%v", err)
 	}
 	return "data:" + imageMIME(m.Path) + ";base64," + base64.StdEncoding.EncodeToString(b), nil
+}
+
+func underDir(path, dir string) bool {
+	return strings.HasPrefix(path, dir+string(os.PathSeparator))
 }
 
 func imageMIME(path string) string {

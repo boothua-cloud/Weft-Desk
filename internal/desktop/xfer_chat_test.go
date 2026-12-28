@@ -135,8 +135,10 @@ func TestForwardChatMsgValidation(t *testing.T) {
 	}
 }
 
-// 收件目录可以改到别处，清空设置就回到默认位置。
+// 收件目录可以改到别处，清空设置就回到默认位置；默认位置是用户目录下的 weft。
 func TestInboxDirHonorsSetting(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	st := newXferTestStore(t)
 	s := &WeftService{store: st}
 	custom := filepath.Join(t.TempDir(), "另一处收件")
@@ -149,5 +151,8 @@ func TestInboxDirHonorsSetting(t *testing.T) {
 	_ = st.SetKV(xferInboxKey, "")
 	if got, want := s.inboxDir(), s.defaultInboxDir(); got != want {
 		t.Fatalf("清空后应当回到默认目录 %q，得到 %q", want, got)
+	}
+	if want := filepath.Join(home, "weft"); s.inboxDir() != want {
+		t.Fatalf("默认收件目录应当是 %q，得到 %q", want, s.inboxDir())
 	}
 }

@@ -428,7 +428,6 @@ export const EN: Record<string, Translation> = {
   '图片': 'Image',
   '发送失败': 'Send failed',
   '输入消息，回车发送，Shift+Enter 换行': 'Type a message. Enter to send, Shift+Enter for a new line',
-  '表情': 'Emoji',
   '发送中 {p}%': 'Sending {p}%',
   '准备发送…': 'Preparing…',
   '我：': 'Me: ',

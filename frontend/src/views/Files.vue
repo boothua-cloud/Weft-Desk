@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 「消息」页：设备列表 + 会话流。收发逻辑在 internal/filexfer，这里只管
-// 挑设备、看会话、发文字/表情/图片/文件。
+// 挑设备、看会话、发文字/图片/文件。
 //
 // 本机设置（接收开关、收件目录、同步码/端口）在「设置 → 消息与文件」里；
 // 点开某台设备的会话后，输入框底部可以打开配置同步面板（SyncPanel），
@@ -23,7 +23,6 @@ const busy = ref(false)
 const loading = ref(true)
 const note = ref('')
 const sendingText = ref(false)
-const emojiOpen = ref(false)
 const syncOpen = ref(false)
 // 发送进度按消息编号存：进度事件只带 msgId，气泡按它找自己的进度
 const progress = reactive(new Map<number, FileProgress>())
@@ -52,14 +51,6 @@ const fwdMsg = ref<ChatMsg | null>(null)
 const fwdBusy = ref('')
 let offs: (() => void)[] = []
 let loadErrNotified = false
-
-const EMOJIS = [
-  '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤔', '😅',
-  '😭', '😡', '👍', '👌', '🙏', '👏', '🎉', '❤️', '🔥', '💯',
-  '✅', '❌', '🙈', '🤝', '👀', '🚀', '☕', '🍺', '🌙', '⭐',
-  '📌', '💡', '😴', '🤯', '🥳', '😇', '😉', '🤗', '🤩', '😢',
-  '😤', '🙌', '👋', '✨', '🐶', '🐱',
-]
 
 const peers = computed(() => state.value?.peers ?? [])
 const messages = computed(() => state.value?.messages ?? [])
@@ -122,7 +113,6 @@ async function sendText() {
   try {
     await api.sendText(pick.value, text)
     note.value = ''
-    emojiOpen.value = false
     await nextTick()
     autoGrow()
     await load(true)
@@ -198,7 +188,6 @@ async function clearChat() {
 function pickPeer(p: FilePeer) {
   if (pick.value === p.ip) return
   pick.value = p.ip
-  emojiOpen.value = false
   syncOpen.value = false
   fwdMsg.value = null
   closeMenu()
@@ -281,7 +270,6 @@ function canForward(m: ChatMsg): boolean {
 
 function openForward(m: ChatMsg) {
   closeMenu()
-  emojiOpen.value = false
   fwdMsg.value = m
 }
 
@@ -305,29 +293,9 @@ async function forwardTo(p: FilePeer) {
   }
 }
 
-function insertEmoji(e: string) {
-  const el = taEl.value
-  const cur = note.value
-  let start = cur.length
-  let end = cur.length
-  if (el && typeof el.selectionStart === 'number') {
-    start = el.selectionStart
-    end = el.selectionEnd
-  }
-  note.value = cur.slice(0, start) + e + cur.slice(end)
-  void nextTick(() => {
-    if (!el) return
-    el.focus()
-    const pos = start + e.length
-    el.setSelectionRange(pos, pos)
-    autoGrow()
-  })
-}
-
 // ---------- 右键菜单 ----------
 
 function openMenu(ev: MouseEvent, m: ChatMsg) {
-  emojiOpen.value = false
   const w = 160
   const rows = 1 + (m.kind === 'text' && m.text ? 1 : 0) + (canReveal(m) ? 3 : 0) + (canForward(m) ? 1 : 0) + (m.dir === 'out' ? 1 : 0)
   const h = rows * 30 + 12
@@ -399,7 +367,6 @@ watch(
 )
 
 watch(pick, () => {
-  emojiOpen.value = false
   closeMenu()
   note.value = ''
   void nextTick(() => {
@@ -655,7 +622,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div ref="listEl" class="fx-msgs" @click="emojiOpen = false; closeMenu()" @scroll="closeMenu">
+          <div ref="listEl" class="fx-msgs" @click="closeMenu()" @scroll="closeMenu">
             <div v-if="!chat.length" class="fx-empty pad">
               {{ t('还没有消息，在下面输入文字，或发送图片、文件') }}
             </div>
@@ -727,15 +694,6 @@ onUnmounted(() => {
           </div>
 
           <div class="fx-compose">
-            <div v-if="emojiOpen" class="fx-emoji">
-              <button
-                v-for="e in EMOJIS"
-                :key="e"
-                type="button"
-                class="fx-emoji-btn"
-                @click="insertEmoji(e)"
-              >{{ e }}</button>
-            </div>
             <div class="fx-box" :class="{ resized: boxH > 0, resizing }" :style="boxH > 0 ? { height: boxH + 'px' } : undefined">
               <div
                 class="fx-resize"
@@ -761,23 +719,8 @@ onUnmounted(() => {
                 <button
                   type="button"
                   class="fx-tool"
-                  :class="{ on: emojiOpen }"
-                  :disabled="!pick"
-                  :title="t('表情')"
-                  @click="emojiOpen = !emojiOpen"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M8.4 14.6c.9 1.2 2.2 1.8 3.6 1.8s2.7-.6 3.6-1.8" />
-                    <circle cx="9" cy="10" r="1" fill="currentColor" stroke="none" />
-                    <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  class="fx-tool"
                   :disabled="!pick || busy"
-                  :title="t('图片')"
+                  :data-tip="t('图片')"
                   @click="pickImage"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -790,7 +733,7 @@ onUnmounted(() => {
                   type="button"
                   class="fx-tool"
                   :disabled="!pick || busy"
-                  :title="t('文件')"
+                  :data-tip="t('文件')"
                   @click="pickFile"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -801,7 +744,7 @@ onUnmounted(() => {
                   type="button"
                   class="fx-tool"
                   :disabled="!pick"
-                  :title="t('配置同步')"
+                  :data-tip="t('配置同步')"
                   @click="syncOpen = true"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -813,7 +756,7 @@ onUnmounted(() => {
                   type="button"
                   class="fx-send"
                   :disabled="!pick || sendingText || !note.trim()"
-                  :title="sendingText ? t('发送中…') : t('发送')"
+                  :data-tip="sendingText ? t('发送中…') : t('发送')"
                   @click="sendText"
                 >
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1186,7 +1129,7 @@ onUnmounted(() => {
   transition: border-color .15s, background .15s;
   max-height: min(56vh, 480px);
   min-height: 72px;
-  overflow: hidden;
+  overflow: visible;
 }
 .fx-box:focus-within { border-color: var(--brand-line); background: var(--surface); }
 
@@ -1246,8 +1189,35 @@ onUnmounted(() => {
 }
 .fx-tool svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .fx-tool:hover:not(:disabled) { background: var(--surface-3); color: var(--text); }
-.fx-tool.on { background: var(--brand-soft); color: var(--brand); }
 .fx-tool:disabled { opacity: .38; cursor: default; }
+
+/* 工具按钮悬停提示：原生 title 在应用窗口里时有时无，这里自己画一层 */
+.fx-tool, .fx-send { position: relative; }
+.fx-tool[data-tip]::after, .fx-send[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity .12s, transform .12s;
+  z-index: 90;
+}
+.fx-tool[data-tip]::after { left: 0; }
+.fx-send[data-tip]::after { right: 0; }
+.fx-tool[data-tip]:hover::after, .fx-send[data-tip]:hover::after,
+.fx-tool[data-tip]:focus-visible::after, .fx-send[data-tip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
 
 .fx-send {
   width: 30px;
@@ -1264,28 +1234,6 @@ onUnmounted(() => {
 .fx-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .fx-send:hover:not(:disabled) { filter: brightness(1.06); }
 .fx-send:disabled { opacity: .35; cursor: default; }
-
-.fx-emoji {
-  display: grid;
-  grid-template-columns: repeat(10, 1fr);
-  gap: 2px;
-  max-height: 156px;
-  overflow: auto;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-}
-.fx-emoji-btn {
-  border: none;
-  background: transparent;
-  font-size: 17px;
-  line-height: 1;
-  padding: 4px 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.fx-emoji-btn:hover { background: var(--surface-3); }
 
 .fx-menu {
   position: fixed;

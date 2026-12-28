@@ -140,7 +140,7 @@ func (r *Runner) consentPolicy() ([]string, bool) {
 }
 
 // inboxDir 在服务器上不进 Downloads：那目录可能属于某个登录用户，
-// 以 root 跑的时候混进去不好管。数据目录下单独一个 inbox 更清楚。
+// 以 root 跑的时候混进去不好管。用户目录下统一放 weft，root 用数据目录的 inbox。
 func (r *Runner) inboxDir() string {
 	if os.Geteuid() == 0 {
 		dir := "/var/lib/weft/inbox"
@@ -151,7 +151,7 @@ func (r *Runner) inboxDir() string {
 	if err != nil || home == "" {
 		return filepath.Join(filepath.Dir(r.cfgPath), "inbox")
 	}
-	return filepath.Join(home, "Downloads", "云栈收件")
+	return filepath.Join(home, "weft")
 }
 
 func (r *Runner) peerCheck(ip string) (string, bool, error) {
