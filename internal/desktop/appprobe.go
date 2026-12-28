@@ -123,10 +123,25 @@ h1{margin:0 0 8px;font-size:15px;font-weight:600}
 <h1>无法在应用内打开</h1>
 <p class="sub">` + htmlEscape(name) + ` · ` + htmlEscape(target) + `</p>
 <div class="reason">` + htmlEscape(reason) + `</div>
-<p class="how">应用内窗口使用系统 WebView，没有浏览器的「继续访问」入口，证书不受信任时无法显示页面。</p>
-<p class="how">要在应用内使用该站点，请把站点的根证书导入系统钥匙串并设为信任，然后重新检测；也可以直接在系统浏览器中打开。</p>
+` + tlsProblemHint(reason) + `
 ` + row + `
 </div></div>` + tlsProblemScript(browser, retry) + `</body></html>`
+}
+
+// tlsProblemHint 按错误类型给两句处理办法。域名不匹配时让用户装根证书是白费功夫：
+// 主机名校验跟信任链是两回事，浏览器能点「继续访问」，应用内 WebView 没有这个入口。
+func tlsProblemHint(reason string) string {
+	switch {
+	case strings.Contains(reason, "不一致"):
+		return `<p class="how">证书里的地址和正在访问的地址对不上，应用内窗口没法显示。把根证书设为信任也解决不了这一项。</p>
+<p class="how">用系统浏览器打开这个地址，浏览器可以继续访问；或者把书签地址改成证书里写的主机名。</p>`
+	case strings.Contains(reason, "自签证书"), strings.Contains(reason, "签发者"):
+		return `<p class="how">应用内窗口使用系统 WebView，没有浏览器的「继续访问」入口，证书不受信任时无法显示页面。</p>
+<p class="how">要在应用内使用该站点，请把站点的根证书导入系统钥匙串并设为信任，然后重新检测；也可以直接在系统浏览器中打开。</p>`
+	default:
+		return `<p class="how">应用内窗口使用系统 WebView，没有浏览器的「继续访问」入口，证书没过系统校验时无法显示页面。</p>
+<p class="how">证书过期、用途不符或算法过旧时需要在站点侧换证书；也可以直接在系统浏览器中打开。</p>`
+	}
 }
 
 // tlsProblemScript 是说明页上的两个动作。抽出来单独拼，

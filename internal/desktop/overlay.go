@@ -117,7 +117,10 @@ func ensureControlServer(svc *WeftService) int {
 					return
 				}
 				if origin := r.Header.Get("Origin"); origin != "" {
-					if !ctrlOriginAllowed(winID, origin) {
+					// 控制端点自己出的页面（证书说明页）跟按钮请求同源，
+					// 这个来源始终放行；它的内容只由本进程提供，外部站点碰不到。
+					self := fmt.Sprintf("http://127.0.0.1:%d", ctrlPort)
+					if origin != self && !ctrlOriginAllowed(winID, origin) {
 						http.Error(w, "forbidden", http.StatusForbidden)
 						return
 					}
@@ -163,6 +166,8 @@ func ensureControlServer(svc *WeftService) int {
 		// 粘贴：系统 WebView 里 execCommand('paste') 被禁，只能回 Go 侧读剪贴板
 		mux.HandleFunc("/paste", guard(svc.ctrlPaste))
 		mux.HandleFunc("/zoom", guard(svc.ctrlZoom))
+		// 证书说明页本身也由这里出，跟下面两个按钮请求同源
+		mux.HandleFunc("/tls", guard(svc.ctrlTLSProblem))
 		// 证书说明页上的「用浏览器打开」和「重试」
 		mux.HandleFunc("/browser", guard(svc.ctrlBrowser))
 		mux.HandleFunc("/retry", guard(svc.ctrlRetry))
@@ -262,6 +267,39 @@ func (s *WeftService) ctrlNewWindow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte("ok"))
+}
+
+// ctrlTLSProblem 出证书说明页。页面由控制端点自己提供，跟 /browser、/retry
+// 同源；以前用 SetHTML 塞进窗口，页面是 null 源，按钮 fetch 控制端点会被
+// WebKit 按跨域拦掉，用户只看到「Load failed」。
+func (s *WeftService) ctrlTLSProblem(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	raw := strings.TrimSpace(q.Get("u"))
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		http.Error(w, lang.T("只支持 http 或 https 地址"), http.StatusBadRequest)
+		return
+	}
+	winID, ok := ctrlWinID(q.Get("w"))
+	if !ok {
+		http.Error(w, lang.T("窗口已经不在了"), http.StatusBadRequest)
+		return
+	}
+	msg := s.tlsProbe(raw)
+	if msg == "" {
+		// 探测和开页之间证书刚好被信任了：不用再摆说明页
+		writePlain(w, lang.T("证书现在能通过校验，重新打开一次应用就能进来"))
+		return
+	}
+	name := strings.TrimSpace(q.Get("n"))
+	if name == "" {
+		name = u.Host
+	}
+	page := appTLSProblemHTML(name, raw, msg, ctrlPort, q.Get("t"), winID)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write([]byte(page))
 }
 
 // ctrlBrowser 把地址交给系统浏览器。证书说明页上的按钮走这里：

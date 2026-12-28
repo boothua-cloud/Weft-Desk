@@ -81,3 +81,18 @@ func TestAppTLSProblemButtons(t *testing.T) {
 		t.Error("没有控制端点时该告诉用户手动打开")
 	}
 }
+
+// 域名不匹配时不能再叫用户去装根证书：主机名校验跟信任链是两回事。
+func TestTLSProblemHintSplitsHostnameMismatch(t *testing.T) {
+	mismatch := tlsProblemHint("证书里的域名和 10.0.1.1 不一致")
+	if !strings.Contains(mismatch, "把根证书设为信任也解决不了") {
+		t.Error("域名不匹配该明说装根证书没用")
+	}
+	if !strings.Contains(mismatch, "系统浏览器") {
+		t.Error("域名不匹配该把用户交给系统浏览器")
+	}
+	self := tlsProblemHint("站点使用自签证书，签发者不在系统信任列表里")
+	if !strings.Contains(self, "根证书导入系统钥匙串") {
+		t.Error("自签证书仍该给出装根证书后重新检测的路")
+	}
+}

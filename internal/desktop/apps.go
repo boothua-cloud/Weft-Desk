@@ -117,6 +117,33 @@ func (s *WeftService) FetchAppIcon(ctx context.Context, id string) (string, erro
 	return "", lang.E("没有找到这个应用，它可能已被删除")
 }
 
+// SetAppIconData 用本地选的图片当图标。不走网络，也不放宽证书校验：
+// 自签证书站点抓不到图标时，这是不改代码扫描规则下的出口。
+func (s *WeftService) SetAppIconData(ctx context.Context, id string, data string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	icon, err := localIconDataURL(data)
+	if err != nil {
+		return "", err
+	}
+	apps, err := s.store.ListApps()
+	if err != nil {
+		return "", err
+	}
+	for _, a := range apps {
+		if a.ID != id {
+			continue
+		}
+		if err := s.store.SetAppIcon(id, icon); err != nil {
+			return "", err
+		}
+		a.IconData, a.IconError = icon, ""
+		return toJSON(a)
+	}
+	return "", lang.E("没有找到这个应用，它可能已被删除")
+}
+
 // iconErrText 把网络层的英文报错换成人话。前端会把它直接贴在
 // 失败清单里，`Get "https://…": context deadline exceeded` 这种
 // 对用户没有意义。
@@ -326,9 +353,16 @@ func (s *WeftService) openAppWindow(name, target string) error {
 			return err
 		}
 		// 说明页上的动作要指回这个窗口（打开浏览器后就把它关掉），
-		// 所以得先有窗口再填内容。
+		// 所以得先有窗口再导航。页面由控制端点自己出，跟按钮请求同源，
+		// 避开 SetHTML 的 null 源页面 fetch 被 WebKit 拦成 Load failed。
 		port := ensureControlServer(s)
-		w.SetHTML(appTLSProblemHTML(name, target, msg, port, ctrlTokenFor(w.ID()), w.ID()))
+		tok := ctrlTokenFor(w.ID())
+		if port <= 0 || tok == "" {
+			w.SetHTML(appTLSProblemHTML(name, target, msg, 0, "", w.ID()))
+			return nil
+		}
+		w.SetURL(fmt.Sprintf("http://127.0.0.1:%d/tls?w=%d&t=%s&u=%s&n=%s",
+			port, w.ID(), url.QueryEscape(tok), url.QueryEscape(target), url.QueryEscape(name)))
 		return nil
 	}
 	w, err := s.newAppWindow(name, appLoadingHTML(html.EscapeString(name)))

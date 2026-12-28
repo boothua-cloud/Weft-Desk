@@ -911,6 +911,14 @@ export function SetAdvertise(routes: string, serveExit: boolean): $CancellablePr
 }
 
 /**
+ * SetAppIconData 用本地选的图片当图标。不走网络，也不放宽证书校验：
+ * 自签证书站点抓不到图标时，这是不改代码扫描规则下的出口。
+ */
+export function SetAppIconData(id: string, data: string): $CancellablePromise<string> {
+    return $Call.ByID(1396316911, id, data);
+}
+
+/**
  * SetAuthKeyNote 写一把授权 Key 的备注；传空串就是删掉备注。
  */
 export function SetAuthKeyNote(id: string, note: string): $CancellablePromise<void> {

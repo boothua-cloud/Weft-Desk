@@ -868,6 +868,8 @@ export const api = {
   fillIcons: (scope: 'missing' | 'all') => parse<IconFillResult>((WeftService as any).FillIcons(scope)),
   // 去掉图标，退回色块 + 首字
   clearAppIcon: (id: string) => (WeftService as any).ClearAppIcon(id),
+  // 用本地选的图片当图标（data URL），不走网络也不放宽证书校验
+  setAppIconData: (id: string, data: string) => parse<AppBookmark>((WeftService as any).SetAppIconData(id, data)),
   openApp: (id: string) => WeftService.OpenApp(id),
   openInBrowser: (id: string) => WeftService.OpenInBrowser(id),
 

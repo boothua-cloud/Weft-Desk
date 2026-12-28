@@ -373,6 +373,39 @@ func iconDataURL(b []byte) (string, error) {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b), nil
 }
 
+// localIconDataURL 校验用户自己选的图标。只收位图、大小沿用抓取图标的上限；
+// SVG 不收：抓站点图标时那是站点自己声明的，本地上传没必要开这个口子。
+func localIconDataURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if !strings.HasPrefix(s, "data:image/") {
+		return "", lang.E("选的不是图片文件")
+	}
+	comma := strings.IndexByte(s, ',')
+	if comma < 0 || !strings.HasSuffix(strings.ToLower(s[:comma]), ";base64") {
+		return "", lang.E("选的不是图片文件")
+	}
+	payload := s[comma+1:]
+	if len(payload) > base64.StdEncoding.EncodedLen(iconMaxBytes)+8 {
+		return "", lang.Errf("图标超过 %d KB", iconMaxBytes>>10)
+	}
+	b, err := base64.StdEncoding.DecodeString(payload)
+	if err != nil {
+		return "", lang.E("选的不是图片文件")
+	}
+	if len(b) == 0 {
+		return "", lang.E("图标是空的")
+	}
+	if len(b) > iconMaxBytes {
+		return "", lang.Errf("图标超过 %d KB", iconMaxBytes>>10)
+	}
+	mime := http.DetectContentType(b)
+	switch mime {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/bmp":
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b), nil
+	}
+	return "", lang.E("只支持 PNG、JPG、GIF、WebP、BMP 或 ICO 图片")
+}
+
 func isSVG(b []byte) bool {
 	head := b
 	if len(head) > 512 {

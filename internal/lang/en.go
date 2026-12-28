@@ -679,4 +679,7 @@ var en = map[string]string{
 	"%s完成：%s":                             "%s finished: %s",
 	"%s完成：两边一致":                           "%s finished: both sides match",
 	"%s失败：%v":                             "%s failed: %v",
+	"选的不是图片文件":                            "That is not an image file",
+	"只支持 PNG、JPG、GIF、WebP、BMP 或 ICO 图片":   "Only PNG, JPG, GIF, WebP, BMP or ICO images are supported",
+	"证书现在能通过校验，重新打开一次应用就能进来":              "The certificate passes now; open the app again to get in",
 }

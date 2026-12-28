@@ -254,6 +254,54 @@ async function retryOne(f: IconFailure) {
   }
 }
 
+// 本地选图当图标：自签证书站点抓不到图标，又不放宽证书校验时的出口。
+const iconFile = ref<HTMLInputElement | null>(null)
+const iconTarget = ref('')
+const iconUploading = ref('')
+function chooseIcon(id: string) {
+  if (!id || iconUploading.value) return
+  iconTarget.value = id
+  if (iconFile.value) {
+    iconFile.value.value = ''
+    iconFile.value.click()
+  }
+}
+function readIconFile(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result || ''))
+    r.onerror = () => reject(new Error(t('读不了这张图片')))
+    r.readAsDataURL(f)
+  })
+}
+async function onIconFile(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  const id = iconTarget.value
+  input.value = ''
+  if (!file || !id) return
+  if (file.size > 256 * 1024) {
+    emit('notify', t('图标最多 256 KB，换一张小一点的'))
+    return
+  }
+  iconUploading.value = id
+  const name = apps.value.find(x => x.id === id)?.name ?? ''
+  try {
+    const data = await readIconFile(file)
+    const saved = await api.setAppIconData(id, data)
+    const i = apps.value.findIndex(x => x.id === saved.id)
+    if (i >= 0) apps.value[i] = saved
+    iconFailures.value = iconFailures.value.filter(x => x.id !== saved.id)
+    if (form.value.id === saved.id) form.value = { ...form.value, iconData: saved.iconData, iconError: '' }
+    emit('notify', t('已更新「{name}」的图标', { name: saved.name || name }))
+  } catch (err: any) {
+    emit('notify', t('没换成图标：') + (err?.message ?? err))
+  } finally {
+    iconUploading.value = ''
+    iconTarget.value = ''
+  }
+}
+
 async function clearIcon(a: AppBookmark) {
   if (!a.id) return
   try {
@@ -360,6 +408,9 @@ function openLabel(a: AppBookmark) {
 
 <template>
   <div class="page-flex">
+    <input ref="iconFile" type="file" class="icon-file"
+           accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/x-icon,image/vnd.microsoft.icon,.ico"
+           @change="onIconFile" />
     <div class="spread" style="margin-bottom:18px;flex-shrink:0">
       <div>
         <div class="faint" style="font-size:11.5px">{{ t('共 {n} 个内网应用', { n: apps.length }) }}</div>
@@ -401,6 +452,10 @@ function openLabel(a: AppBookmark) {
           <button class="btn sm ghost" style="margin-left:6px;padding:0 6px;height:20px"
                   :disabled="!!iconBusy[f.id]"
                   @click="retryOne(f)">{{ iconBusy[f.id] ? '…' : t('重试') }}</button>
+          <button class="btn sm ghost" style="margin-left:2px;padding:0 6px;height:20px"
+                  :disabled="iconUploading === f.id"
+                  :title="t('选择本地图片作为图标')"
+                  @click="chooseIcon(f.id)">{{ iconUploading === f.id ? '…' : t('选择图片') }}</button>
         </li>
       </ul>
       <div v-if="iconFailures.length > 6" class="faint" style="margin-top:4px;font-size:11px">
@@ -555,6 +610,11 @@ function openLabel(a: AppBookmark) {
                         @click="refetchIcon(form)">
                   {{ iconBusy[form.id] ? t('抓取中…') : t('重新抓取') }}
                 </button>
+                <button class="btn sm ghost" :disabled="!form.id || iconUploading === form.id"
+                        :title="t('选择本地图片作为图标')"
+                        @click="chooseIcon(form.id)">
+                  {{ iconUploading === form.id ? '…' : t('选择图片') }}
+                </button>
                 <button v-if="form.iconData" class="btn sm ghost" :disabled="!form.id"
                         :title="t('清除图标')" @click="clearIcon(form)">{{ t('清除图标') }}</button>
               </div>
@@ -577,6 +637,7 @@ function openLabel(a: AppBookmark) {
 </template>
 
 <style scoped>
+.icon-file { display: none; }
 .mode-list { display: flex; flex-direction: column; gap: 6px; }
 .mode-item {
   display: flex; align-items: flex-start; gap: 9px;
