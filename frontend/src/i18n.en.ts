@@ -2845,4 +2845,12 @@ export const EN: Record<string, Translation> = {
   '解压中…': 'Extracting…',
   '解压失败：': 'Extract failed: ',
   '解压选中的压缩包': 'Extract selected archives',
+  '全部设备': 'All devices',
+  '没有在线设备': 'No online devices',
+  '转发给': 'Forward to',
+  '已转发给 {name}': 'Forwarded to {name}',
+  '转发失败：': 'Forward failed: ',
+  '转发中…': 'Forwarding…',
+  '暂时没有可发送的设备': 'No devices available to send to',
+  '拖动调整输入框高度，双击恢复': 'Drag to resize the input box; double-click to reset',
 }

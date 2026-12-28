@@ -17,6 +17,8 @@ const emit = defineEmits<{ (e: 'notify', m: string): void }>()
 
 const state = ref<FileXferState | null>(null)
 const pick = ref('')
+// 设备列表页签：默认只看在线设备
+const peerTab = ref<'online' | 'all'>('online')
 const busy = ref(false)
 const loading = ref(true)
 const note = ref('')
@@ -33,6 +35,21 @@ const listEl = ref<HTMLElement | null>(null)
 const taEl = ref<HTMLTextAreaElement | null>(null)
 // 右键菜单：鼠标位置 + 当前这条消息
 const menu = ref<{ x: number; y: number; m: ChatMsg } | null>(null)
+// 输入框高度：0 表示随内容自动长高（上限 120），拖过之后用固定像素并记住
+const BOX_MIN = 82
+const BOX_KEY = 'weft.fx.boxH'
+function readBoxH(): number {
+  try {
+    const v = Number(localStorage.getItem(BOX_KEY) || 0)
+    return Number.isFinite(v) && v >= BOX_MIN ? Math.min(v, 520) : 0
+  } catch { return 0 }
+}
+const boxH = ref(readBoxH())
+const resizing = ref(false)
+let resizeStart: { id: number; y: number; h: number } | null = null
+// 转发：右键文件/图片打开设备选择框
+const fwdMsg = ref<ChatMsg | null>(null)
+const fwdBusy = ref('')
 let offs: (() => void)[] = []
 let loadErrNotified = false
 
@@ -48,6 +65,10 @@ const peers = computed(() => state.value?.peers ?? [])
 const messages = computed(() => state.value?.messages ?? [])
 const netPeers = computed(() => peers.value.filter((p) => !p.lan))
 const lanPeers = computed(() => peers.value.filter((p) => p.lan))
+// 局域网里能广播的设备本身就是在线的，两个页签都保留
+const shownNetPeers = computed(() => (peerTab.value === 'online' ? netPeers.value.filter((p) => p.online) : netPeers.value))
+const shownLanPeers = computed(() => lanPeers.value)
+const shownPeersEmpty = computed(() => !shownNetPeers.value.length && !shownLanPeers.value.length)
 const target = computed(() => peers.value.find((p) => p.ip === pick.value) || null)
 const listening = computed(() => !!(state.value?.listening || state.value?.lanListening))
 
@@ -170,6 +191,7 @@ function pickPeer(p: FilePeer) {
   pick.value = p.ip
   emojiOpen.value = false
   syncOpen.value = false
+  fwdMsg.value = null
   closeMenu()
 }
 
@@ -182,9 +204,85 @@ function onKey(e: KeyboardEvent) {
 
 function autoGrow() {
   const el = taEl.value
-  if (!el) return
+  if (!el || boxH.value > 0) return
   el.style.height = 'auto'
   el.style.height = Math.min(el.scrollHeight, 120) + 'px'
+}
+
+// ---------- 输入框拖动改变高度 ----------
+
+function maxBoxH(): number {
+  const win = typeof window === 'undefined' ? 800 : window.innerHeight
+  return Math.max(BOX_MIN, Math.min(440, Math.round(win * 0.5)))
+}
+
+function boxResizeDown(e: PointerEvent) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return
+  const handle = e.currentTarget as HTMLElement
+  const box = handle.parentElement
+  const cur = boxH.value > 0 ? boxH.value : Math.round(box?.getBoundingClientRect().height ?? BOX_MIN)
+  resizeStart = { id: e.pointerId, y: e.clientY, h: cur }
+  resizing.value = true
+  if (taEl.value) taEl.value.style.height = ''
+  boxH.value = cur
+  try { handle.setPointerCapture?.(e.pointerId) } catch { /* 合成事件没有活跃指针 */ }
+  e.preventDefault()
+}
+
+function boxResizeMove(e: PointerEvent) {
+  if (!resizeStart || e.pointerId !== resizeStart.id) return
+  const next = resizeStart.h + (resizeStart.y - e.clientY)
+  boxH.value = Math.round(Math.min(maxBoxH(), Math.max(BOX_MIN, next)))
+}
+
+function boxResizeEnd(e: PointerEvent) {
+  if (!resizeStart || e.pointerId !== resizeStart.id) return
+  resizeStart = null
+  resizing.value = false
+  try { (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId) } catch { /* 已释放 */ }
+  try { localStorage.setItem(BOX_KEY, String(boxH.value)) } catch { /* 隐私模式写不了 */ }
+}
+
+// 双击拖动条回到随内容自动长高
+function resetBoxH() {
+  boxH.value = 0
+  resizing.value = false
+  resizeStart = null
+  try { localStorage.removeItem(BOX_KEY) } catch { /* 隐私模式写不了 */ }
+  if (taEl.value) taEl.value.style.height = ''
+  void nextTick(autoGrow)
+}
+
+// ---------- 转发 ----------
+
+function canForward(m: ChatMsg): boolean {
+  return (m.kind === 'file' || m.kind === 'image') && !!m.path
+}
+
+function openForward(m: ChatMsg) {
+  closeMenu()
+  emojiOpen.value = false
+  fwdMsg.value = m
+}
+
+function closeForward() {
+  if (fwdBusy.value) return
+  fwdMsg.value = null
+}
+
+async function forwardTo(p: FilePeer) {
+  const m = fwdMsg.value
+  if (!m || !p.online || fwdBusy.value) return
+  fwdBusy.value = p.ip
+  try {
+    state.value = await api.forwardChatMsg(m.id, p.ip)
+    emit('notify', t('已转发给 {name}', { name: p.name || p.ip }))
+    fwdMsg.value = null
+  } catch (err: any) {
+    emit('notify', t('转发失败：') + (err?.message ?? err))
+  } finally {
+    fwdBusy.value = ''
+  }
 }
 
 function insertEmoji(e: string) {
@@ -210,8 +308,8 @@ function insertEmoji(e: string) {
 
 function openMenu(ev: MouseEvent, m: ChatMsg) {
   emojiOpen.value = false
-  const w = 156
-  const rows = 1 + (m.kind === 'text' && m.text ? 1 : 0) + (canReveal(m) ? 2 : 0) + (m.dir === 'out' ? 1 : 0)
+  const w = 160
+  const rows = 1 + (m.kind === 'text' && m.text ? 1 : 0) + (canReveal(m) ? 2 : 0) + (canForward(m) ? 1 : 0) + (m.dir === 'out' ? 1 : 0)
   const h = rows * 30 + 12
   menu.value = {
     x: Math.max(6, Math.min(ev.clientX, window.innerWidth - w - 6)),
@@ -453,14 +551,29 @@ onUnmounted(() => {
 
     <div class="fx-cols">
       <aside class="fx-peerlist">
-        <div class="fx-col-head">{{ t('设备') }}</div>
-        <div v-if="!loading && !peers.length" class="fx-empty">
-          {{ t('隧道连上或打开接收后，这里会列出可发送的设备') }}
+        <div class="fx-peer-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="peerTab === 'online'"
+            :class="{ on: peerTab === 'online' }"
+            @click="peerTab = 'online'"
+          >{{ t('在线设备') }}</button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="peerTab === 'all'"
+            :class="{ on: peerTab === 'all' }"
+            @click="peerTab = 'all'"
+          >{{ t('全部设备') }}</button>
         </div>
-        <template v-if="netPeers.length">
+        <div v-if="!loading && shownPeersEmpty" class="fx-empty">
+          {{ peerTab === 'online' ? t('没有在线设备') : t('隧道连上或打开接收后，这里会列出可发送的设备') }}
+        </div>
+        <template v-if="shownNetPeers.length">
           <div class="fx-group">{{ t('我的网络') }}</div>
           <button
-            v-for="p in netPeers"
+            v-for="p in shownNetPeers"
             :key="p.ip"
             class="fx-peer"
             :class="{ on: pick === p.ip, off: !p.online }"
@@ -479,10 +592,10 @@ onUnmounted(() => {
             </span>
           </button>
         </template>
-        <template v-if="lanPeers.length">
+        <template v-if="shownLanPeers.length">
           <div class="fx-group">{{ t('局域网') }}</div>
           <button
-            v-for="p in lanPeers"
+            v-for="p in shownLanPeers"
             :key="'lan-' + p.ip"
             class="fx-peer"
             :class="{ on: pick === p.ip }"
@@ -529,7 +642,7 @@ onUnmounted(() => {
               v-for="m in chat"
               :key="m.id"
               class="fx-msg"
-              :class="[m.dir, { img: imgShown(m), sys: m.kind === 'config' }]"
+              :class="[m.dir, { img: imgShown(m), sys: m.kind === 'config', err: m.dir === 'out' && m.kind !== 'config' && m.done && !m.ok }]"
               @contextmenu.prevent="openMenu($event, m)"
             >
               <span v-if="m.kind !== 'config'" class="fx-ava" :class="m.dir" aria-hidden="true">
@@ -600,7 +713,16 @@ onUnmounted(() => {
                 @click="insertEmoji(e)"
               >{{ e }}</button>
             </div>
-            <div class="fx-box">
+            <div class="fx-box" :class="{ resized: boxH > 0, resizing }" :style="boxH > 0 ? { height: boxH + 'px' } : undefined">
+              <div
+                class="fx-resize"
+                :title="t('拖动调整输入框高度，双击恢复')"
+                @pointerdown="boxResizeDown"
+                @pointermove="boxResizeMove"
+                @pointerup="boxResizeEnd"
+                @pointercancel="boxResizeEnd"
+                @dblclick="resetBoxH"
+              ></div>
               <textarea
                 ref="taEl"
                 v-model="note"
@@ -697,9 +819,43 @@ onUnmounted(() => {
       @contextmenu.prevent
     >
       <button v-if="menu.m.kind === 'text' && menu.m.text" type="button" @click="copyText(menu.m)">{{ t('复制') }}</button>
+      <button v-if="canForward(menu.m)" type="button" @click="openForward(menu.m)">{{ t('转发') }}</button>
       <button v-if="canReveal(menu.m)" type="button" @click="reveal(menu.m)">{{ t('在文件夹中显示') }}</button>
       <button v-if="canReveal(menu.m)" type="button" @click="copyPath(menu.m)">{{ t('复制路径') }}</button>
       <button v-if="menu.m.dir === 'out'" type="button" class="bad" @click="recall(menu.m)">{{ t('撤回') }}</button>
+    </div>
+
+    <div v-if="fwdMsg" class="fx-fwd-mask" @click.self="closeForward">
+      <div class="fx-fwd" role="dialog" aria-modal="true">
+        <div class="fx-fwd-head">
+          <b>{{ t('转发给') }}</b>
+          <button type="button" class="fx-fwd-x" :title="t('关闭')" @click="closeForward">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+        <div class="fx-fwd-file">{{ fwdMsg.name || t('文件') }}</div>
+        <div class="fx-fwd-list">
+          <div v-if="!peers.length" class="fx-empty">{{ t('暂时没有可发送的设备') }}</div>
+          <button
+            v-for="p in peers"
+            :key="'fwd-' + p.ip"
+            type="button"
+            class="fx-fwd-peer"
+            :disabled="!p.online || !!fwdBusy"
+            @click="forwardTo(p)"
+          >
+            <span class="fx-dot" :class="{ on: p.online }"></span>
+            <span class="fx-fwd-main">
+              <span class="fx-fwd-name">{{ p.name || p.ip }}</span>
+              <span class="fx-fwd-ip">{{ p.ip }}</span>
+            </span>
+            <span v-if="p.lan" class="fx-tag lan">{{ t('局域网') }}</span>
+            <span v-else-if="!p.same" class="fx-tag warn">{{ t('其他账号') }}</span>
+            <span v-if="!p.online" class="fx-tag">{{ t('离线') }}</span>
+            <span v-else-if="fwdBusy === p.ip" class="fx-fwd-busy">{{ t('转发中…') }}</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <SyncPanel
@@ -717,6 +873,7 @@ onUnmounted(() => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  flex: 1;
   height: 100%;
   min-height: 0;
   color: var(--text);
@@ -745,14 +902,36 @@ onUnmounted(() => {
   background: var(--surface);
 }
 
-.fx-col-head {
+.fx-peer-tabs {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px 6px;
-  font-size: 11px;
-  color: var(--faint);
-  letter-spacing: .4px;
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--surface-2);
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.fx-peer-tabs button {
+  flex: 1;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.fx-peer-tabs button:hover { color: var(--text); }
+.fx-peer-tabs button.on {
+  background: var(--surface);
+  color: var(--brand);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .08);
 }
 
 .fx-group {
@@ -944,6 +1123,19 @@ onUnmounted(() => {
 
 .fx-meta { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--faint); line-height: 1.4; padding: 0 2px; }
 .fx-meta > span:first-child { font-variant-numeric: tabular-nums; }
+/* 发送失败的提示可能很长：整块和上面气泡一样宽，从气泡左边缘开始自动换行 */
+.fx-msg.err .fx-meta {
+  width: 0;
+  min-width: max(100%, 180px);
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+.fx-msg.err .fx-meta .fx-bad {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .fx-done { color: var(--ok); }
 .fx-pending { color: var(--warn); }
 .fx-warn { color: var(--warn); font-size: 11px; }
@@ -961,20 +1153,47 @@ onUnmounted(() => {
 }
 
 .fx-box {
+  display: flex;
+  flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface-2);
   transition: border-color .15s, background .15s;
+  max-height: min(56vh, 480px);
+  min-height: 72px;
+  overflow: hidden;
 }
 .fx-box:focus-within { border-color: var(--brand-line); background: var(--surface); }
+
+/* 顶部拖动条：往上拉把输入框拉高，双击回到自动高度 */
+.fx-resize {
+  flex: none;
+  height: 10px;
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.fx-resize::after {
+  content: "";
+  width: 32px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line);
+  transition: background .12s;
+}
+.fx-resize:hover::after, .fx-box.resizing .fx-resize::after { background: var(--brand); }
 
 .fx-input {
   display: block;
   width: 100%;
+  flex: 1;
   min-height: 38px;
   max-height: 120px;
   resize: none;
-  padding: 9px 12px 2px;
+  padding: 2px 12px 2px;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -983,9 +1202,10 @@ onUnmounted(() => {
   line-height: 1.6;
   outline: none;
 }
+.fx-box.resized .fx-input { min-height: 0; max-height: none; }
 .fx-input::placeholder { color: var(--faint); }
 
-.fx-tools { display: flex; align-items: center; gap: 2px; padding: 2px 6px 6px; }
+.fx-tools { display: flex; align-items: center; gap: 2px; padding: 0 6px 6px; flex: none; }
 .fx-grow { flex: 1; }
 
 .fx-tool {
@@ -1070,6 +1290,91 @@ onUnmounted(() => {
 .fx-menu button:hover { background: var(--surface-2); }
 .fx-menu button.bad { color: var(--danger); }
 .fx-menu button.bad:hover { background: color-mix(in srgb, var(--danger) 8%, transparent); }
+
+/* 转发设备选择框 */
+.fx-fwd-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 12, 18, .3);
+  backdrop-filter: blur(2px);
+}
+.fx-fwd {
+  width: min(320px, 100%);
+  max-height: min(70vh, 460px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+}
+.fx-fwd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 6px;
+  font-size: 13px;
+}
+.fx-fwd-x {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.fx-fwd-x:hover { background: var(--surface-2); color: var(--text); }
+.fx-fwd-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.fx-fwd-file {
+  margin: 0 14px 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-fwd-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fx-fwd-peer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fx-fwd-peer:hover:not(:disabled) { background: var(--surface-2); }
+.fx-fwd-peer:disabled { opacity: .5; cursor: default; }
+.fx-fwd-peer .fx-dot { margin-top: 0; }
+.fx-fwd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.fx-fwd-name { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fx-fwd-ip { font-size: 10.5px; color: var(--faint); font-family: var(--mono); }
+.fx-fwd-busy { font-size: 11px; color: var(--brand); flex-shrink: 0; }
 
 .fx-mono { font-family: var(--mono); font-size: 11px; color: var(--faint); }
 .fx-empty { padding: 14px 10px; font-size: 11px; color: var(--faint); line-height: 1.8; }

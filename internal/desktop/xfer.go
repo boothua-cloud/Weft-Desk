@@ -719,6 +719,39 @@ func (s *WeftService) RecallChatMsg(ctx context.Context, id int64) (string, erro
 	return s.GetFileXfer(context.Background())
 }
 
+// ForwardChatMsg 把会话里的一条文件或图片消息转发给另一台设备。
+// 转发在目标会话里另起一条发出消息，原消息和原文件不动；
+// 跨账号/局域网目标照常走对方同意的流程。
+func (s *WeftService) ForwardChatMsg(ctx context.Context, id int64, ip string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	if strings.TrimSpace(ip) == "" {
+		return "", lang.E("先选一台设备")
+	}
+	m, found := s.store.GetChatMsg(id)
+	if !found {
+		return "", lang.E("消息已经不在了")
+	}
+	if (m.Kind != "file" && m.Kind != "image") || m.Path == "" {
+		return "", lang.E("只能转发文件或图片")
+	}
+	if _, err := os.Stat(m.Path); err != nil {
+		return "", lang.E("文件已经不在了")
+	}
+	t, err := s.resolveTarget(ip)
+	if err != nil {
+		return "", err
+	}
+	kind := "file"
+	if filexfer.IsImageName(m.Path) {
+		kind = "image"
+	}
+	job := s.newOutgoingJob(t, m.Path, kind, "")
+	go s.runSend(t, []sendJob{job})
+	return s.GetFileXfer(context.Background())
+}
+
 // ClearChat 清空一个会话的消息记录（peer 为空清全部），磁盘上的文件不动。
 func (s *WeftService) ClearChat(ctx context.Context, peer string) error {
 	if !s.callerAllowed(ctx) {

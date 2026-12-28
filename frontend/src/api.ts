@@ -924,6 +924,8 @@ export const api = {
   clearChat: (peer: string) => WeftService.ClearChat(peer),
   // 撤回自己发出的一条消息（删本地记录），返回新的整页状态
   recallChatMsg: (id: number) => parse<FileXferState>(WeftService.RecallChatMsg(id)),
+  // 把一条文件/图片消息转发给另一台设备，返回新的整页状态
+  forwardChatMsg: (id: number, ip: string) => parse<FileXferState>(WeftService.ForwardChatMsg(id, ip)),
   clearFileXfers: () => WeftService.ClearFileXfers(),
   // 本机作为接收方：其他账号请求发送文件，点同意或拒绝
   fileXferInbox: () => parse<FileRequest[]>(WeftService.FileXferInbox()),

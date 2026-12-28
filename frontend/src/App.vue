@@ -448,7 +448,7 @@ const meta: Record<string, [string, string]> = {
   audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
-const fixedLayout = computed(() => ['apps', 'audit'].includes(page.value))
+const fixedLayout = computed(() => ['apps', 'audit', 'files'].includes(page.value))
 const crumb = computed(() => t(meta[page.value]?.[0] ?? '总览'))
 const title = computed(() => t(meta[page.value]?.[1] ?? '总览'))
 // 服务端管理那一栏里正开着哪个页签（设备 / 路由 / …）
@@ -1060,7 +1060,7 @@ onUnmounted(() => {
                 @click="rebuildTunnel">{{ t('立即重连') }}</button>
       </div>
 
-      <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', refreshing: spinning }">
+      <div class="content" :class="{ 'content-fixed': fixedLayout, 'content-flush': page === 'terminal', 'content-files': page === 'files', refreshing: spinning }">
         <!-- 终端页常驻：切到别的页看一眼再回来，连接不该断，滚动历史也不该没 -->
         <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify"
                     :side-open="termSide"

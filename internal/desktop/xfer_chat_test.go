@@ -105,6 +105,36 @@ func TestRecallChatMsgOnlyOwnOutgoing(t *testing.T) {
 	}
 }
 
+// 转发只接受带落盘路径的文件/图片消息，且源文件还在；文字和缺失文件明确报错。
+func TestForwardChatMsgValidation(t *testing.T) {
+	st := newXferTestStore(t)
+	s := &WeftService{store: st}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "报告.pdf")
+	if err := os.WriteFile(file, []byte("pdf"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	textID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "text", Text: "hi"})
+	if _, err := s.ForwardChatMsg(context.Background(), textID, "100.64.0.2"); err == nil || !strings.Contains(err.Error(), "只能转发") {
+		t.Fatalf("文字消息不该能转发：%v", err)
+	}
+	missID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "in", Kind: "file", Name: "无.pdf", Path: filepath.Join(dir, "无.pdf")})
+	if _, err := s.ForwardChatMsg(context.Background(), missID, "100.64.0.2"); err == nil || !strings.Contains(err.Error(), "不在了") {
+		t.Fatalf("源文件不在了应当报错：%v", err)
+	}
+	nopathID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "file", Name: "旧记录.pdf"})
+	if _, err := s.ForwardChatMsg(context.Background(), nopathID, "100.64.0.2"); err == nil {
+		t.Fatal("没有落盘路径的旧消息不该能转发")
+	}
+	goodID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "in", Kind: "file", Name: "报告.pdf", Path: file})
+	if _, err := s.ForwardChatMsg(context.Background(), goodID, ""); err == nil || !strings.Contains(err.Error(), "先选") {
+		t.Fatalf("没选目标设备应当报错：%v", err)
+	}
+	if _, err := s.ForwardChatMsg(context.Background(), goodID, "100.64.0.2"); err == nil {
+		t.Fatal("没配目标设备时不该出现别的失败")
+	}
+}
+
 // 收件目录可以改到别处，清空设置就回到默认位置。
 func TestInboxDirHonorsSetting(t *testing.T) {
 	st := newXferTestStore(t)

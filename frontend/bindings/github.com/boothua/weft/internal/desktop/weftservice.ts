@@ -435,6 +435,15 @@ export function FillIcons(scope: string): $CancellablePromise<string> {
     return $Call.ByID(2752785650, scope);
 }
 
+/**
+ * ForwardChatMsg 把会话里的一条文件或图片消息转发给另一台设备。
+ * 转发在目标会话里另起一条发出消息，原消息和原文件不动；
+ * 跨账号/局域网目标照常走对方同意的流程。
+ */
+export function ForwardChatMsg(id: number, ip: string): $CancellablePromise<string> {
+    return $Call.ByID(1936303353, id, ip);
+}
+
 export function ForwardSnippet(id: string): $CancellablePromise<string> {
     return $Call.ByID(3109869535, id);
 }

@@ -812,17 +812,17 @@ table.tbl tr:last-child td { border-bottom: 0; }
   touch-action: none; user-select: none;
   background: var(--brand); color: var(--on-brand);
   box-shadow: 0 4px 12px -4px rgba(58, 95, 208, .45), 0 1px 3px rgba(15, 23, 42, .12);
-  opacity: .86;
+  opacity: .5;
   transition: left .28s cubic-bezier(.22, .8, .3, 1), top .2s ease,
               transform .16s ease, box-shadow .16s ease, opacity .16s ease;
 }
 .ai-fab svg { width: 17px; height: 17px; }
+/* 平时半透明，按下去才变成实色；悬停不改变颜色 */
 .ai-fab:hover {
   transform: scale(1.06);
-  opacity: 1;
   box-shadow: 0 8px 18px -6px rgba(58, 95, 208, .55), 0 2px 5px rgba(15, 23, 42, .16);
 }
-.ai-fab:active { transform: scale(.96); cursor: grabbing; }
+.ai-fab:active { transform: scale(.96); opacity: 1; cursor: grabbing; }
 .ai-fab:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 3px; }
 .ai-fab.on { opacity: 0; pointer-events: none; }
 /* 拖动过程中别跟随 hover / active 抖动，也别做过渡 */
@@ -1264,6 +1264,8 @@ html[data-theme="dark"] .help-body::-webkit-scrollbar-thumb {
 
 /* 页面级固定布局：头部和筛选条不动，只有表格区域自己滚 */
 .content-fixed { overflow: hidden; display: flex; flex-direction: column; }
+/* 消息页把聊天面板铺到窗口底部；右下角留给助手按钮，免得压在输入框上 */
+.content.content-files { padding-bottom: 12px; padding-right: 56px; }
 .page-flex { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .table-scroll { flex: 1; min-height: 0; overflow: auto; }
 
