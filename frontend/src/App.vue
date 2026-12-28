@@ -296,7 +296,7 @@ function openServer(tab = 'devices') {
 function go(target: string) {
   if (!target) return
   if (managePages.includes(target)) { openServer(target); return }
-  if (target === 'general' || target === 'settings' || target === 'shortcuts'
+  if (target === 'general' || target === 'xfer' || target === 'settings' || target === 'shortcuts'
     || target === 'about' || target === 'diagnose') {
     openPalette(target)
     return
@@ -389,6 +389,7 @@ function onGlobalKey(e: KeyboardEvent) {
 function openPalette(key: string) {
   paletteOpen.value = false
   if (key === 'general') { openSettings('general'); return }
+  if (key === 'xfer') { openSettings('xfer'); return }
   if (key === 'settings') { openSettings(); return }
   if (key === 'shortcuts') { openSettings('keys'); return }
   if (key === 'about') { openSettings('about'); return }
@@ -432,7 +433,7 @@ const nav = computed(() => {
         { key: 'apps', label: t('应用管理') },
         { key: 'terminal', label: t('终端工具') },
         { key: 'forwards', label: t('端口转发') },
-        { key: 'files', label: t('文件互传') },
+        { key: 'files', label: t('消息') },
       ],
     },
     { label: t('记录'), items: [{ key: 'audit', label: t('审计日志') }] },
@@ -443,7 +444,7 @@ const nav = computed(() => {
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '隧道总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
-  forwards: ['工作台', '端口转发'], files: ['工作台', '文件互传'],
+  forwards: ['工作台', '端口转发'], files: ['工作台', '消息'],
   audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
@@ -851,7 +852,7 @@ onMounted(async () => {
       if (req?.id && !fileAsk.value) fileAsk.value = req
     })
   } catch { /* 忽略 */ }
-  // 收到消息/图片/文件：底部提示一句，点开是「文件互传」页。窗口没开时事件会丢，
+  // 收到消息/图片/文件：底部提示一句，点开是「消息」页。窗口没开时事件会丢，
   // 消息仍然已经落库，文件也已经落到收件目录，进页面能看到
   try {
     offFileIn = Events.On('weft:chat-msg', (ev) => {

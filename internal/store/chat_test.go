@@ -103,3 +103,19 @@ func TestClearChat(t *testing.T) {
 		t.Fatalf("传空应清全部，剩 %d 条", len(msgs))
 	}
 }
+
+func TestDeleteChatMsg(t *testing.T) {
+	s := memoryStore(t)
+	s.AddChatMsg(model.ChatMsg{Peer: "a", Dir: "out", Kind: "text", Text: "一"})
+	id := s.AddChatMsg(model.ChatMsg{Peer: "a", Dir: "out", Kind: "text", Text: "二"})
+	if err := s.DeleteChatMsg(id); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := s.ListChatMsgs(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || msgs[0].Text != "一" {
+		t.Fatalf("应当只删掉指定的一条，实际：%+v", msgs)
+	}
+}

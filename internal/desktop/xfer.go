@@ -28,17 +28,26 @@ import (
 
 const (
 	xferEnabledKey = "xfer.enabled"
+	xferInboxKey   = "xfer.inbox"
 	deviceIDKey    = "xfer.deviceid"
 )
 
-// inboxDir 是收件目录。和浏览器下载同一个地方：用户找文件的第一反应是
-// 「下载」，藏进数据目录等于要人记住一个路径。
-func (s *WeftService) inboxDir() string {
+// defaultInboxDir 是收件目录的默认位置。和浏览器下载同一个地方：用户找文件
+// 的第一反应是「下载」，藏进数据目录等于要人记住一个路径。
+func (s *WeftService) defaultInboxDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return filepath.Join(appinfo.DataDir(), "收件")
 	}
 	return filepath.Join(home, "Downloads", lang.T("云栈收件"))
+}
+
+// inboxDir 是当前的收件目录。设置里改过就用改过的，否则用默认位置。
+func (s *WeftService) inboxDir() string {
+	if p := strings.TrimSpace(s.store.GetKV(xferInboxKey)); p != "" {
+		return p
+	}
+	return s.defaultInboxDir()
 }
 
 // displayHome 把收件目录缩成 ~ 开头。界面上只用来显示，
@@ -611,7 +620,7 @@ func (s *WeftService) AnswerFileRequest(ctx context.Context, id string, allow bo
 	}
 	servers := s.xferServers()
 	if len(servers) == 0 {
-		return "", lang.E("文件互传还没准备好")
+		return "", lang.E("消息功能还没准备好")
 	}
 	var (
 		req     model.FileRequest
@@ -642,6 +651,72 @@ func (s *WeftService) ClearFileXfers(ctx context.Context) error {
 		return errNotMainWindow
 	}
 	return s.store.ClearFileXfer()
+}
+
+// PickInboxDir 选一个收件目录并保存。取消选择时返回当前状态。
+func (s *WeftService) PickInboxDir(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app == nil {
+		return "", lang.Errf("没找到主窗口")
+	}
+	p, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                lang.T("选择收件目录"),
+		CanChooseFiles:       false,
+		CanChooseDirectories: true,
+		CanCreateDirectories: true,
+	}).PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(p) == "" {
+		return s.GetFileXfer(context.Background())
+	}
+	abs, err := filepath.Abs(p)
+	if err == nil {
+		p = abs
+	}
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		return "", lang.Errf("建不了收件目录：%v", err)
+	}
+	if err := s.store.SetKV(xferInboxKey, p); err != nil {
+		return "", err
+	}
+	return s.GetFileXfer(context.Background())
+}
+
+// ResetInboxDir 把收件目录恢复成默认位置。
+func (s *WeftService) ResetInboxDir(ctx context.Context) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	if err := s.store.SetKV(xferInboxKey, ""); err != nil {
+		return "", err
+	}
+	return s.GetFileXfer(context.Background())
+}
+
+// RecallChatMsg 撤回自己发出的一条会话消息：删掉本地记录，磁盘上的原文件
+// 不动，对方已经收下的也不受影响。
+func (s *WeftService) RecallChatMsg(ctx context.Context, id int64) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	m, found := s.store.GetChatMsg(id)
+	if !found {
+		return "", lang.E("消息已经不在了")
+	}
+	if m.Dir != "out" {
+		return "", lang.E("只能撤回自己发出的消息")
+	}
+	if err := s.store.DeleteChatMsg(id); err != nil {
+		return "", err
+	}
+	return s.GetFileXfer(context.Background())
 }
 
 // ClearChat 清空一个会话的消息记录（peer 为空清全部），磁盘上的文件不动。
@@ -691,13 +766,14 @@ func (s *WeftService) RevealFile(ctx context.Context, id int64) error {
 	return lang.Errf("找不到这条记录")
 }
 
-// RevealChatFile 在文件管理器里选中会话里收到的一条文件消息。
+// RevealChatFile 在文件管理器里选中会话里的一条文件消息。收到的在收件目录里，
+// 发出的在原路径；文件不在了就报错。
 func (s *WeftService) RevealChatFile(ctx context.Context, id int64) error {
 	if !s.callerAllowed(ctx) {
 		return errNotMainWindow
 	}
 	m, found := s.store.GetChatMsg(id)
-	if !found || m.Dir != "in" || m.Path == "" {
+	if !found || m.Path == "" {
 		return lang.Errf("这条没有落盘路径")
 	}
 	if _, err := os.Stat(m.Path); err != nil {
@@ -722,8 +798,12 @@ func (s *WeftService) ChatImage(ctx context.Context, id int64) (string, error) {
 		return "", lang.E("这个格式没法预览")
 	}
 	if m.Dir == "in" {
-		inbox := s.inboxDir()
-		if !strings.HasPrefix(m.Path, inbox+string(os.PathSeparator)) {
+		// 收件目录改过之后，之前收下的图片还在旧目录里，两个位置都要认
+		in := s.inboxDir()
+		def := s.defaultInboxDir()
+		ok := strings.HasPrefix(m.Path, in+string(os.PathSeparator)) ||
+			strings.HasPrefix(m.Path, def+string(os.PathSeparator))
+		if !ok {
 			return "", lang.E("这条消息的图片不在收件目录里")
 		}
 	}

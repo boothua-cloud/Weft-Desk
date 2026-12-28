@@ -396,7 +396,7 @@ func TestAwaitConsentPeerNotListening(t *testing.T) {
 	}
 	c := NewConsent([]model.FileRequestFile{{Name: "a.txt", Size: 1}})
 	err := AwaitConsent(context.Background(), refusing, "127.0.0.1", Port, c, nil)
-	if err == nil || !strings.Contains(err.Error(), "没开着") {
+	if err == nil || !strings.Contains(err.Error(), "没开") {
 		t.Fatalf("对方没开互传应直接说明，实际 %v", err)
 	}
 }

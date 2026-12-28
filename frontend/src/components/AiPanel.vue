@@ -87,7 +87,7 @@ const suggestions = computed(() => [
 const pageLabel = computed(() => {
   const map: Record<string, string> = {
     overview: t('隧道总览'), apps: t('应用管理'), terminal: t('终端工具'),
-    forwards: t('端口转发'), files: t('文件互传'),
+    forwards: t('端口转发'), files: t('消息'),
   }
   return map[props.page] ?? t('当前页面')
 })

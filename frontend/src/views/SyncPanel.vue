@@ -3,13 +3,11 @@
 //
 // 三类各一行（开关决定这次搬不搬），右边是当前这一类的明细，勾哪条搬哪条。
 // 动作就三个：读取对方、推送、取回。结果由后端记成一条会话消息，面板只显示这句话。
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import {
   api, type FilePeer, type AppBookmark, type ForwardRule, type SshHost,
-  type SyncInfo, type SyncItem, type SyncPreview,
+  type SyncItem, type SyncPreview,
 } from '../api'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
-import { useConfirm } from '../confirm'
 import { useEsc } from '../esc'
 import { t as tr, when, dateShort } from '../i18n'
 
@@ -24,10 +22,8 @@ const SCOPES: { id: ScopeID; label: string }[] = [
   { id: 'ssh', label: tr('终端服务器') },
 ]
 
-const { confirmBox, askConfirm, closeConfirm } = useConfirm()
 const { root } = useEsc(() => emit('close'))
 
-const info = ref<SyncInfo | null>(null)
 const apps = ref<AppBookmark[]>([])
 const forwards = ref<ForwardRule[]>([])
 const hosts = ref<SshHost[]>([])
@@ -44,9 +40,6 @@ const code = ref('')
 const busy = ref<'' | 'peek' | 'pull' | 'push' | 'file'>('')
 const msg = ref('')
 const bad = ref(false)
-const showToken = ref(false)
-const showSelf = ref(false)
-const port = ref(4160)
 
 const remote = ref<SyncPreview | null>(null)
 const pickedRemote = ref<string[]>([])
@@ -135,71 +128,26 @@ function lastChange(id: ScopeID) {
   return dateShort(max)
 }
 
-const tokenShown = computed(() => {
-  const t = info.value?.token ?? ''
-  if (!t) return '—'
-  return showToken.value ? t : t.slice(0, 4) + '-••••'
-})
-
-const statusText = computed(() => {
-  if (!info.value?.enabled) return tr('本机不对外，别人取不到')
-  // 防火墙没放行时监听是成功的，界面原来会一路说「本机可被读取」，
-  // 可对端连过来一直超时。这句必须排在最前面，否则看哪儿都是好的。
-  if (info.value.firewall) return tr('防火墙没放行 {port}，别人连不上', { port: info.value.port })
-  if (!info.value.listening) return tr('隧道还没连上')
-  return tr('本机可被读取 · {addr}', { addr: (info.value.selfIP || '100.x') + ':' + info.value.port })
-})
-
 function say(text: string, isBad = false) {
   msg.value = text
   bad.value = isBad
 }
 
-// 本机监听要等隧道连上才起来；面板打开时读的那一次会停在「还没连上」，
-// 监听刚起步的几秒里没就绪就隔一会再问，别让状态一直旧着。
-let infoTimer: ReturnType<typeof setTimeout> | undefined
-let infoTries = 0
-let infoLoading = false
-function maybeRetry(si: SyncInfo | null) {
-  if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
-  if (!si || !si.enabled || si.listening || si.firewall || infoTries >= 12) return
-  infoTries++
-  infoTimer = setTimeout(() => { void refreshInfo() }, 1500)
-}
-async function refreshInfo() {
-  if (infoLoading) return
-  infoLoading = true
-  let si: SyncInfo | null = null
-  try {
-    si = await api.syncInfo()
-    info.value = si
-  } catch {
-    // 读不到就维持上一次的状态，等下次触发
-  } finally {
-    infoLoading = false
-  }
-  maybeRetry(si)
-}
-
 async function load() {
   try {
-    const [list, fw, si, h] = await Promise.all([
-      api.apps(), api.forwards(), api.syncInfo(), api.sshHosts(),
+    const [list, fw, h] = await Promise.all([
+      api.apps(), api.forwards(), api.sshHosts(),
     ])
     apps.value = list
     forwards.value = fw.rules ?? []
-    info.value = si
     hosts.value = h ?? []
-    port.value = si.port || 4160
     pickedLocal.value = localItems.value.map(i => i.key)
-    maybeRetry(si)
   } catch (err: any) {
     say(tr('读不到本机数据：') + (err?.message ?? err), true)
   }
 }
 
 onMounted(() => { void load() })
-onUnmounted(() => { if (infoTimer) clearTimeout(infoTimer) })
 
 function toggleScope(id: ScopeID) {
   scopeOn.value = has(id)
@@ -322,60 +270,6 @@ function result(r: { added: number; updated: number; scopes?: { scope: string; a
     parts.push(`${label} ${bits.join(' ')}`)
   }
   return parts.length ? tr('{verb}完成：', { verb }) + parts.join(' · ') : tr('{verb}完成：两边一致', { verb })
-}
-
-// ---------- 本机 ----------
-
-async function toggleEnabled() {
-  const next = !(info.value?.enabled ?? false)
-  try {
-    info.value = await api.setSync(next, port.value || 4160)
-    await load()
-  } catch (err: any) {
-    emit('notify', tr('设置失败：') + (err?.message ?? err))
-  }
-}
-
-async function savePort() {
-  if (!info.value?.enabled) return
-  const p = Number(port.value)
-  if (!p || p < 1024 || p > 65535) {
-    port.value = info.value.port
-    emit('notify', tr('端口要在 1024–65535 之间'))
-    return
-  }
-  try {
-    info.value = await api.setSync(true, p)
-    emit('notify', tr('端口改成 ') + p)
-  } catch (err: any) {
-    emit('notify', tr('换端口失败：') + (err?.message ?? err))
-  }
-}
-
-async function copyToken() {
-  const t = info.value?.token ?? ''
-  if (!t) return
-  try {
-    await api.clipboardWrite(t)
-    emit('notify', tr('同步码已复制'))
-  } catch {
-    showToken.value = true
-  }
-}
-
-function rotateToken() {
-  askConfirm({
-    title: tr('换一个同步码？'),
-    desc: tr('已经配好的设备要重新输新码。'),
-    ok: tr('换'),
-    tone: 'primary',
-    action: async () => {
-      try {
-        info.value = await api.rotateSyncToken()
-        emit('notify', tr('同步码已更换'))
-      } catch (err: any) { emit('notify', tr('更换失败：') + (err?.message ?? err)) }
-    },
-  })
 }
 
 // ---------- 文件导出 / 导入 ----------
@@ -572,26 +466,6 @@ async function submitPw() {
             <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
           </div>
 
-          <div class="conn-row self">
-            <span class="conn-tag">{{ tr('本机') }}</span>
-            <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
-            <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
-            <template v-if="info?.enabled">
-              <span class="selfsep"></span>
-              <span class="faint">{{ tr('同步码') }}</span>
-              <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
-                      @click="showToken = !showToken">{{ tokenShown }}</button>
-              <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
-              <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
-            </template>
-            <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
-          </div>
-
-          <div v-if="showSelf && info?.enabled" class="selfmore">
-            <span class="faint">{{ tr('端口') }}</span>
-            <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
-            <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
-          </div>
         </div>
 
         <p v-if="!canSync" class="msg bad">{{ availNote }}</p>
@@ -695,8 +569,6 @@ async function submitPw() {
         </button>
       </div>
     </div>
-
-    <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
 
     <div v-if="pwMode" ref="pwRoot" data-esc class="modal-mask" style="z-index:75" @click.self="pwMode = ''">
       <div class="modal pw-modal">
@@ -934,22 +806,6 @@ async function submitPw() {
   flex: none; padding: 10px 13px; border-top: 1px solid var(--line-soft);
   background: var(--surface-2); font-size: 11px; color: var(--muted);
 }
-
-.self { font-size: 11.5px; }
-.selfst { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
-.selfst:hover { color: var(--text); }
-.selfsep { width: 1px; height: 11px; background: var(--line); }
-.tk {
-  border: 0; background: none; padding: 0; cursor: pointer;
-  font-family: var(--mono); font-size: 11px; color: var(--text); letter-spacing: .04em;
-}
-.tk:hover { color: var(--brand); }
-.selfsw { margin-left: auto; }
-.selfmore {
-  display: flex; align-items: center; gap: 8px;
-  padding: 0 10px 9px 47px; font-size: 11px;
-}
-.portnum { width: 76px; height: 26px; font-size: 11px; }
 
 .sp-foot {
   flex: none; display: flex; align-items: center; gap: 8px;

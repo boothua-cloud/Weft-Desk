@@ -6,6 +6,7 @@ import Diagnose from '../views/Diagnose.vue'
 import ServerPane from './ServerPane.vue'
 import ShortcutsPane from './ShortcutsPane.vue'
 import GeneralPane from './GeneralPane.vue'
+import XferPane from './XferPane.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { langRev, t } from '../i18n'
@@ -25,10 +26,11 @@ const emit = defineEmits<{
   (e: 'bundle'): void
 }>()
 
-type SecKey = 'general' | 'conn' | 'server' | 'keys' | 'diag' | 'about'
+type SecKey = 'general' | 'xfer' | 'conn' | 'server' | 'keys' | 'diag' | 'about'
 // 服务端管理那一栏全靠管理 API Key，没有就整栏收起来
 const SECS_ALL: { key: SecKey; label: string; needKey?: boolean }[] = [
   { key: 'general', label: '通用' },
+  { key: 'xfer', label: '消息与文件' },
   { key: 'conn', label: '连接' },
   { key: 'server', label: '服务端管理', needKey: true },
   { key: 'keys', label: '快捷键' },
@@ -161,6 +163,7 @@ onMounted(() => {
 
         <section :key="langRev" class="set-pane" :class="{ tight: fixed, fill }">
           <GeneralPane v-if="sec === 'general'" @notify="(m: string) => emit('notify', m)" />
+          <XferPane v-else-if="sec === 'xfer'" @notify="(m: string) => emit('notify', m)" />
           <Settings v-else-if="sec === 'conn'" :state="state" @refresh="emit('refresh')"
                     @notify="(m: string) => emit('notify', m)" />
           <ServerPane v-else-if="sec === 'server'" :tab="serverTab" :state="state"

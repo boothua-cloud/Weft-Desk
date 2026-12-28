@@ -909,6 +909,9 @@ export const api = {
   // 文件互传：和配置传输分开，那边合并配置，这边只落盘
   fileXfer: () => parse<FileXferState>(WeftService.GetFileXfer()),
   setFileXfer: (on: boolean) => parse<FileXferState>(WeftService.SetFileXfer(on)),
+  // 设置里改收件目录：弹目录选择框，取消时原样返回当前状态
+  pickInboxDir: () => parse<FileXferState>(WeftService.PickInboxDir()),
+  resetInboxDir: () => parse<FileXferState>(WeftService.ResetInboxDir()),
   // 选文件并发出去。取消时回空串，否则是 {count}；进度走 weft:file-progress
   sendFiles: (ip: string) => WeftService.PickFilesAndSend(ip) as unknown as Promise<string>,
   // 选图片并发出去，会话里直接按图片显示
@@ -919,6 +922,8 @@ export const api = {
   chatImage: (id: number) => WeftService.ChatImage(id) as unknown as Promise<string>,
   // 清空某个会话的消息记录（空串清全部），磁盘上的文件不动
   clearChat: (peer: string) => WeftService.ClearChat(peer),
+  // 撤回自己发出的一条消息（删本地记录），返回新的整页状态
+  recallChatMsg: (id: number) => parse<FileXferState>(WeftService.RecallChatMsg(id)),
   clearFileXfers: () => WeftService.ClearFileXfers(),
   // 本机作为接收方：其他账号请求发送文件，点同意或拒绝
   fileXferInbox: () => parse<FileRequest[]>(WeftService.FileXferInbox()),

@@ -15,7 +15,8 @@ export const EN: Record<string, Translation> = {
   '终端工具': 'Terminal',
   '端口转发': 'Forwards',
   '数据传输': 'Data transfer',
-  '文件互传': 'File transfer',
+  '消息': 'Messages',
+  '消息与文件': 'Messages & files',
   '隧道': 'Tunnel',
   '搜索': 'Search',
   '设置': 'Settings',
@@ -388,17 +389,34 @@ export const EN: Record<string, Translation> = {
   '拦截 {n} 处凭据': '{n} credentials redacted',
   '摘要': 'Digest',
 
-  // ---------- 文件互传 ----------
-  '读取文件互传状态失败：': 'Could not read file transfer state: ',
+  // ---------- 消息 ----------
+  '读取消息状态失败：': 'Could not read message state: ',
   '开始接收文件': 'Start receiving files',
   '已停止接收，仍可给别人发': 'Receiving is off. You can still send to others',
   '切换失败：': 'Could not switch: ',
   '发送失败：': 'Send failed: ',
   '打不开收件目录：': 'Could not open the inbox folder: ',
+  '接收消息和文件': 'Receive messages and files',
+  '开着的时候别人能给你发消息和文件；关掉只影响接收，仍可向外发送': 'When on, others can send you messages and files; turning it off only stops receiving, you can still send',
+  '收件目录': 'Inbox folder',
+  '收到的图片和文件放在这里，同名文件自动加序号；改目录只影响之后收到的': 'Received images and files go here, duplicate names get a number suffix; changing the folder only affects what arrives later',
+  '更改目录': 'Change folder',
+  '收件目录已改到 {dir}': 'Inbox folder changed to {dir}',
+  '收件目录已恢复默认': 'Inbox folder reset to default',
+  '已开启接收消息和文件': 'Receiving messages and files',
+  '已关闭接收，仍可向外发送': 'Receiving is off; you can still send',
+  '其他设备填同步码，或在对方确认后，可以读取本机的应用书签、端口转发和终端服务器': 'Other devices can read this machine\'s app bookmarks, forwards and terminal servers with the sync code or after you approve',
+  '读取设置失败：': 'Could not read settings: ',
+  '点击在文件夹中显示': 'Click to show in folder',
+  '在文件夹中显示': 'Show in folder',
+  '撤回': 'Recall',
+  '已撤回': 'Recalled',
+  '撤回失败：': 'Could not recall: ',
+  '当前不接收消息和文件，可在「设置 → 消息与文件」里打开；仍可向外发送。': 'Not receiving messages or files. Turn it on in Settings → Messages & files; you can still send.',
   '记录已清空，收到过的文件不动': 'Log cleared. Files you received are untouched',
   '清空失败：': 'Could not clear: ',
   '打开收件目录': 'Open inbox folder',
-  '文件走 tailnet 与局域网直连；不同账号或局域网设备要先经对方同意才能发送。': 'Files go directly over tailnet or LAN; other accounts and LAN devices need approval first.',
+  '文字和文件走 tailnet 与局域网直连；其他账号或局域网设备发送前要对方同意。': 'Text and files go directly over tailnet or LAN; other accounts and LAN devices need approval first.',
   '隧道连上或打开接收后，这里会列出可发送的设备': 'Devices appear here once the tunnel is connected or receiving is on',
   '我的网络': 'My network',
   '局域网': 'LAN',
@@ -1842,12 +1860,12 @@ export const EN: Record<string, Translation> = {
     ' and close. A window kept on top floats above other apps, so logs stay visible while you work, and the setting stays with this window across pages.',
   '换设备不用重加。左边':
     'Swapping hardware does not mean re-adding rules. On the left, ',
-  '换设备不用重加。打开「文件互传」，选一台设备，点会话顶部的':
-    'Swapping hardware does not mean re-adding rules. Open Files, pick a device, and click ',
+  '换设备不用重加。打开「消息」，选一台设备，点输入框底部的':
+    'Swapping hardware does not mean re-adding rules. Open Messages, pick a device, and click ',
   '。面板里三类各一行：应用书签、端口转发、终端服务器，每行的开关决定这次搬不搬；点哪一行，右边就列出哪一类的条目，可以搜索、逐条勾选。对方地址预填这台设备，换过端口就在地址后补端口。授权两种方式：填对方给的同步码，或切到对方确认，点读取、推送、取回后对方界面弹确认框，点同意这边自动继续。':
     ' at the top of the conversation. The panel has one row per category: app bookmarks, forwards and terminal servers, and each switch decides whether that category moves this time; click a row and the right side lists its entries, with search and per-item ticks. The peer address is prefilled with this device; append a port only if it was changed. Two ways to authorise: type the sync code it gave you, or switch to peer approval so their app pops a confirm box when you read, push or pull, and carries on once they agree.',
-  '只把对方的清单读回来，两边都不改；推送把本机勾中的条目发过去，取回把对方勾中的条目拉过来。同一条两边都有时留改得晚的那份，本机没有的才补进来，删除不同步。本机那一行显示同步码开关、同步码和监听状态，点状态文字能展开端口。每次推送、取回的结果会作为一条消息留在会话里。':
-    ' to fetch just their list without changing either side; Push sends the local entries you ticked, and Pull brings over the peer entries you ticked. When both sides have the same entry the later edit wins, only missing ones are added, and deletions are never synced. The local row holds the sync switch, sync code and listening state; click the state text to expand the port. Every push and pull result stays in the conversation as a message.',
+  '只把对方的清单读回来，两边都不改；推送把本机勾中的条目发过去，取回把对方勾中的条目拉过来。同一条两边都有时留改得晚的那份，本机没有的才补进来，删除不同步。接收开关、收件目录、同步码和端口在「设置 → 消息与文件」里。每次推送、取回的结果会作为一条消息留在会话里。':
+    ' to fetch just their list without changing either side; Push sends the local entries you ticked, and Pull brings over the peer entries you ticked. When both sides have the same entry the later edit wins, only missing ones are added, and deletions are never synced. Receive switch, inbox folder, sync code and port live in Settings → Messages & files. Every push and pull result stays in the conversation as a message.',
   '里三类各一行：':
     ' has one row per category:',
   '， 每行一个开关决定这次搬不搬。点哪一行，右边就翻出哪一类的条目，可以搜、可以逐条勾，取消的不搬。 顶部填对方地址，两条路任选：填对方生成的':
@@ -2022,12 +2040,12 @@ export const EN: Record<string, Translation> = {
     ' The bottom-left buttons and shortcuts',
   '搜索框':
     'Search box',
-  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、文件互传；设备、路由、成员、钥匙和 ACL 收在':
-    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Files; devices, routes, members, keys and ACL moved under ',
+  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、消息；设备、路由、成员、钥匙和 ACL 收在':
+    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Messages; devices, routes, members, keys and ACL moved under ',
   '， 其余也在左下角':
     ', and the rest live in the settings window opened by the ',
-  '打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。':
-    ' in the bottom left: General, Connection, Server, Shortcuts, Diagnostics, About. Switch on the left, read on the right, no jumping between pages. The audit log sits in the sidebar.',
+  '打开的设置窗口里：通用、消息与文件、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。':
+    ' in the bottom left: General, Messages & files, Connection, Server, Shortcuts, Diagnostics, About. Switch on the left, read on the right, no jumping between pages. The audit log sits in the sidebar.',
   '侧栏最下面是当前':
     'At the bottom of the sidebar is the current ',
   '：名字、绿点（连接状态），打开后可以切换服务端， 菜单底部是「管理服务端…」。下方一排按钮为主题、刷新、':

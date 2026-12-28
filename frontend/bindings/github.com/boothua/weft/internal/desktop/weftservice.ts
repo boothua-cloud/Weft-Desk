@@ -632,6 +632,13 @@ export function PickImagesAndSend(ip: string): $CancellablePromise<string> {
 }
 
 /**
+ * PickInboxDir 选一个收件目录并保存。取消选择时返回当前状态。
+ */
+export function PickInboxDir(): $CancellablePromise<string> {
+    return $Call.ByID(3836591099);
+}
+
+/**
  * PingPeer 采一个点，永远不返回 error。
  * 
  * 探测失败本身就是曲线的一部分（丢包），如果这里抛错，前端得在 catch 里
@@ -706,6 +713,14 @@ export function QuitApp(): $CancellablePromise<void> {
     return $Call.ByID(984126153);
 }
 
+/**
+ * RecallChatMsg 撤回自己发出的一条会话消息：删掉本地记录，磁盘上的原文件
+ * 不动，对方已经收下的也不受影响。
+ */
+export function RecallChatMsg(id: number): $CancellablePromise<string> {
+    return $Call.ByID(1918306607, id);
+}
+
 export function RegisterAuth(user: string, authID: string): $CancellablePromise<string> {
     return $Call.ByID(545760162, user, authID);
 }
@@ -768,6 +783,13 @@ export function RequestSync(target: string, kind: string, scopes: string[] | nul
 }
 
 /**
+ * ResetInboxDir 把收件目录恢复成默认位置。
+ */
+export function ResetInboxDir(): $CancellablePromise<string> {
+    return $Call.ByID(3770786595);
+}
+
+/**
  * RestorePolicy 把历史版本写回服务端。写之前当前版本会进历史，所以回滚也能后悔。
  */
 export function RestorePolicy(id: number): $CancellablePromise<void> {
@@ -775,7 +797,8 @@ export function RestorePolicy(id: number): $CancellablePromise<void> {
 }
 
 /**
- * RevealChatFile 在文件管理器里选中会话里收到的一条文件消息。
+ * RevealChatFile 在文件管理器里选中会话里的一条文件消息。收到的在收件目录里，
+ * 发出的在原路径；文件不在了就报错。
  */
 export function RevealChatFile(id: number): $CancellablePromise<void> {
     return $Call.ByID(2538878388, id);

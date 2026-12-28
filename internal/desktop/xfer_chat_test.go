@@ -80,3 +80,44 @@ func TestChatImageRejectsForeignIncomingPath(t *testing.T) {
 		t.Fatal("收件目录外的路径不该被预览")
 	}
 }
+
+// 撤回只删自己发出的那条本地记录，收到的消息不能撤。
+func TestRecallChatMsgOnlyOwnOutgoing(t *testing.T) {
+	st := newXferTestStore(t)
+	s := &WeftService{store: st}
+	inID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "in", Kind: "text", Text: "收到的"})
+	if _, err := s.RecallChatMsg(context.Background(), inID); err == nil {
+		t.Fatal("收到的消息不该能撤回")
+	}
+	outID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "text", Text: "发出的"})
+	raw, err := s.RecallChatMsg(context.Background(), outID)
+	if err != nil {
+		t.Fatalf("撤回失败：%v", err)
+	}
+	if _, ok := st.GetChatMsg(outID); ok {
+		t.Fatal("撤回后记录应当删掉")
+	}
+	if !strings.Contains(raw, `"messages"`) {
+		t.Fatalf("应当返回最新的整页状态：%.60s", raw)
+	}
+	if _, err := s.RecallChatMsg(context.Background(), outID); err == nil {
+		t.Fatal("重复撤回应当说明消息已经不在了")
+	}
+}
+
+// 收件目录可以改到别处，清空设置就回到默认位置。
+func TestInboxDirHonorsSetting(t *testing.T) {
+	st := newXferTestStore(t)
+	s := &WeftService{store: st}
+	custom := filepath.Join(t.TempDir(), "另一处收件")
+	if err := st.SetKV(xferInboxKey, custom); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.inboxDir(); got != custom {
+		t.Fatalf("应当用设置里的目录，得到 %q", got)
+	}
+	_ = st.SetKV(xferInboxKey, "")
+	if got, want := s.inboxDir(), s.defaultInboxDir(); got != want {
+		t.Fatalf("清空后应当回到默认目录 %q，得到 %q", want, got)
+	}
+}

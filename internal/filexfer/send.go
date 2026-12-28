@@ -239,7 +239,7 @@ func dialError(err error) error {
 	s := err.Error()
 	switch {
 	case strings.Contains(s, "connection refused"):
-		return lang.E("对方的文件互传没开着")
+		return lang.E("对方没开接收")
 	case strings.Contains(s, "no route to host"), strings.Contains(s, "i/o timeout"):
 		return lang.E("连不上对方，检查两边隧道是否在线")
 	}

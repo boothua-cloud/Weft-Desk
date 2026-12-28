@@ -112,6 +112,12 @@ func (s *Store) GetChatMsg(id int64) (model.ChatMsg, bool) {
 	return m, true
 }
 
+// DeleteChatMsg 删掉一条会话记录（撤回用），磁盘上的文件不动。
+func (s *Store) DeleteChatMsg(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM chat_msg WHERE id=?`, id)
+	return err
+}
+
 // ClearChatMsgs 清空某个会话，peer 为空时清全部。磁盘上的文件不动。
 func (s *Store) ClearChatMsgs(peer string) error {
 	if peer == "" {
