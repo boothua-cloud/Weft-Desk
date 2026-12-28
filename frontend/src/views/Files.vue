@@ -195,6 +195,17 @@ function pickPeer(p: FilePeer) {
   closeMenu()
 }
 
+// 点了右上角的新消息通知：切到对应设备的会话，离线设备把页签翻到「全部设备」才看得到
+function onPickPeer(ev: Event) {
+  const d = (ev as CustomEvent).detail as { peer?: string; name?: string } | undefined
+  if (!d) return
+  const p = peers.value.find((x) => x.ip === d.peer)
+    || peers.value.find((x) => !x.lan && d.name && (x.name || '') === d.name)
+  if (!p) return
+  if (!p.online && !p.lan) peerTab.value = 'all'
+  pickPeer(p)
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
     e.preventDefault()
@@ -507,6 +518,7 @@ onMounted(async () => {
   window.addEventListener('click', closeMenu)
   window.addEventListener('blur', closeMenu)
   window.addEventListener('resize', closeMenu)
+  window.addEventListener('weft:pick-peer', onPickPeer)
   offs.push(
     Events.On('weft:file-progress', (ev: any) => {
       const raw = ev?.data
@@ -538,6 +550,7 @@ onUnmounted(() => {
   window.removeEventListener('click', closeMenu)
   window.removeEventListener('blur', closeMenu)
   window.removeEventListener('resize', closeMenu)
+  window.removeEventListener('weft:pick-peer', onPickPeer)
 })
 </script>
 

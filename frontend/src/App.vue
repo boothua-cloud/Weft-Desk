@@ -19,6 +19,8 @@ import SetupWizard from './components/SetupWizard.vue'
 import SyncRequestDialog from './components/SyncRequestDialog.vue'
 import FileRequestDialog from './components/FileRequestDialog.vue'
 import AiPanel from './components/AiPanel.vue'
+import Notify from './components/Notify.vue'
+import type { NotifyItem, NotifyKind } from './notify'
 import { bindings, matchAction, formatChord, accelOf, isMac, setPlatform } from './shortcuts'
 import { langRev, t } from './i18n'
 
@@ -512,6 +514,56 @@ function notify(msg: string) {
   window.clearTimeout(toastTimer)
   toastTimer = window.setTimeout(() => { toast.value = '' }, 3400)
 }
+
+// 收到新消息走右上角的通知卡片，不跟底部操作提示挤在一起。
+// 同一条会话只留最新一条；最多同时显示 4 条，旧的先退场；鼠标停在上面先不消失。
+const notes = ref<NotifyItem[]>([])
+const NOTE_MS = 6000
+const NOTE_MAX = 4
+let noteSeq = 0
+const noteTimers = new Map<number, number>()
+
+function scheduleNote(id: number, ms = NOTE_MS) {
+  const old = noteTimers.get(id)
+  if (old !== undefined) window.clearTimeout(old)
+  noteTimers.set(id, window.setTimeout(() => dropNote(id), ms))
+}
+function dropNote(id: number) {
+  const timer = noteTimers.get(id)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    noteTimers.delete(id)
+  }
+  notes.value = notes.value.filter((n) => n.id !== id)
+}
+function pushNote(kind: NotifyKind, peer: string, name: string, text: string) {
+  const item: NotifyItem = { id: ++noteSeq, peer, name, kind, text }
+  for (const n of [...notes.value]) if (n.peer === peer) dropNote(n.id)
+  notes.value.push(item)
+  while (notes.value.length > NOTE_MAX) dropNote(notes.value[0].id)
+  scheduleNote(item.id)
+}
+function holdNote(id: number, on: boolean) {
+  if (on) {
+    const timer = noteTimers.get(id)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      noteTimers.delete(id)
+    }
+  } else if (!noteTimers.has(id)) {
+    // 移开后再留一小会儿，给眼睛一点时间
+    scheduleNote(id, 2200)
+  }
+}
+function openNote(n: NotifyItem) {
+  dropNote(n.id)
+  closeMenus()
+  settingsOpen.value = false
+  page.value = 'files'
+  nextTick(() => {
+    window.dispatchEvent(new CustomEvent('weft:pick-peer', { detail: { peer: n.peer, name: n.name } }))
+  })
+}
 // 网络变化提示：只在真的变了时说一句，12 秒内最多一条。换 Wi-Fi 或隧道重新
 // 打洞时，几台设备的路径会在几秒里连着翻，一路刷屏比不提示更烦。
 //
@@ -861,15 +913,14 @@ onMounted(async () => {
       const raw = ev?.data as any
       const m = (raw?.data ?? raw) as ChatMsg | undefined
       if (!m || m.dir !== 'in' || !m.id) return
-      const peer = m.peerName || m.peer || t('对方设备')
+      const name = m.peerName || m.peer || t('对方设备')
       if (m.kind === 'text') {
         const text = (m.text || '').replace(/\s+/g, ' ').trim()
-        const short = text.length > 24 ? text.slice(0, 24) + '…' : text
-        notify(t('{peer} 发来消息：{text}', { peer, text: short }))
+        pushNote('text', m.peer || '', name, text || t('发来消息'))
       } else if (m.kind === 'image') {
-        notify(t('{peer} 发来图片', { peer }))
+        pushNote('image', m.peer || '', name, t('发来图片'))
       } else {
-        notify(t('{peer} 发来文件：{name}', { peer, name: m.name || '' }))
+        pushNote('file', m.peer || '', name, t('发来文件：{name}', { name: m.name || '' }))
       }
     })
   } catch { /* 忽略 */ }
@@ -936,6 +987,8 @@ onUnmounted(() => {
   window.clearTimeout(pollTimer)
   window.clearTimeout(syncTimer)
   window.clearTimeout(refreshFlash)
+  for (const timer of noteTimers.values()) window.clearTimeout(timer)
+  noteTimers.clear()
   offNavigate?.()
 })
 </script>
@@ -1118,5 +1171,6 @@ onUnmounted(() => {
     <FileRequestDialog v-if="fileAsk" :req="fileAsk" :busy="fileAskBusy"
                        @answer="answerFile" @close="answerFile(false)" />
     <div v-if="toast" class="toast">{{ toast }}</div>
+    <Notify :items="notes" @close="dropNote" @open="openNote" @hover="holdNote" />
   </div>
 </template>
