@@ -2,6 +2,8 @@ name: sync-release
 
 # 手动把某个已发布 tag 的附件和更新清单同步到 CNB，不用重新构建发版。
 # 适用于补传旧版本，或发版后改了仓库 Variables/Secrets 想立刻验证同步是否可用。
+# 没有 Actions 写权限的令牌调不了 workflow_dispatch 时，可以推一个
+# sync-release/<tag> 分支触发（如 git push origin main:refs/heads/sync-release/v1.2.5），用完删掉分支。
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +11,9 @@ on:
         description: "已发布的 tag（如 v1.2.5）"
         required: true
         type: string
+  push:
+    branches:
+      - "sync-release/**"
 
 permissions:
   contents: read
@@ -19,6 +24,22 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: 解析要同步的 tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          tag="$INPUT_TAG"
+          if [ -z "$tag" ]; then
+            tag="${REF_NAME#sync-release/}"
+          fi
+          case "$tag" in
+            v[0-9]*) ;;
+            *) echo "::error title=tag 不合法::需要形如 v1.2.5 的 tag，收到：$tag"; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: 检查同步配置
         id: cfg
@@ -49,7 +70,7 @@ jobs:
       - name: 同步附件和更新清单
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.tag.outputs.tag }}
           CNB_REPO: ${{ vars.CNB_REPO || secrets.CNB_REPO }}
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           WEFT_PUBLIC_BASE: ${{ vars.WEFT_PUBLIC_BASE || secrets.WEFT_PUBLIC_BASE }}
