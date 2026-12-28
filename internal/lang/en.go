@@ -685,4 +685,7 @@ var en = map[string]string{
 	"选择收件目录":                              "Choose inbox folder",
 	"消息已经不在了":                             "The message is already gone",
 	"只能撤回自己发出的消息":                         "Only your own sent messages can be recalled",
+	"读不到应用的 Bundle ID，无法设置开机自启":           "Could not read the app bundle ID; launch at login was not changed",
+	"无法写入开机自启配置：%w":                       "Could not save the launch-at-login setting: %w",
+	"无法取消开机自启：%w":                         "Could not remove the launch-at-login setting: %w",
 }

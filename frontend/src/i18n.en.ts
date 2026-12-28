@@ -131,6 +131,7 @@ export const EN: Record<string, Translation> = {
   '暗色': 'Dark',
   '在系统托盘显示图标': 'Show tray icon',
   '开机自动连接': 'Connect on launch',
+  '登录系统后自动打开云栈并连接隧道': 'Open Weft at login and connect the tunnel',
   '断线自动重连': 'Reconnect automatically',
   '托盘图标已显示': 'Tray icon shown',
   '托盘图标已隐藏': 'Tray icon hidden',

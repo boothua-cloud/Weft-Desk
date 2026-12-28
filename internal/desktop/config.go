@@ -99,6 +99,11 @@ func (s *WeftService) SaveConfig(ctx context.Context, raw string) error {
 	if hook != nil {
 		hook(c)
 	}
+	// 保存完整配置也可能改了「开机自动连接」，登录项跟着对账
+	if err := s.syncAutostart(); err != nil {
+		log.Printf("[boot] 同步开机自启失败: %v", err)
+		return err
+	}
 	s.reload()
 	s.audit("保存配置", c.ControlPlane+" · "+c.BaseURL, nil)
 	s.autoConnect()

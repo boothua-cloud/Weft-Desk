@@ -106,7 +106,9 @@ onMounted(load)
       <div class="spread" style="margin-bottom:14px">
         <div>
           <span style="font-size:11.5px">{{ t('开机自动连接') }}</span>
-          <div class="faint" style="font-size:10.5px;margin-top:3px"></div>
+          <div class="faint" style="font-size:10.5px;margin-top:3px">
+            {{ t('登录系统后自动打开云栈并连接隧道') }}
+          </div>
         </div>
         <button class="switch" :class="{ on: cfg.autoConnect }" :disabled="busy === 'autoConnect'"
                 @click="toggle('autoConnect')"></button>

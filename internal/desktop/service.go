@@ -251,7 +251,14 @@ func New(store *store.Store) *WeftService {
 // attach 是私有方法，不会被绑定生成器暴露给前端。
 // 启动时自动拉起内嵌节点：App 关掉再打开时复用持久化身份，直接连回来。
 func (s *WeftService) attach(app *application.App) {
+	s.mu.Lock()
 	s.app = app
+	s.mu.Unlock()
+	// 登录项跟着「开机自动连接」开关对账：老版本只记了配置没写登录项，
+	// 开关开着的人更新后启动一次就补上。
+	if err := s.syncAutostart(); err != nil {
+		log.Printf("[boot] 同步开机自启失败: %v", err)
+	}
 	s.autoConnect()
 	s.watchAPIKeyExpiry()
 	go s.watchNameSync()

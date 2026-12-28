@@ -47,6 +47,16 @@ func (s *WeftService) SetUIPrefs(ctx context.Context, raw string) (string, error
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		return "", lang.Errf("偏好参数无法解析：%w", err)
 	}
+	// 开机自启跟 autoConnect 开关走：先写登录项，成功了再改配置，
+	// 写不进去时开关保持原样（界面会弹回并提示原因）。
+	s.mu.Lock()
+	app, curAuto := s.app, s.cfg.AutoConnect
+	s.mu.Unlock()
+	if p.AutoConnect != nil && *p.AutoConnect != curAuto {
+		if err := applyAutostart(app, *p.AutoConnect); err != nil {
+			return "", err
+		}
+	}
 	s.mu.Lock()
 	if p.AutoConnect != nil {
 		s.cfg.AutoConnect = *p.AutoConnect
