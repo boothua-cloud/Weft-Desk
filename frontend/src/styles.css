@@ -1264,8 +1264,8 @@ html[data-theme="dark"] .help-body::-webkit-scrollbar-thumb {
 
 /* 页面级固定布局：头部和筛选条不动，只有表格区域自己滚 */
 .content-fixed { overflow: hidden; display: flex; flex-direction: column; }
-/* 消息页把聊天面板铺到窗口底部；右下角留给助手按钮，免得压在输入框上 */
-.content.content-files { padding-bottom: 12px; padding-right: 56px; }
+/* 消息页把聊天面板铺到窗口底部，右边不再给助手球留整条空位：球平时在竖直中间 */
+.content.content-files { padding-bottom: 12px; }
 .page-flex { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .table-scroll { flex: 1; min-height: 0; overflow: auto; }
 
