@@ -292,3 +292,23 @@ func TestWaitConnectedFailsFastOnError(t *testing.T) {
 		t.Fatalf("不该等到超时：%v", time.Since(start))
 	}
 }
+
+// 开关型参数不带值，放在别的参数前面也不能把下一个参数吃掉。
+func TestParseLoginFlagsKeepsBoolFlags(t *testing.T) {
+	fs, err := parseLoginFlags([]string{
+		"--ask-cross-account", "--control", "https://head.example",
+		"--accept-from", "100.64.0.13,user:3", "--insecure",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fs["ask-cross-account"] != "true" || fs["insecure"] != "true" {
+		t.Fatalf("开关参数没认出来：%v", fs)
+	}
+	if fs["control"] != "https://head.example" || fs["accept-from"] != "100.64.0.13,user:3" {
+		t.Fatalf("带值参数错位：%v", fs)
+	}
+	if _, err := parseLoginFlags([]string{"--control"}); err == nil {
+		t.Fatal("缺值应报错")
+	}
+}

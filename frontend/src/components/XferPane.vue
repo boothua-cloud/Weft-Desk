@@ -18,15 +18,6 @@ const port = ref(4160)
 const portLoaded = ref(false)
 const showToken = ref(false)
 
-const receiveText = computed(() => {
-  const s = fx.value
-  if (!s) return ''
-  if (!s.enabled) return t('不接收')
-  if (s.firewall) return t('防火墙没放行 {port}', { port: s.port })
-  if (s.listening || s.lanListening) return t('正在接收')
-  return s.error ? t('接收端没起来') : t('等隧道连上')
-})
-
 const statusText = computed(() => {
   if (!info.value?.enabled) return t('本机不对外，别人取不到')
   if (info.value.firewall) return t('防火墙没放行 {port}，别人连不上', { port: info.value.port })
@@ -175,8 +166,8 @@ usePoll(() => load(true), 3000)
           <div class="faint" style="font-size:10.5px;margin-top:3px;line-height:1.6">
             {{ t('开着的时候别人能给你发消息和文件；关掉只影响接收，仍可向外发送') }}
           </div>
-          <div class="faint" style="font-size:10.5px;margin-top:2px;line-height:1.6">
-            {{ receiveText }}<template v-if="fx?.enabled && fx?.error">：{{ fx.error }}</template>
+          <div v-if="fx?.enabled && fx?.error" class="faint" style="font-size:10.5px;margin-top:2px;line-height:1.6">
+            {{ fx.error }}
           </div>
         </div>
         <button class="switch" :class="{ on: !!fx?.enabled }" :disabled="busy === 'recv' || !fx"

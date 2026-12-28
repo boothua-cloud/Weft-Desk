@@ -571,7 +571,6 @@ onUnmounted(() => {
           {{ peerTab === 'online' ? t('没有在线设备') : t('隧道连上或打开接收后，这里会列出可发送的设备') }}
         </div>
         <template v-if="shownNetPeers.length">
-          <div class="fx-group">{{ t('我的网络') }}</div>
           <button
             v-for="p in shownNetPeers"
             :key="p.ip"
@@ -906,7 +905,7 @@ onUnmounted(() => {
   display: flex;
   gap: 3px;
   padding: 3px;
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   border: 1px solid var(--line-soft);
   border-radius: 9px;
   background: var(--surface-2);

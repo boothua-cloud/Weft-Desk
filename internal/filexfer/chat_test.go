@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/boothua/weft/internal/model"
 )
@@ -164,5 +165,53 @@ func TestChatKindFor(t *testing.T) {
 		if got := ChatKindFor(c.kind, c.name); got != c.want {
 			t.Errorf("ChatKindFor(%q,%q)=%q，期望 %q", c.kind, c.name, got, c.want)
 		}
+	}
+}
+
+// 跨账号发文字：同意后按文字消息落库，不在收件目录留 .txt 文件。
+func TestCrossAccountSendTextKind(t *testing.T) {
+	fastConsentTimers(t)
+	st := newStore(t)
+	dir := t.TempDir()
+	s := New(st, func() string { return dir }, nil, func(ip string) (string, bool, error) {
+		return "同事的机器", false, nil
+	})
+	s.OnChat(func(m model.ChatMsg) int64 { return st.AddChatMsg(m) })
+	got := make(chan model.FileRequest, 2)
+	s.OnRequest(func(req model.FileRequest) { got <- req })
+	ts := httptest.NewServer(s.Mux())
+	defer ts.Close()
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	host, portStr, _ := strings.Cut(addr, ":")
+	port, _ := strconv.Atoi(portStr)
+
+	p := filepath.Join(t.TempDir(), "文字-20261228-120000.txt")
+	if err := os.WriteFile(p, []byte("你好\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := SendCrossKind(ctx, plainDial, host, port, p, "text", nil, nil)
+		done <- err
+	}()
+	req := waitReq(t, got)
+	if len(req.Files) != 1 || req.Files[0].Name != "文字-20261228-120000.txt" {
+		t.Fatalf("请求里的文件不对：%+v", req.Files)
+	}
+	if _, err := s.Answer(req.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 0 {
+		t.Fatalf("文字消息不应落盘，实际 %d 个文件", len(entries))
+	}
+	msgs, _ := st.ListChatMsgs(0)
+	if len(msgs) != 1 || msgs[0].Kind != "text" || msgs[0].Text != "你好\n" {
+		t.Fatalf("文字消息没按文字落库：%+v", msgs)
 	}
 }

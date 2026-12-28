@@ -42,7 +42,7 @@ func MaybeRun(args []string) (bool, int) {
 	cmd := args[1]
 	switch cmd {
 	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
-		"received", "service", "upgrade", "wait", "ip", "version", "help", "-h", "--help",
+		"received", "messages", "service", "upgrade", "wait", "ip", "version", "help", "-h", "--help",
 		// --version 是顺手写的习惯用法，不给它开个口子的话，
 		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
 		"-v", "--version":
@@ -133,6 +133,8 @@ func run(cmd string, args []string) error {
 		return cmdRoutes(args)
 	case "received":
 		return cmdReceived(args)
+	case "messages":
+		return cmdMessages(args)
 	case "send":
 		return cmdSend(args)
 	case "service":
@@ -163,9 +165,11 @@ const usageBody = `用法：weft <命令> [参数]
   forward add --target IP --port N [--local N] [--name 名字]
   forward rm <id>       删一条
   send <设备> <文件>     通过 tailnet 发文件给对方
+  send <设备> --text 内容  发一条文字消息（跨账号对方同意后送出）
   received              看最近收到的文件
   received --pending    看等着确认的跨账号发送请求
   received --accept <编号> / --deny <编号>  放行或拒绝一条跨账号发送
+  messages              看最近收到的文字/文件消息（服务器版没有界面）
   service install       装成 systemd 服务（Linux）
   service uninstall     卸掉
   service status        看服务在不在跑
@@ -281,19 +285,9 @@ func errorsIsConnRefused(err error) bool {
 
 func cmdLogin(args []string) error {
 	g := parse(args)
-	fs := map[string]string{}
-	for i := 0; i < len(g.rest); i++ {
-		k := g.rest[i]
-		if !strings.HasPrefix(k, "--") {
-			continue
-		}
-		name := strings.TrimPrefix(k, "--")
-		if i+1 < len(g.rest) {
-			fs[name] = g.rest[i+1]
-			i++
-		} else {
-			fs[name] = "true"
-		}
+	fs, err := parseLoginFlags(g.rest)
+	if err != nil {
+		return err
 	}
 	control := strings.TrimSpace(fs["control"])
 	if control == "" {
@@ -379,6 +373,30 @@ func cmdLogin(args []string) error {
 		fmt.Fprintln(out, "接下来：weft serve")
 	}
 	return nil
+}
+
+// parseLoginFlags 把 weft login 后面的 --参数 解析成键值表。
+// 开关型参数不带值，不能顺手把下一个参数吃掉：
+// --ask-cross-account --control URL 这种写法以前会把 --control 当成它的值。
+func parseLoginFlags(args []string) (map[string]string, error) {
+	fs := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		k := args[i]
+		if !strings.HasPrefix(k, "--") {
+			continue
+		}
+		name := strings.TrimPrefix(k, "--")
+		if name == "ask-cross-account" || name == "insecure" {
+			fs[name] = "true"
+			continue
+		}
+		if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
+			return nil, fmt.Errorf("--%s 后面要跟值", name)
+		}
+		fs[name] = args[i+1]
+		i++
+	}
+	return fs, nil
 }
 
 // ---------- serve ----------
@@ -699,6 +717,9 @@ func printStatus(st node.Status) {
 		fmt.Fprintf(out, "  收文件  开（%d，%s），已收 %d 个\n", st.XferPort, listen, st.Received)
 	} else {
 		fmt.Fprintln(out, "  收文件  关")
+	}
+	if st.PendingConsents > 0 {
+		fmt.Fprintf(out, "  待确认  %d 条跨账号发送（weft received --pending 看编号，--accept <编号> 放行）\n", st.PendingConsents)
 	}
 }
 
@@ -1105,14 +1126,67 @@ func kindOf(port int) string {
 
 func cmdSend(args []string) error {
 	g := parse(args)
-	if len(g.rest) < 2 {
-		return fmt.Errorf("用法：weft send <设备名或地址> <文件>")
+	target, file, text := "", "", ""
+	textSet := false
+	for i := 0; i < len(g.rest); i++ {
+		switch g.rest[i] {
+		case "--text", "-t":
+			if i+1 >= len(g.rest) {
+				return fmt.Errorf("--text 后面要跟要发送的文字")
+			}
+			text = g.rest[i+1]
+			textSet = true
+			i++
+		default:
+			if strings.HasPrefix(g.rest[i], "--") {
+				return fmt.Errorf("不认识的参数：%s", g.rest[i])
+			}
+			if target == "" {
+				target = g.rest[i]
+			} else if file == "" {
+				file = g.rest[i]
+			} else {
+				return fmt.Errorf("不认识的参数：%s", g.rest[i])
+			}
+		}
 	}
-	target, file := g.rest[0], g.rest[1]
-	if st, err := os.Stat(file); err != nil {
-		return fmt.Errorf("读不了 %s：%v", file, err)
-	} else if st.IsDir() {
-		return fmt.Errorf("这是文件夹，先打包")
+	if target == "" {
+		return fmt.Errorf("用法：weft send <设备名或地址> <文件> 或 weft send <设备名或地址> --text 内容")
+	}
+	if textSet {
+		if file != "" {
+			return fmt.Errorf("发文字和发文件分开写：weft send <设备> --text 内容")
+		}
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return fmt.Errorf("要发送的文字是空的")
+		}
+		if len(text)+1 > filexfer.MaxTextBytes {
+			return fmt.Errorf("文字太长，超过 %d KB，请改用文件发送", filexfer.MaxTextBytes>>10)
+		}
+		dir, err := os.MkdirTemp("", "weft-text-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		name := "文字-" + time.Now().Format("20060102-150405") + ".txt"
+		file = filepath.Join(dir, name)
+		body := text
+		if !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+			return err
+		}
+	} else {
+		if file == "" {
+			return fmt.Errorf("用法：weft send <设备名或地址> <文件> 或 weft send <设备名或地址> --text 内容")
+		}
+		if st, err := os.Stat(file); err != nil {
+			return fmt.Errorf("读不了 %s：%v", file, err)
+		} else if st.IsDir() {
+			return fmt.Errorf("这是文件夹，先打包")
+		}
 	}
 
 	// 状态接口顺便用来判断是不是同一个账号：跨账号要先让对方同意。
@@ -1155,6 +1229,10 @@ func cmdSend(args []string) error {
 		}
 	}
 
+	kind := ""
+	if textSet {
+		kind = "text"
+	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
@@ -1183,14 +1261,18 @@ func cmdSend(args []string) error {
 		err error
 	)
 	if same {
-		n, err = filexfer.Send(ctx, d.DialContext, ip, filexfer.Port, file, progress)
+		n, err = filexfer.SendKind(ctx, d.DialContext, ip, filexfer.Port, file, kind, progress)
 	} else {
-		n, err = filexfer.SendCross(ctx, d.DialContext, ip, filexfer.Port, file, progress, stage)
+		n, err = filexfer.SendCrossKind(ctx, d.DialContext, ip, filexfer.Port, file, kind, progress, stage)
 	}
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\r已发送 %s 到 %s（%s）\n", humanBytes(n), target, ip)
+	if textSet {
+		fmt.Fprintf(out, "\r已发送文字到 %s（%s）\n", target, ip)
+	} else {
+		fmt.Fprintf(out, "\r已发送 %s 到 %s（%s）\n", humanBytes(n), target, ip)
+	}
 	return nil
 }
 
@@ -1278,6 +1360,50 @@ func cmdReceived(args []string) error {
 		}
 		fmt.Fprintf(out, "%s  %-10s %-20s %8s  %s\n",
 			it.At, mark, it.Peer, humanBytes(it.Size), it.Path)
+	}
+	return nil
+}
+
+// ---------- messages ----------
+
+func cmdMessages(args []string) error {
+	g := parse(args)
+	raw, err := call(g.config, http.MethodGet, "/v1/messages", nil)
+	if err != nil {
+		return err
+	}
+	if g.json {
+		fmt.Fprintln(out, string(raw))
+		return nil
+	}
+	var items []model.ChatMsg
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		fmt.Fprintln(out, "还没收到消息")
+		return nil
+	}
+	for _, it := range items {
+		when := it.At
+		if t, err := time.Parse(time.RFC3339, it.At); err == nil {
+			when = t.Local().Format("2006-01-02 15:04:05")
+		}
+		from := it.PeerName
+		if from == "" {
+			from = it.Peer
+		}
+		var body string
+		switch it.Kind {
+		case "text":
+			body = "[文字] " + strings.Join(strings.Fields(it.Text), " ")
+		case "image":
+			body = fmt.Sprintf("[图片] %s %s  %s", it.Name, humanBytes(it.Size), it.Path)
+		default:
+			body = fmt.Sprintf("[文件] %s %s  %s", it.Name, humanBytes(it.Size), it.Path)
+		}
+		fmt.Fprintf(out, "%s  %s\n", when, from)
+		fmt.Fprintf(out, "        %s\n", body)
 	}
 	return nil
 }

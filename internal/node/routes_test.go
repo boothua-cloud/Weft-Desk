@@ -3,6 +3,7 @@ package node
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"reflect"
 	"sync"
 	"testing"
+
+	"github.com/boothua/weft/internal/model"
 )
 
 func newTestRunner(t *testing.T) (*Runner, string) {
@@ -137,4 +140,68 @@ func TestStatusAndSetAdvertiseConcurrent(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+// 收到的消息按时间倒序留着，超过 100 条丢最旧的；服务器版用 weft messages 看。
+func TestMemChatKeepsRecent(t *testing.T) {
+	m := &memChat{}
+	for i := 0; i < 120; i++ {
+		m.add(model.ChatMsg{Kind: "text", Text: fmt.Sprintf("m%d", i)})
+	}
+	got := m.list(10)
+	if len(got) != 10 || got[0].Text != "m119" {
+		t.Fatalf("最新 10 条应从 m119 开始：%+v", got)
+	}
+	if got := m.list(200); len(got) != 100 || got[99].Text != "m20" {
+		t.Fatalf("应只留最近 100 条：len=%d", len(got))
+	}
+}
+
+// weft login 改完 askCrossAccount / accept-from 后不用重启，下一次请求就按新配置。
+func TestConsentPolicyReloadsFile(t *testing.T) {
+	r, path := newTestRunner(t)
+	if accept, ask := r.consentPolicy(); len(accept) != 0 || ask {
+		t.Fatalf("初始应为空：%v %v", accept, ask)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AskCrossAccount = true
+	cfg.AcceptFrom = []string{"100.64.0.13"}
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	accept, ask := r.consentPolicy()
+	if !ask || len(accept) != 1 || accept[0] != "100.64.0.13" {
+		t.Fatalf("应读到刚写进文件的配置：%v %v", accept, ask)
+	}
+}
+
+func TestMessagesEndpoint(t *testing.T) {
+	r, _ := newTestRunner(t)
+	srv := httptest.NewServer(r.mux())
+	defer srv.Close()
+	r.chat.add(model.ChatMsg{Kind: "text", Text: "你好"})
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/messages", nil)
+	req.Header.Set("Authorization", "Bearer test-token")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("状态码 %d", resp.StatusCode)
+	}
+	var got []model.ChatMsg
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Text != "你好" {
+		t.Fatalf("返回不对：%+v", got)
+	}
+	if st := r.Status(); st.PendingConsents != 0 {
+		t.Fatalf("没有待确认时不该报数：%d", st.PendingConsents)
+	}
 }

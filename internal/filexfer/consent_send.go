@@ -27,8 +27,9 @@ import (
 
 // 测试里会把它们压短，跑完整的过期、断线、重发路径。
 var (
-	// consentBudget 是发送方愿意等对方同意的总时长。
-	consentBudget = 10 * time.Minute
+	// consentBudget 是发送方愿意等对方同意的总时长。服务器版需要人工在命令行
+	// 放行，留 30 分钟，避免还没来得及同意就被取消。
+	consentBudget = 30 * time.Minute
 	// consentPollWait 是一次长轮询最多挂多久（秒，服务端上限 30）。
 	consentPollWait = 20
 	// consentRetryBase / consentRetryMax 是等同意时连接出错、请求过期后的退避。
@@ -423,6 +424,16 @@ func SendCross(
 	onProgress func(sent, total int64),
 	onStage func(Stage),
 ) (int64, error) {
+	return SendCrossKind(ctx, dial, ip, port, path, "", onProgress, onStage)
+}
+
+// SendCrossKind 和 SendCross 一样，多带一个消息类型（text / image / 空）。
+// 服务器版 `weft send --text` 发文字消息走这条。
+func SendCrossKind(
+	ctx context.Context, dial DialFunc, ip string, port int, path, kind string,
+	onProgress func(sent, total int64),
+	onStage func(Stage),
+) (int64, error) {
 	meta, err := DescribeFile(path)
 	if err != nil {
 		return 0, err
@@ -432,7 +443,7 @@ func SendCross(
 		if err := AwaitConsent(ctx, dial, ip, port, c, onStage); err != nil {
 			return 0, err
 		}
-		n, err := SendApprovedRetry(ctx, dial, ip, port, path, c.ID, 0, onProgress,
+		n, err := SendApprovedRetryKind(ctx, dial, ip, port, path, c.ID, 0, kind, onProgress,
 			func(attempt int, wait time.Duration, reason string) {
 				if onStage != nil {
 					onStage(Stage{Kind: "retry", Attempt: attempt, Reason: reason})
