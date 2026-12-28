@@ -23,8 +23,8 @@ Download the installer for your platform from the [official site](https://boothu
 
 | Platform | File |
 |---|---|
-| macOS (Apple silicon) | `weft-<version>-macos-arm64.dmg` or `.pkg` |
-| macOS (Intel) | `weft-<version>-macos-amd64.dmg` or `.pkg` |
+| macOS (Apple silicon) | `weft-<version>-macos-arm64.dmg` |
+| macOS (Intel) | `weft-<version>-macos-amd64.dmg` |
 | Windows (x64 / ARM64) | `weft-<version>-windows-setup.exe` |
 | Linux (x64 / ARM64) | `weft-<version>-linux-universal.run`, `.deb` or `.rpm` |
 
@@ -69,7 +69,7 @@ The full guide is in the app under **Settings → About → Help**.
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | Architecture | arm64 + x86_64 | x64 + ARM64 | x64 + ARM64 |
-| Installer | dmg / pkg | setup.exe | .run / deb / rpm |
+| Installer | dmg | setup.exe | .run / deb / rpm |
 | TUN device | `utunN` | WinTun | `/dev/net/tun` |
 | Elevation | `osascript` | UAC | `pkexec` / `sudo` |
 | Passwordless helper | LaunchDaemon | Scheduled task | systemd unit |
@@ -78,15 +78,14 @@ macOS and Windows have been tested end to end. The Linux deb / rpm packages targ
 
 ## Build
 
-Requires Go 1.24+, Node 20+ and [Wails v3](https://v3alpha.wails.io/).
+Requires Go 1.24+, Node 24+ and [Wails v3](https://v3alpha.wails.io/).
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-# macOS: per-architecture build, then dmg / pkg / update zip (arm64 for Apple silicon, amd64 for Intel)
+# macOS: per-architecture build, then dmg / update zip (arm64 for Apple silicon, amd64 for Intel)
 ./scripts/build-mac-arch.sh arm64
 VERSION=<version> ARCH=arm64 ./scripts/make-dmg.sh
-VERSION=<version> ARCH=arm64 ./scripts/make-pkg.sh
 
 # Windows
 bash scripts/fetch-wintun.sh amd64

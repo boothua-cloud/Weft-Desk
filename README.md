@@ -23,8 +23,8 @@ Headscale 的桌面客户端，支持 Windows、macOS 和 Linux。内置 tsnet �
 
 | 平台 | 文件 |
 |---|---|
-| macOS（Apple 芯片） | `weft-<版本>-macos-arm64.dmg` 或 `.pkg` |
-| macOS（Intel） | `weft-<版本>-macos-amd64.dmg` 或 `.pkg` |
+| macOS（Apple 芯片） | `weft-<版本>-macos-arm64.dmg` |
+| macOS（Intel） | `weft-<版本>-macos-amd64.dmg` |
 | Windows（x64 / ARM64） | `weft-<版本>-windows-setup.exe` |
 | Linux（x64 / ARM64） | `weft-<版本>-linux-universal.run`、`.deb` 或 `.rpm` |
 
@@ -69,7 +69,7 @@ headscale api keys create
 | | macOS | Windows | Linux |
 |---|---|---|---|
 | 架构 | arm64 + x86_64 | x64 + ARM64 | x64 + ARM64 |
-| 安装包 | dmg / pkg | setup.exe | .run / deb / rpm |
+| 安装包 | dmg | setup.exe | .run / deb / rpm |
 | 虚拟网卡 | `utunN` | WinTun | `/dev/net/tun` |
 | 提权 | `osascript` | UAC | `pkexec` / `sudo` |
 | 免密运行 | LaunchDaemon | 计划任务 | systemd unit |
@@ -78,15 +78,14 @@ macOS 和 Windows 已在本机完整验证。Linux 的 deb / rpm 基于 Ubuntu 2
 
 ## 构建
 
-需要 Go 1.24+、Node 20+ 和 [Wails v3](https://v3alpha.wails.io/)。
+需要 Go 1.24+、Node 24+ 和 [Wails v3](https://v3alpha.wails.io/)。
 
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-# macOS：按芯片各自出 dmg / pkg / 更新 zip（arm64 给 Apple 芯片，amd64 给 Intel）
+# macOS：按芯片各自出 dmg / 更新 zip（arm64 给 Apple 芯片，amd64 给 Intel）
 ./scripts/build-mac-arch.sh arm64
 VERSION=<版本> ARCH=arm64 ./scripts/make-dmg.sh
-VERSION=<版本> ARCH=arm64 ./scripts/make-pkg.sh
 
 # Windows
 bash scripts/fetch-wintun.sh amd64

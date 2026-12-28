@@ -4,11 +4,11 @@ name: build
 #   linux   → ubuntu-24.04 / ubuntu-24.04-arm 各编一份二进制，
 #             再由 linux-package 合成「两种架构一个文件」的 deb / rpm
 #   windows → windows-latest 一个 job 编两个架构，出通用的 setup.exe
-#   macos   → macos-15-intel（x64）× 2（amd64 / arm64 两个 job），各出 dmg / pkg / 更新 zip
+#   macos   → macos-15-intel（x64）× 2（amd64 / arm64 两个 job），各出 dmg / 更新 zip
 #
-# 发布页只放安装包：dmg、pkg、setup.exe、run、deb、rpm。便携 zip、AppImage、tar.gz
+# 发布页只放安装包：dmg、setup.exe、run、deb、rpm。便携 zip、AppImage、tar.gz
 # 这类解压即用的形态一律不出，用户不用在七八个文件里挑。唯一的例外是
-# 自动更新用的中间产物（Windows 的 *-update.zip、macOS 的 *.zip），
+# 自动更新用的中间产物（Windows、macOS 的 *-update.zip / *.zip），
 # 框架替换文件时只认它们，尺寸也小，说明里标了「手动安装不用管」。
 #
 # runner 标签别写退役的：macos-14 已经不在 GitHub 的支持列表里，写上去 job
@@ -344,7 +344,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # Apple 芯片和 Intel 分开打，各出一个 dmg / pkg / 自动更新 zip（不再 lipo 合成 universal）。
+    # Apple 芯片和 Intel 分开打，各出一个 dmg / 自动更新 zip（不再 lipo 合成 universal）。
     # 两个都放在 Intel 的 macos-15-intel 上编：macos-15 现在是 arm64，容量紧张时
     # 排 15 分钟还抢不到 runner 会被取消；交叉编 arm64 不依赖本机架构。
     # 别写 macos-latest，它现在指向 macos-26（arm64），同样卡在那条池子里
@@ -392,15 +392,12 @@ jobs:
         run: bash build/darwin/gen-dmg-brand.sh "$VER"
 
       - name: 构建并打包（${{ matrix.label }}）
-        # 只编这一种芯片，dmg / pkg / 自动更新 zip 的文件名都带 -macos-<arch>
+        # 只编这一种芯片，dmg / 自动更新 zip 的文件名都带 -macos-<arch>
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
           ./scripts/build-mac-arch.sh ${{ matrix.arch }}
 
           VERSION="$VER" ARCH="${{ matrix.arch }}" ./scripts/make-dmg.sh
-          # 带品牌欢迎页 / 完成页的 .pkg：preinstall 自动结束运行中的旧版，
-          # 应用内更新也优先用它（装完自动重新拉起）
-          VERSION="$VER" ARCH="${{ matrix.arch }}" bash scripts/make-pkg.sh
 
       - uses: actions/upload-artifact@v7
         with:
@@ -409,7 +406,6 @@ jobs:
           # 自动更新只认那个（框架不会挂载 dmg），漏了它 mac 就没法更新。
           path: |
             release/*-macos-${{ matrix.arch }}.dmg
-            release/*-macos-${{ matrix.arch }}.pkg
             release/*-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
@@ -472,8 +468,8 @@ jobs:
 
           | 平台 | 文件 |
           |---|---|
-          | macOS（Apple 芯片） | `weft-*-macos-arm64.dmg`（拖进「应用程序」）<br>`weft-*-macos-arm64.pkg`（双击安装，自动替换旧版） |
-          | macOS（Intel） | `weft-*-macos-amd64.dmg`（拖进「应用程序」）<br>`weft-*-macos-amd64.pkg`（双击安装，自动替换旧版） |
+          | macOS（Apple 芯片） | `weft-*-macos-arm64.dmg`（拖进「应用程序」） |
+          | macOS（Intel） | `weft-*-macos-amd64.dmg`（拖进「应用程序」） |
           | Windows（x64 与 ARM64 同一个） | `weft-*-windows-setup.exe` |
           | Linux 桌面（x64 与 ARM64 同一个） | `weft-*-linux-universal.run`（自解压安装程序）<br>`weft_*_all.deb`<br>`weft-*-linux-universal.rpm` |
           | 服务器 / 容器（x64 与 ARM64 同一个） | `weft-node_*_all.deb`<br>`weft-node-*-linux-universal.rpm` |
@@ -482,8 +478,8 @@ jobs:
           两份二进制，装的时候按机器自动挑。macOS 按芯片分成两份，Apple 芯片装
           `arm64`，Intel 装 `amd64`，别拿错；应用内更新会按本机芯片挑对应的包。
 
-          macOS 的 `.pkg` 和 Linux 的 `.run` 安装前会自动关闭正在运行的旧版云栈，再替换成新版；
-          Windows 安装包在安装 / 卸载段也会先停掉旧实例。用 `.dmg` 手动拖拽时建议先退出云栈。
+          Linux 的 `.run` 安装前会自动关闭正在运行的旧版云栈，再替换成新版；
+          Windows 安装包在安装 / 卸载段也会先停掉旧实例。用 `.dmg` 手动安装时建议先退出云栈。
 
           桌面版装完从菜单启动，装好之后应用会自己检查更新，在「设置 → 关于」里
           下载新版即可：下载并校验完安装包后会自动关闭云栈、安装新版并重新打开，

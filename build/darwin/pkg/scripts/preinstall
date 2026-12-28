@@ -1,9 +1,0 @@
-#!/bin/sh
-# 安装前自动结束正在运行的云栈，让 Installer 能顺利覆盖 /Applications/云栈.app。
-# 先发 TERM 让程序收尾，等不到退出再 KILL。
-/usr/bin/pkill -TERM -f '/Applications/云栈.app/Contents/MacOS/weft' 2>/dev/null || true
-/usr/bin/pkill -TERM -x weft 2>/dev/null || true
-sleep 1
-/usr/bin/pkill -KILL -f '/Applications/云栈.app/Contents/MacOS/weft' 2>/dev/null || true
-/usr/bin/pkill -KILL -x weft 2>/dev/null || true
-exit 0
