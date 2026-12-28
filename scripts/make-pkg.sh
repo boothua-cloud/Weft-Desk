@@ -12,7 +12,15 @@ cd "$(dirname "$0")/.."
 APP="云栈"
 PKG="weft"
 VER="${VERSION:-1.0.0}"
-OUT="release/${PKG}-${VER}-macos-universal.pkg"
+# 芯片分两版打：arm64（Apple 芯片）和 amd64（Intel），名字里带上架构
+ARCH="${ARCH:-$(uname -m)}"
+case "$ARCH" in x86_64) ARCH=amd64 ;; esac
+case "$ARCH" in
+  arm64) HOST_ARCH=arm64 ;;
+  amd64) HOST_ARCH=x86_64 ;;
+  *) echo "未知架构：$ARCH（要 arm64 或 amd64）" >&2; exit 1 ;;
+esac
+OUT="release/${PKG}-${VER}-macos-${ARCH}.pkg"
 PKG_DIR="build/darwin/pkg"
 
 # 用当前 bin/weft 重新生成 .app，避免把旧二进制打进包
@@ -40,7 +48,7 @@ cat > "$WORK/distribution.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minVersion="1.0">
   <title>云栈 ${VER}</title>
-  <options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+  <options customize="never" require-scripts="false" hostArchitectures="${HOST_ARCH}"/>
   <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
   <welcome file="welcome.html" mime-type="text/html"/>
   <conclusion file="conclusion.html" mime-type="text/html"/>

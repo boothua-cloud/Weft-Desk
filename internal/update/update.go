@@ -274,9 +274,13 @@ func pickUpdateAsset(req updater.CheckRequest, assets []github.ReleaseAsset) int
 		}
 	case "darwin":
 		// dmg 是一层磁盘映像，框架不会挂载它；mac 的自动更新必须是
-		// 内含单个 .app 的 zip。mac 出的是 universal 包，一个文件两种芯片都能用，
-		// 老发布只有 arm64 的，兜一下。
-		for _, suffix := range []string{"-macos-universal.zip", "-macos-arm64.zip"} {
+		// 内含单个 .app 的 zip。按芯片分成 arm64 / amd64 两份，拿本机架构对应的那份；
+		// 老发布只有 universal 或 arm64 的，兜一下。
+		for _, suffix := range []string{
+			"-macos-" + wantArch(req) + ".zip",
+			"-macos-universal.zip",
+			"-macos-arm64.zip",
+		} {
 			if i := pick(func(n string) bool { return strings.HasSuffix(n, suffix) }); i >= 0 {
 				return i
 			}

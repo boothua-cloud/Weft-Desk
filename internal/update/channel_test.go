@@ -103,6 +103,20 @@ func TestPickUpdateAssetSkipsLinux(t *testing.T) {
 	}
 }
 
+// macOS 按芯片分开发布后，更新要拿本机芯片对应的 zip，不能拿错。
+func TestPickUpdateAssetDarwinByArch(t *testing.T) {
+	assets := []github.ReleaseAsset{
+		{Name: "weft-1.2.11-rc1-macos-arm64.zip"},
+		{Name: "weft-1.2.11-rc1-macos-amd64.zip"},
+	}
+	if got := pickUpdateAsset(updater.CheckRequest{Platform: "darwin", Arch: "arm64"}, assets); got != 0 {
+		t.Fatalf("arm64 应挑 arm64 的更新包，实际下标 %d", got)
+	}
+	if got := pickUpdateAsset(updater.CheckRequest{Platform: "darwin", Arch: "amd64"}, assets); got != 1 {
+		t.Fatalf("amd64 应挑 amd64 的更新包，实际下标 %d", got)
+	}
+}
+
 // 手动下载那条路要拿到能直接装的包：Linux 上优先 deb，别再去挑 tar.gz。
 func TestPickInstallerPrefersDeb(t *testing.T) {
 	if runtime.GOOS != "linux" {

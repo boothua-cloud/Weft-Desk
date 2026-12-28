@@ -23,11 +23,12 @@ Headscale 的桌面客户端，支持 Windows、macOS 和 Linux。内置 tsnet �
 
 | 平台 | 文件 |
 |---|---|
-| macOS（Apple 芯片 / Intel） | `weft-<版本>-macos-universal.dmg` 或 `.pkg` |
+| macOS（Apple 芯片） | `weft-<版本>-macos-arm64.dmg` 或 `.pkg` |
+| macOS（Intel） | `weft-<版本>-macos-amd64.dmg` 或 `.pkg` |
 | Windows（x64 / ARM64） | `weft-<版本>-windows-setup.exe` |
 | Linux（x64 / ARM64） | `weft-<版本>-linux-universal.run`、`.deb` 或 `.rpm` |
 
-- 每个安装包都包含两种架构，安装时自动选择。
+- macOS 按芯片分成两份（Apple 芯片装 `arm64`，Intel 装 `amd64`）；Windows 和 Linux 安装包含两种架构，安装时自动选择。
 - 安装和自动更新会先结束正在运行的旧版本，再替换文件；应用内更新完成后会自动重新打开。
 - Windows 安装到当前用户目录 `%LOCALAPPDATA%\Programs\Weft`，默认不弹 UAC。首次连接需要在「设置 → 连接」里安装一次内核助手，之后开机由计划任务启动，不再弹授权。
 - `*-update.zip` 是应用内更新用的中间文件，手动安装时不用管。
@@ -82,10 +83,10 @@ macOS 和 Windows 已在本机完整验证。Linux 的 deb / rpm 基于 Ubuntu 2
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-# macOS：构建通用包并生成 dmg / pkg / 更新 zip
-./scripts/build-mac-universal.sh
-VERSION=<版本> ./scripts/make-dmg.sh
-VERSION=<版本> ./scripts/make-pkg.sh
+# macOS：按芯片各自出 dmg / pkg / 更新 zip（arm64 给 Apple 芯片，amd64 给 Intel）
+./scripts/build-mac-arch.sh arm64
+VERSION=<版本> ARCH=arm64 ./scripts/make-dmg.sh
+VERSION=<版本> ARCH=arm64 ./scripts/make-pkg.sh
 
 # Windows
 bash scripts/fetch-wintun.sh amd64

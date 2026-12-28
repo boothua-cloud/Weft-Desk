@@ -4,7 +4,7 @@ name: build
 #   linux   → ubuntu-24.04 / ubuntu-24.04-arm 各编一份二进制，
 #             再由 linux-package 合成「两种架构一个文件」的 deb / rpm
 #   windows → windows-latest 一个 job 编两个架构，出通用的 setup.exe
-#   macos   → macos-15-intel（x64），两个架构分别编译再用 lipo 合成 universal 包
+#   macos   → macos-15-intel（x64）× 2（amd64 / arm64 两个 job），各出 dmg / pkg / 更新 zip
 #
 # 发布页只放安装包：dmg、pkg、setup.exe、run、deb、rpm。便携 zip、AppImage、tar.gz
 # 这类解压即用的形态一律不出，用户不用在七八个文件里挑。唯一的例外是
@@ -344,10 +344,19 @@ jobs:
           if-no-files-found: error
 
   macos:
-    # 用 Intel 的 macos-15-intel：macos-15 现在是 arm64，容量紧张时排 15 分钟还抢不到
-    # runner，任务会被取消（The job was not acquired by Runner of type hosted even
-    # after multiple attempts）。两个架构反正都是编译后 lipo，在 Intel 上一样出 universal；
-    # 别写 macos-latest，它现在指向 macos-26（arm64），同样卡在这条池子里
+    # Apple 芯片和 Intel 分开打，各出一个 dmg / pkg / 自动更新 zip（不再 lipo 合成 universal）。
+    # 两个都放在 Intel 的 macos-15-intel 上编：macos-15 现在是 arm64，容量紧张时
+    # 排 15 分钟还抢不到 runner 会被取消；交叉编 arm64 不依赖本机架构。
+    # 别写 macos-latest，它现在指向 macos-26（arm64），同样卡在那条池子里
+    name: macos-${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            label: Intel
+          - arch: arm64
+            label: Apple 芯片
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -382,29 +391,26 @@ jobs:
         # 背景图里印着版本号，仓库里提交的旧图会过期，按本次版本重画
         run: bash build/darwin/gen-dmg-brand.sh "$VER"
 
-      - name: 构建并合成 universal 包
-        # 两种芯片各编一份再 lipo 合起来，用户不用挑架构，自动更新也只管一个包。
-        # 具体的编法收在 scripts/build-mac-universal.sh 里，本地和 CI 用同一段：
-        # 架构参数必须是 GOARCH=（ARCH= 会被 wails3 追加的本机值顶掉），
-        # 第二次构建前要删 bin/weft（已经是 fat binary 时 go build 会报错）。
+      - name: 构建并打包（${{ matrix.label }}）
+        # 只编这一种芯片，dmg / pkg / 自动更新 zip 的文件名都带 -macos-<arch>
         run: |
           go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
-          ./scripts/build-mac-universal.sh
+          ./scripts/build-mac-arch.sh ${{ matrix.arch }}
 
-          VERSION="$VER" ./scripts/make-dmg.sh
+          VERSION="$VER" ARCH="${{ matrix.arch }}" ./scripts/make-dmg.sh
           # 带品牌欢迎页 / 完成页的 .pkg：preinstall 自动结束运行中的旧版，
           # 应用内更新也优先用它（装完自动重新拉起）
-          VERSION="$VER" bash scripts/make-pkg.sh
+          VERSION="$VER" ARCH="${{ matrix.arch }}" bash scripts/make-pkg.sh
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
-          # 不只 dmg：make-dmg.sh 还会出一个内含单个 .app 的 zip，
+          name: macos-${{ matrix.arch }}
+          # 不只 dmg：make-dmg.sh 还会出内含单个 .app 的 zip，
           # 自动更新只认那个（框架不会挂载 dmg），漏了它 mac 就没法更新。
           path: |
-            release/*.dmg
-            release/*.pkg
-            release/*-macos-universal.zip
+            release/*-macos-${{ matrix.arch }}.dmg
+            release/*-macos-${{ matrix.arch }}.pkg
+            release/*-macos-${{ matrix.arch }}.zip
           if-no-files-found: error
 
   release:
@@ -466,21 +472,23 @@ jobs:
 
           | 平台 | 文件 |
           |---|---|
-          | macOS（Apple 芯片 + Intel） | `weft-*-macos-universal.dmg`（拖进「应用程序」）<br>`weft-*-macos-universal.pkg`（双击安装，自动替换旧版） |
+          | macOS（Apple 芯片） | `weft-*-macos-arm64.dmg`（拖进「应用程序」）<br>`weft-*-macos-arm64.pkg`（双击安装，自动替换旧版） |
+          | macOS（Intel） | `weft-*-macos-amd64.dmg`（拖进「应用程序」）<br>`weft-*-macos-amd64.pkg`（双击安装，自动替换旧版） |
           | Windows（x64 与 ARM64 同一个） | `weft-*-windows-setup.exe` |
           | Linux 桌面（x64 与 ARM64 同一个） | `weft-*-linux-universal.run`（自解压安装程序）<br>`weft_*_all.deb`<br>`weft-*-linux-universal.rpm` |
           | 服务器 / 容器（x64 与 ARM64 同一个） | `weft-node_*_all.deb`<br>`weft-node-*-linux-universal.rpm` |
 
-          每个平台只有一个安装包，都是「通用包」：里面同时有 x64 和 ARM64 两份二进制，
-          装的时候按机器自动挑，不用先查自己是什么架构。代价是体积大一点。
+          Windows 和 Linux 各只有一个安装包，都是「通用包」：里面同时有 x64 和 ARM64
+          两份二进制，装的时候按机器自动挑。macOS 按芯片分成两份，Apple 芯片装
+          `arm64`，Intel 装 `amd64`，别拿错；应用内更新会按本机芯片挑对应的包。
 
           macOS 的 `.pkg` 和 Linux 的 `.run` 安装前会自动关闭正在运行的旧版云栈，再替换成新版；
           Windows 安装包在安装 / 卸载段也会先停掉旧实例。用 `.dmg` 手动拖拽时建议先退出云栈。
 
           桌面版装完从菜单启动，装好之后应用会自己检查更新，在「设置 → 关于」里
           下载新版即可：下载并校验完安装包后会自动关闭云栈、安装新版并重新打开，
-          不需要手动退出或拖拽。发布里的 `*-update.zip` / `*-macos-universal.zip` 是
-          自动更新专用的中间产物，手动安装不用管它们。
+          不需要手动退出或拖拽。发布里的 `*-update.zip` / `*-macos-arm64.zip` /
+          `*-macos-amd64.zip` 是自动更新专用的中间产物，手动安装不用管它们。
 
           ## 服务器版
 

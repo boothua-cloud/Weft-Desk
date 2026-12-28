@@ -23,11 +23,12 @@ Download the installer for your platform from the [official site](https://boothu
 
 | Platform | File |
 |---|---|
-| macOS (Apple silicon / Intel) | `weft-<version>-macos-universal.dmg` or `.pkg` |
+| macOS (Apple silicon) | `weft-<version>-macos-arm64.dmg` or `.pkg` |
+| macOS (Intel) | `weft-<version>-macos-amd64.dmg` or `.pkg` |
 | Windows (x64 / ARM64) | `weft-<version>-windows-setup.exe` |
 | Linux (x64 / ARM64) | `weft-<version>-linux-universal.run`, `.deb` or `.rpm` |
 
-- Each installer contains both architectures and picks the right one at install time.
+- macOS ships two builds: `arm64` for Apple silicon, `amd64` for Intel. Windows and Linux installers contain both architectures and pick the right one at install time.
 - Installing or auto-updating stops the running instance first, replaces the files, and reopens the app after an in-app update.
 - On Windows, the app installs per-user to `%LOCALAPPDATA%\Programs\Weft` without UAC. Install the kernel helper once under **Settings → Connection**; after that a scheduled task starts it elevated at login.
 - Files named `*-update.zip` are intermediate artifacts for the built-in updater; ignore them for manual installs.
@@ -82,10 +83,10 @@ Requires Go 1.24+, Node 20+ and [Wails v3](https://v3alpha.wails.io/).
 ```bash
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
 
-# macOS: universal build, then dmg / pkg / update zip
-./scripts/build-mac-universal.sh
-VERSION=<version> ./scripts/make-dmg.sh
-VERSION=<version> ./scripts/make-pkg.sh
+# macOS: per-architecture build, then dmg / pkg / update zip (arm64 for Apple silicon, amd64 for Intel)
+./scripts/build-mac-arch.sh arm64
+VERSION=<version> ARCH=arm64 ./scripts/make-dmg.sh
+VERSION=<version> ARCH=arm64 ./scripts/make-pkg.sh
 
 # Windows
 bash scripts/fetch-wintun.sh amd64
