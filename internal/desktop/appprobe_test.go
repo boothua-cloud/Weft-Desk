@@ -44,7 +44,8 @@ func TestAppTLSProblemHTMLEscapes(t *testing.T) {
 	if strings.Contains(html, `q="1"`) {
 		t.Error("地址里的引号没转义")
 	}
-	if !strings.Contains(html, "127.0.0.1:1234/browser?w=77&t=tok") {
+	// 地址在 <script> 里由 html/template 做 JS 转义，& 会写成 \u0026，分开验参数
+	if !strings.Contains(html, "127.0.0.1:1234/browser?w=77") || !strings.Contains(html, "t=tok") {
 		t.Errorf("说明页里的浏览器按钮没带窗口和控制端点: %s", html)
 	}
 	if !strings.Contains(html, "在浏览器中打开") {
