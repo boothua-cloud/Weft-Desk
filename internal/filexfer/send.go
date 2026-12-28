@@ -91,10 +91,16 @@ func validateFile(isDir bool, size int64) error {
 // 跨账号要走 SendCross / AwaitConsent + SendApprovedRetry。
 // onProgress 每 100ms 最多回调一次，最后一帧一定会回调。
 func Send(ctx context.Context, dial DialFunc, ip string, port int, path string, onProgress func(sent, total int64)) (int64, error) {
+	return SendKind(ctx, dial, ip, port, path, "", onProgress)
+}
+
+// SendKind 和 Send 一样，只是多带一个消息类型（text / image / 空）。
+// 老版本对端不认识 kind 参数，会当普通文件保存。
+func SendKind(ctx context.Context, dial DialFunc, ip string, port int, path, kind string, onProgress func(sent, total int64)) (int64, error) {
 	if _, err := DescribeFile(path); err != nil {
 		return 0, err
 	}
-	return sendFileOnce(ctx, dial, ip, port, path, "", -1, onProgress)
+	return sendFileOnce(ctx, dial, ip, port, path, kind, "", -1, onProgress)
 }
 
 // localFileError 是本机文件的问题，重发也没用，不该重试。
@@ -112,7 +118,7 @@ type httpStatusError struct {
 func (e *httpStatusError) Error() string { return e.msg }
 
 // sendFileOnce 发一次。rid/idx 非空且 >=0 时带上跨账号的授权编号与文件序号。
-func sendFileOnce(ctx context.Context, dial DialFunc, ip string, port int, path, rid string, idx int, onProgress func(sent, total int64)) (int64, error) {
+func sendFileOnce(ctx context.Context, dial DialFunc, ip string, port int, path, kind, rid string, idx int, onProgress func(sent, total int64)) (int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return 0, &localFileError{friendlyOpenError(err)}
@@ -127,6 +133,9 @@ func sendFileOnce(ctx context.Context, dial DialFunc, ip string, port int, path,
 	}
 
 	target := baseURL(ip, port) + "/v1/file?name=" + url.QueryEscape(filepath.Base(path))
+	if kind != "" {
+		target += "&kind=" + url.QueryEscape(kind)
+	}
 	if rid != "" {
 		target += "&rid=" + url.QueryEscape(rid) + "&idx=" + strconv.Itoa(idx)
 	}

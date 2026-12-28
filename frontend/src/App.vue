@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { Events } from '@wailsio/runtime'
-import { api, type State, type SyncRequest, type FileRequest } from './api'
+import { api, type State, type SyncRequest, type FileRequest, type ChatMsg } from './api'
 import { requestReload } from './bus'
 import { diffNetwork } from './netchange'
 import { darkMode, setTheme } from './theme'
 import Overview from './views/Overview.vue'
 import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
-import Transfer from './views/Transfer.vue'
 import Files from './views/Files.vue'
 import Audit from './views/Audit.vue'
 import TerminalView from './views/Terminal.vue'
@@ -411,8 +410,6 @@ const icons: Record<string, string> = {
   // 一块终端窗口，里面一个 > 和一条提示符
   terminal: 'M2.2 3h11.6v10H2.2zM4.6 6.2 6.8 8l-2.2 1.8M8.6 9.8h2.8',
   forwards: 'M2 5h8M8 2l3 3-3 3M14 11H6M8 8l-3 3 3 3',
-  // 两个箭头一上一下，说的是「数据来回搬」
-  sync: 'M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5',
   // 一张纸加一个向右的箭头：把文件送出去
   files: 'M3 2h6l3 3v9H3zM9 2v3h3M6.2 8.4h4M8.6 6.8l1.6 1.6-1.6 1.6',
   // 一叠记录加一个勾：查得到的都验过
@@ -425,7 +422,7 @@ const managePages = ['devices', 'routes', 'users', 'keys', 'api', 'acl']
 const hasAPIKey = computed(() => !!state.value?.hasApiKey)
 
 const nav = computed(() => {
-  // 总览是首页，不套只有一项的分组标题；日常干活的五项放「工作台」，
+  // 总览是首页，不套只有一项的分组标题；日常干活的四项放「工作台」，
   // 审计是只读记录，单独归一组，不混在工作台里。
   return [
     { label: '', items: [{ key: 'overview', label: t('隧道总览') }] },
@@ -435,7 +432,6 @@ const nav = computed(() => {
         { key: 'apps', label: t('应用管理') },
         { key: 'terminal', label: t('终端工具') },
         { key: 'forwards', label: t('端口转发') },
-        { key: 'sync', label: t('数据传输') },
         { key: 'files', label: t('文件互传') },
       ],
     },
@@ -447,8 +443,8 @@ const nav = computed(() => {
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '隧道总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
-  forwards: ['工作台', '端口转发'], sync: ['工作台', '数据传输'],
-  files: ['工作台', '文件互传'], audit: ['记录', '审计日志'],
+  forwards: ['工作台', '端口转发'], files: ['工作台', '文件互传'],
+  audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
 const fixedLayout = computed(() => ['apps', 'audit'].includes(page.value))
@@ -819,7 +815,7 @@ onMounted(async () => {
         page.value = 'audit'
       } else if (target === 'settings') {
         openSettings()
-      } else if (['overview', 'apps', 'terminal', 'forwards', 'sync', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         go(target)
       }
     })
@@ -855,13 +851,23 @@ onMounted(async () => {
       if (req?.id && !fileAsk.value) fileAsk.value = req
     })
   } catch { /* 忽略 */ }
-  // 收到文件：底部提示一句，点开是「文件互传」页。窗口没开时事件会丢，
-  // 那份文件仍然已经落到收件目录，进页面能看到
+  // 收到消息/图片/文件：底部提示一句，点开是「文件互传」页。窗口没开时事件会丢，
+  // 消息仍然已经落库，文件也已经落到收件目录，进页面能看到
   try {
-    offFileIn = Events.On('weft:file-in', (ev) => {
-      const f = (ev?.data as any)?.data ?? ev?.data
-      if (!f?.name) return
-      notify(t('{peer} 发来文件：{name}', { peer: f.peer || t('对方设备'), name: f.name }))
+    offFileIn = Events.On('weft:chat-msg', (ev) => {
+      const raw = ev?.data as any
+      const m = (raw?.data ?? raw) as ChatMsg | undefined
+      if (!m || m.dir !== 'in' || !m.id) return
+      const peer = m.peerName || m.peer || t('对方设备')
+      if (m.kind === 'text') {
+        const text = (m.text || '').replace(/\s+/g, ' ').trim()
+        const short = text.length > 24 ? text.slice(0, 24) + '…' : text
+        notify(t('{peer} 发来消息：{text}', { peer, text: short }))
+      } else if (m.kind === 'image') {
+        notify(t('{peer} 发来图片', { peer }))
+      } else {
+        notify(t('{peer} 发来文件：{name}', { peer, name: m.name || '' }))
+      }
     })
   } catch { /* 忽略 */ }
   // 对端往本机写完数据：立刻重拉一次状态，别等下一轮轮询。
@@ -1063,7 +1069,6 @@ onUnmounted(() => {
                   @navigate="go" />
         <Apps v-else-if="page === 'apps'" :key="langRev" :state="state" @notify="notify" />
         <Forwards v-else-if="page === 'forwards'" :key="langRev" :state="state" @notify="notify" />
-        <Transfer v-else-if="page === 'sync'" :key="langRev" :state="state" @notify="notify" />
         <Files v-else-if="page === 'files'" :key="langRev" @notify="notify" />
         <Audit v-else-if="page === 'audit'" :key="langRev" @notify="notify" />
         <Overview v-else :key="langRev" :state="state" @refresh="refresh" @notify="notify"

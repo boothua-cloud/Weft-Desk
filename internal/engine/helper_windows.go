@@ -298,7 +298,7 @@ func removeFirewallRules() {
 		log.Printf("[helper] 用 PowerShell 清理防火墙规则失败，改用 netsh 逐条删: %v", err)
 	}
 	// 兜底：不依赖 PowerShell，至少把固定的两个端口规则删掉
-	for _, name := range []string{"WeftInbound-ICMPv4", "WeftInbound-4160", "WeftInbound-4161", "weft.exe"} {
+	for _, name := range []string{"WeftInbound-ICMPv4", "WeftInbound-4160", "WeftInbound-4161", "WeftInbound-4162-udp", "WeftInbound-4163", "weft.exe"} {
 		_ = hiddenCommand("netsh", "advfirewall", "firewall", "delete", "rule", "name="+name).Run()
 	}
 }

@@ -514,12 +514,36 @@ type FileXfer struct {
 }
 
 // FilePeer 是文件互传能选的对端。Same 表示同一个账号，
-// 发过去直接落盘；不同账号要先在对面点同意。
+// 发过去直接落盘；不同账号要先在对面点同意。LAN 表示这台设备是从
+// 局域网广播里发现的（没走 tailnet），连过去用局域网直连。
 type FilePeer struct {
 	Name   string `json:"name"`
 	IP     string `json:"ip"`
 	Online bool   `json:"online"`
 	Same   bool   `json:"same"`
+	LAN    bool   `json:"lan,omitempty"`
+}
+
+// ChatMsg 是文件互传页会话流里的一条消息。文字、图片、文件都走这里，
+// 底层传输还是 filexfer 的文件上传：文字和图片只是多带一个类型标记。
+type ChatMsg struct {
+	ID   int64  `json:"id"`
+	At   string `json:"at"`
+	Peer string `json:"peer"` // 会话键：对端地址
+	// PeerName 是发消息时对端显示的名字，对端改了名或下线时列表还能显示
+	PeerName string `json:"peerName,omitempty"`
+	// Dir：in 收到，out 发出
+	Dir string `json:"dir"`
+	// Kind：text 文字、image 图片、file 文件、config 配置同步结果
+	Kind string `json:"kind"`
+	Text string `json:"text,omitempty"`
+	Name string `json:"name,omitempty"`
+	Size int64  `json:"size,omitempty"`
+	// Path 收到的消息是收件目录里的路径，发出的图片是原始文件路径
+	Path  string `json:"path,omitempty"`
+	OK    bool   `json:"ok"`
+	Done  bool   `json:"done"`
+	Error string `json:"error,omitempty"`
 }
 
 // FileRequestFile 是跨账号发送请求里的一个文件。
@@ -553,18 +577,24 @@ type FileProgress struct {
 	Attempt int    `json:"attempt,omitempty"`
 	// Count 是这一批总共几个文件（跨账号整批只请求一次同意）
 	Count int `json:"count,omitempty"`
+	// MsgID 是这条进度对应的会话消息编号，界面据此把进度画在对应气泡上
+	MsgID int64 `json:"msgId,omitempty"`
 }
 
 // FileXferState 是「文件互传」页一次拿全的数据。
 type FileXferState struct {
-	Enabled   bool       `json:"enabled"`
-	Listening bool       `json:"listening"`
-	Error     string     `json:"error,omitempty"`
-	Port      int        `json:"port"`
-	Inbox     string     `json:"inbox"`
-	Self      string     `json:"self"`
-	Peers     []FilePeer `json:"peers"`
-	Items     []FileXfer `json:"items"`
+	Enabled   bool `json:"enabled"`
+	Listening bool `json:"listening"`
+	// LanListening 是局域网监听（4163）有没有起来；隧道没连上时局域网仍可收
+	LanListening bool       `json:"lanListening,omitempty"`
+	Error        string     `json:"error,omitempty"`
+	Port         int        `json:"port"`
+	Inbox        string     `json:"inbox"`
+	Self         string     `json:"self"`
+	Peers        []FilePeer `json:"peers"`
+	Items        []FileXfer `json:"items"`
+	// Messages 是最近的会话消息（按时间从早到晚），界面按 Peer 分到各会话
+	Messages []ChatMsg `json:"messages"`
 	// Firewall 同 SyncInfo：只在 Windows 上有值，端口没被防火墙放行时
 	// 发文件连不上，而这边看着一切正常
 	Firewall string `json:"firewall,omitempty"`

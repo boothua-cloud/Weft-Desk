@@ -1,20 +1,20 @@
 <script setup lang="ts">
-// 数据传输：跟一台设备换数据，或者拿文件搬。
+// 会话里的「配置同步」面板：跟当前这台设备交换应用书签、端口转发、终端服务器。
 //
-// 左边三类各一行（开关决定这次搬不搬），右边是当前这一类的明细，
-// 勾哪条搬哪条。动作就三个：读取对方、推送、取回，都在顶部一行。
+// 三类各一行（开关决定这次搬不搬），右边是当前这一类的明细，勾哪条搬哪条。
+// 动作就三个：读取对方、推送、取回。结果由后端记成一条会话消息，面板只显示这句话。
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-  api, type State, type AppBookmark, type ForwardRule, type SshHost,
-  type SyncInfo, type SyncItem, type SyncPreview, type SyncLog,
+  api, type FilePeer, type AppBookmark, type ForwardRule, type SshHost,
+  type SyncInfo, type SyncItem, type SyncPreview,
 } from '../api'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../confirm'
 import { useEsc } from '../esc'
-import { t as tr, joinList, listSep, when, dateShort } from '../i18n'
+import { t as tr, when, dateShort } from '../i18n'
 
-const props = defineProps<{ state: State | null }>()
-const emit = defineEmits(['notify'])
+const props = defineProps<{ peer: FilePeer }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'notify', m: string): void }>()
 
 type ScopeID = 'apps' | 'forwards' | 'ssh'
 // 数据项在 appsync/scopes.go 里有一份对应的登记，两边名字要对上
@@ -25,13 +25,12 @@ const SCOPES: { id: ScopeID; label: string }[] = [
 ]
 
 const { confirmBox, askConfirm, closeConfirm } = useConfirm()
+const { root } = useEsc(() => emit('close'))
 
-const tab = ref<'run' | 'log'>('run')
 const info = ref<SyncInfo | null>(null)
 const apps = ref<AppBookmark[]>([])
 const forwards = ref<ForwardRule[]>([])
 const hosts = ref<SshHost[]>([])
-const logs = ref<SyncLog[]>([])
 
 // 三类默认都勾：换设备时一般是整份搬
 const scopeOn = ref<ScopeID[]>(['apps', 'forwards', 'ssh'])
@@ -39,7 +38,8 @@ const current = ref<ScopeID>('apps')
 const q = ref('')
 
 const mode = ref<'code' | 'ask'>('code')
-const target = ref('')
+// 预填会话这台设备；对方换过端口时在这里补 :端口
+const target = ref(props.peer.ip)
 const code = ref('')
 const busy = ref<'' | 'peek' | 'pull' | 'push' | 'file'>('')
 const msg = ref('')
@@ -47,14 +47,18 @@ const bad = ref(false)
 const showToken = ref(false)
 const showSelf = ref(false)
 const port = ref(4160)
-const peerMenu = ref(false)
 
 const remote = ref<SyncPreview | null>(null)
 const pickedRemote = ref<string[]>([])
 const pickedLocal = ref<string[]>([])
 
-const peers = computed(() => (props.state?.peers ?? [])
-  .filter(p => p.online && p.ip && p.ip !== props.state?.selfIP))
+// 配置同步只走 tailnet：局域网设备没有 100.x 地址，连不到它的同步端口
+const canSync = computed(() => !!props.peer.online && !props.peer.lan)
+const availNote = computed(() => {
+  if (props.peer.lan) return tr('配置同步走 tailnet，局域网设备用不了')
+  if (!props.peer.online) return tr('这台设备不在线，配置同步用不了')
+  return ''
+})
 
 // 键的算法要跟后端一致：地址小写、端口默认 22，否则勾中的条目到后端对不上
 function sshAddr(h: SshHost) {
@@ -151,27 +155,17 @@ function say(text: string, isBad = false) {
   bad.value = isBad
 }
 
-async function load() {
-  try {
-    const [list, fw, si, h] = await Promise.all([
-      api.apps(), api.forwards(), api.syncInfo(), api.sshHosts(),
-    ])
-    apps.value = list
-    forwards.value = fw.rules ?? []
-    info.value = si
-    hosts.value = h ?? []
-    port.value = si.port || 4160
-    pickedLocal.value = localItems.value.map(i => i.key)
-  } catch (err: any) {
-    say(tr('读不到本机数据：') + (err?.message ?? err), true)
-  }
-}
-
-// 本机监听要等隧道连上才起来；页面打开时读的那一次会停在「还没连上」，
-// 连上后必须重读。监听刚起步的几秒里没就绪就隔一会再问，别让状态一直旧着。
+// 本机监听要等隧道连上才起来；面板打开时读的那一次会停在「还没连上」，
+// 监听刚起步的几秒里没就绪就隔一会再问，别让状态一直旧着。
 let infoTimer: ReturnType<typeof setTimeout> | undefined
 let infoTries = 0
 let infoLoading = false
+function maybeRetry(si: SyncInfo | null) {
+  if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
+  if (!si || !si.enabled || si.listening || si.firewall || infoTries >= 12) return
+  infoTries++
+  infoTimer = setTimeout(() => { void refreshInfo() }, 1500)
+}
 async function refreshInfo() {
   if (infoLoading) return
   infoLoading = true
@@ -184,35 +178,28 @@ async function refreshInfo() {
   } finally {
     infoLoading = false
   }
-  if (!si) return
-  if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
-  const waiting = si.enabled && !!props.state?.connected && !si.listening && !si.firewall
-  if (waiting && infoTries < 12) {
-    infoTries++
-    infoTimer = setTimeout(() => { void refreshInfo() }, 1500)
-  }
+  maybeRetry(si)
 }
-// 用字符串做键：状态每 3 秒整个换新，数组每次都是新引用，会白白每 3 秒读一次
-watch(
-  () => `${props.state?.connected ? 1 : 0}|${props.state?.selfIP ?? ''}`,
-  () => {
-    if (infoTimer) { clearTimeout(infoTimer); infoTimer = undefined }
-    infoTries = 0
-    void refreshInfo()
-  },
-)
 
-async function loadLog() {
+async function load() {
   try {
-    logs.value = await api.syncLog()
+    const [list, fw, si, h] = await Promise.all([
+      api.apps(), api.forwards(), api.syncInfo(), api.sshHosts(),
+    ])
+    apps.value = list
+    forwards.value = fw.rules ?? []
+    info.value = si
+    hosts.value = h ?? []
+    port.value = si.port || 4160
+    pickedLocal.value = localItems.value.map(i => i.key)
+    maybeRetry(si)
   } catch (err: any) {
-    emit('notify', tr('读不到传输记录：') + (err?.message ?? err))
+    say(tr('读不到本机数据：') + (err?.message ?? err), true)
   }
 }
 
-onMounted(() => { load(); loadLog() })
+onMounted(() => { void load() })
 onUnmounted(() => { if (infoTimer) clearTimeout(infoTimer) })
-watch(tab, (t) => { if (t === 'log') loadLog() })
 
 function toggleScope(id: ScopeID) {
   scopeOn.value = has(id)
@@ -301,10 +288,8 @@ async function pull() {
     remote.value = null
     pickedRemote.value = []
     say(result(r, tr('取回')))
-    loadLog()
   } catch (err: any) {
     say(tr('取回失败：') + (err?.message ?? err), true)
-    loadLog()
   } finally { busy.value = '' }
 }
 
@@ -322,13 +307,10 @@ async function push() {
     say(result(r, tr('推送')))
   } catch (err: any) {
     say(tr('推送失败：') + (err?.message ?? err), true)
-  } finally {
-    busy.value = ''
-    loadLog()
-  }
+  } finally { busy.value = '' }
 }
 
-// 一行说完：完成：应用书签 +3 改 1 · 端口转发 +1
+// 一行说完：取回完成：应用书签 +3 改 1 · 端口转发 +1
 function result(r: { added: number; updated: number; scopes?: { scope: string; added: number; updated: number }[] }, verb: string) {
   const parts: string[] = []
   for (const s of r.scopes ?? []) {
@@ -342,10 +324,64 @@ function result(r: { added: number; updated: number; scopes?: { scope: string; a
   return parts.length ? tr('{verb}完成：', { verb }) + parts.join(' · ') : tr('{verb}完成：两边一致', { verb })
 }
 
-// ---------- 文件 ----------
+// ---------- 本机 ----------
+
+async function toggleEnabled() {
+  const next = !(info.value?.enabled ?? false)
+  try {
+    info.value = await api.setSync(next, port.value || 4160)
+    await load()
+  } catch (err: any) {
+    emit('notify', tr('设置失败：') + (err?.message ?? err))
+  }
+}
+
+async function savePort() {
+  if (!info.value?.enabled) return
+  const p = Number(port.value)
+  if (!p || p < 1024 || p > 65535) {
+    port.value = info.value.port
+    emit('notify', tr('端口要在 1024–65535 之间'))
+    return
+  }
+  try {
+    info.value = await api.setSync(true, p)
+    emit('notify', tr('端口改成 ') + p)
+  } catch (err: any) {
+    emit('notify', tr('换端口失败：') + (err?.message ?? err))
+  }
+}
+
+async function copyToken() {
+  const t = info.value?.token ?? ''
+  if (!t) return
+  try {
+    await api.clipboardWrite(t)
+    emit('notify', tr('同步码已复制'))
+  } catch {
+    showToken.value = true
+  }
+}
+
+function rotateToken() {
+  askConfirm({
+    title: tr('换一个同步码？'),
+    desc: tr('已经配好的设备要重新输新码。'),
+    ok: tr('换'),
+    tone: 'primary',
+    action: async () => {
+      try {
+        info.value = await api.rotateSyncToken()
+        emit('notify', tr('同步码已更换'))
+      } catch (err: any) { emit('notify', tr('更换失败：') + (err?.message ?? err)) }
+    },
+  })
+}
+
+// ---------- 文件导出 / 导入 ----------
 //
 // 导出要设密码，导入要输密码，共用一个弹框。文件里有私钥和保存的
-// 密码，明文写出去等于把机器送人。
+// 密码，明文写出去等于把机器送人。不联网也能用，跟选中的设备无关。
 
 type PwMode = '' | 'export' | 'import'
 const pwMode = ref<PwMode>('')
@@ -441,10 +477,8 @@ async function runImport() {
     if (r.needPassword) { impErr.value = tr('密码不对，或者文件被改过'); return }
     impDone.value = r.result ?? r
     await load()
-    loadLog()
   } catch (err: any) {
     impErr.value = tr('导入失败：') + (err?.message ?? err)
-    loadLog()
   } finally { impBusy.value = false }
 }
 
@@ -486,7 +520,7 @@ async function submitPw() {
       const path = await api.exportConfig(scopeOn.value, pickedKeys(), pw1.value)
       pwMode.value = ''
       if (!path) return
-      say(tr('已导出到 {path}，对方导入时要输这个密码', { path }))
+      emit('notify', tr('已导出到 {path}，对方导入时要输这个密码', { path }))
     } catch (err: any) {
       pwErr.value = tr('导出失败：') + (err?.message ?? err)
     } finally { busy.value = '' }
@@ -507,289 +541,160 @@ async function submitPw() {
     pwErr.value = err?.message ?? String(err)
   } finally { busy.value = '' }
 }
-
-// ---------- 本机 ----------
-
-async function toggleEnabled() {
-  const next = !(info.value?.enabled ?? false)
-  try {
-    info.value = await api.setSync(next, port.value || 4160)
-    await load()
-  } catch (err: any) {
-    emit('notify', tr('设置失败：') + (err?.message ?? err))
-  }
-}
-
-async function savePort() {
-  if (!info.value?.enabled) return
-  const p = Number(port.value)
-  if (!p || p < 1024 || p > 65535) {
-    port.value = info.value.port
-    emit('notify', tr('端口要在 1024–65535 之间'))
-    return
-  }
-  try {
-    info.value = await api.setSync(true, p)
-    emit('notify', tr('端口改成 ') + p)
-  } catch (err: any) {
-    emit('notify', tr('换端口失败：') + (err?.message ?? err))
-  }
-}
-
-async function copyToken() {
-  const t = info.value?.token ?? ''
-  if (!t) return
-  try {
-    await api.clipboardWrite(t)
-    emit('notify', tr('同步码已复制'))
-  } catch {
-    showToken.value = true
-  }
-}
-
-function rotateToken() {
-  askConfirm({
-    title: tr('换一个同步码？'),
-    desc: tr('已经配好的设备要重新输新码。'),
-    ok: tr('换'),
-    tone: 'primary',
-    action: async () => {
-      try {
-        info.value = await api.rotateSyncToken()
-        emit('notify', tr('同步码已更换'))
-      } catch (err: any) { emit('notify', tr('更换失败：') + (err?.message ?? err)) }
-    },
-  })
-}
-
-// ---------- 记录 ----------
-
-const DIR_LABEL: Record<string, string> = {
-  pull: tr('取回'), push: tr('推送'), in: tr('写入'), export: tr('导出'), import: tr('导入'),
-}
-
-const fmtWhen = when
-
-function logScopes(l: SyncLog) {
-  const list = (l.scopes ?? []).map(id => SCOPES.find(s => s.id === id)?.label ?? id)
-  return list.length ? joinList(list) : tr('全部')
-}
-
-function logSummary(l: SyncLog) {
-  if (!l.ok) return ''
-  // 导出没有新增/更新的说法，只说写了多少条
-  if (l.dir === 'export') return l.added ? tr('{added} 条', { added: l.added }) : ''
-  const bits: string[] = []
-  if (l.added) bits.push(`+${l.added}`)
-  if (l.updated) bits.push(tr('改 {updated}', { updated: l.updated }))
-  if (!bits.length) return l.skipped ? tr('一致，跳过 {skipped}', { skipped: l.skipped }) : tr('一致')
-  return bits.join(listSep()) + (l.skipped ? tr('，跳过 {skipped}', { skipped: l.skipped }) : '')
-}
-
-function clearLog() {
-  askConfirm({
-    title: tr('清空传输记录？'),
-    desc: tr('只删这份列表，两台设备上的数据不动。'),
-    ok: tr('清空'),
-    tone: 'danger',
-    action: async () => {
-      try {
-        await api.clearSyncLog()
-        logs.value = []
-        emit('notify', tr('记录已清空'))
-      } catch (err: any) { emit('notify', tr('清空失败：') + (err?.message ?? err)) }
-    },
-  })
-}
 </script>
 
 <template>
-  <div class="tp">
-    <div class="tabs">
-      <button class="tab" :class="{ active: tab === 'run' }" @click="tab = 'run'">{{ tr('传输') }}</button>
-      <button class="tab" :class="{ active: tab === 'log' }" @click="tab = 'log'">
-        {{ tr('记录') }}<span v-if="logs.length" class="tab-num">{{ logs.length }}</span>
-      </button>
+  <div ref="root" data-esc class="modal-mask" @click.self="emit('close')">
+    <div class="modal sp-panel">
+      <div class="sp-head">
+        <div class="sp-title">
+          <b>{{ tr('配置同步') }}</b>
+          <small>{{ tr('与 {name} 交换应用书签、端口转发、终端服务器', { name: peer.name || peer.ip }) }}</small>
+        </div>
+        <button class="sp-x" :title="tr('关闭')" @click="emit('close')">✕</button>
+      </div>
+
+      <div class="sp-body">
+        <div class="conn">
+          <div class="conn-row devbar">
+            <span class="conn-tag">{{ tr('对方') }}</span>
+            <div class="dev">
+              <span class="dot" :class="canSync ? 'ok' : 'off'"></span>
+              <input v-model="target" class="devip mono" :placeholder="tr('对方地址，换过端口就写 100.x:4160')" spellcheck="false" />
+            </div>
+
+            <div class="seg">
+              <button :class="{ on: mode === 'code' }" @click="mode = 'code'">{{ tr('同步码') }}</button>
+              <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">{{ tr('对方确认') }}</button>
+            </div>
+
+            <input v-if="mode === 'code'" class="input mono code" v-model="code" :placeholder="tr('同步码')" spellcheck="false" />
+            <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
+          </div>
+
+          <div class="conn-row self">
+            <span class="conn-tag">{{ tr('本机') }}</span>
+            <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
+            <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
+            <template v-if="info?.enabled">
+              <span class="selfsep"></span>
+              <span class="faint">{{ tr('同步码') }}</span>
+              <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
+                      @click="showToken = !showToken">{{ tokenShown }}</button>
+              <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
+              <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
+            </template>
+            <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
+          </div>
+
+          <div v-if="showSelf && info?.enabled" class="selfmore">
+            <span class="faint">{{ tr('端口') }}</span>
+            <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
+            <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
+          </div>
+        </div>
+
+        <p v-if="!canSync" class="msg bad">{{ availNote }}</p>
+        <p v-if="msg" class="msg" :class="{ bad }">{{ msg }}</p>
+
+        <div class="split">
+          <!-- 左：三类 -->
+          <div class="cats">
+            <div v-for="s in SCOPES" :key="s.id" class="cat"
+                 :class="{ off: !has(s.id), current: current === s.id }"
+                 @click="current = s.id">
+              <span class="ico" :class="'i-' + s.id">
+                <svg v-if="s.id === 'apps'" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" /></svg>
+                <svg v-else-if="s.id === 'forwards'" viewBox="0 0 24 24"><path d="M4 8h13M17 8l-3-3M17 8l-3 3M20 16H7M7 16l3-3M7 16l3 3" /></svg>
+                <svg v-else viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l2.5 2.5L7 15M12 15h4" /></svg>
+              </span>
+              <span class="cattxt">
+                <b>{{ s.label }}</b>
+                <small>{{ tr('{n} 条', { n: countOf(s.id) }) }}<template v-if="lastChange(s.id)">{{ tr(' · 改于 {at}', { at: lastChange(s.id) }) }}</template></small>
+              </span>
+              <span class="pair">
+                <b>{{ countOf(s.id) }}</b>
+                <small>{{ tr('本机') }}</small>
+              </span>
+              <span class="pair">
+                <b :class="{ none: !remote }">{{ remote ? remoteOf(s.id).length : '—' }}</b>
+                <small>{{ tr('对方') }}</small>
+              </span>
+              <button class="switch" :class="{ on: has(s.id) }" @click.stop="toggleScope(s.id)"></button>
+            </div>
+
+            <div class="catsfoot">
+              <button class="mini" :disabled="busy === 'file'" @click="exportFile">{{ tr('导出配置') }}</button>
+              <span class="sep"></span>
+              <button class="mini" :disabled="busy === 'file'" @click="importFile">{{ tr('导入配置') }}</button>
+              <span class="foot-note">{{ tr('不联网，文件加密') }}</span>
+            </div>
+          </div>
+
+          <!-- 右：当前这一类的明细 -->
+          <div class="tf-drawer">
+            <div class="drhead">
+              <div class="drrow">
+                <b>{{ currentLabel }}</b>
+                <small>{{ tr('本机 {n}', { n: countOf(current) }) }}<template v-if="remote">{{ tr(' · 对方 {n}', { n: remoteOf(current).length }) }}</template></small>
+                <button v-if="has(current)" class="mini drall" @click="pickAll">{{ allPicked ? tr('全不选') : tr('全选') }}</button>
+              </div>
+              <div class="drsearch">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5 21 21" /></svg>
+                <input v-model="q" :placeholder="tr('搜索名称或地址')" spellcheck="false" />
+              </div>
+            </div>
+
+            <div class="drbody" :class="{ off: !has(current) }">
+              <div v-if="!has(current)" class="drnote">{{ tr('这一类本次不参与搬运。') }}</div>
+              <template v-if="drawerLocal.length">
+                <div class="drsec">{{ tr('本机') }}</div>
+                <div v-for="i in drawerLocal" :key="i.key" class="dritem"
+                     :class="{ sel: isPickedLocal(i.key) }" @click="togglePickLocal(i.key)">
+                  <span class="ck" :class="{ on: isPickedLocal(i.key) }">✓</span>
+                  <span class="drtxt">
+                    <b>{{ i.name || i.sub }}</b>
+                    <small class="mono">{{ i.sub }}</small>
+                  </span>
+                </div>
+              </template>
+              <div v-else-if="!q" class="drnote">{{ tr('本机还没有这一类数据。') }}</div>
+              <div v-else class="drnote">{{ tr('没找到匹配的条目。') }}</div>
+
+              <template v-if="remote && drawerRemote.length">
+                <div class="drsec">{{ tr('对方') }}</div>
+                <div v-for="i in drawerRemote" :key="i.key" class="dritem"
+                     :class="{ sel: isPickedRemote(i.key) }" @click="togglePickRemote(i.key)">
+                  <span class="ck" :class="{ on: isPickedRemote(i.key) }">✓</span>
+                  <span class="drtxt">
+                    <b>{{ i.name || i.sub }}</b>
+                    <small class="mono">{{ i.sub }}</small>
+                  </span>
+                </div>
+              </template>
+            </div>
+
+            <div class="drfoot">{{ pickedNum }}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="sp-foot">
+        <span class="sp-hint">{{ tr('同步结果会作为消息留在会话里') }}</span>
+        <button class="btn sm ghost" :disabled="!!busy || !canSync" @click="peek">
+          <span v-if="busy === 'peek'" class="spinner"></span>
+          {{ busy === 'peek' ? (mode === 'ask' ? tr('等确认') : tr('读取中')) : tr('读取对方') }}
+        </button>
+        <button class="btn sm" :disabled="!!busy || !canSync" @click="push">
+          <span v-if="busy === 'push'" class="spinner"></span>
+          {{ busy === 'push' ? (mode === 'ask' ? tr('等确认') : tr('推送中')) : tr('推送') }}
+        </button>
+        <button class="btn sm primary" :disabled="!!busy || !canSync" @click="pull">
+          <span v-if="busy === 'pull'" class="spinner"></span>
+          {{ busy === 'pull' ? (mode === 'ask' ? tr('等确认') : tr('取回中')) : tr('取回') }}
+        </button>
+      </div>
     </div>
-
-    <template v-if="tab === 'run'">
-      <!-- 连接区：上行填对方、下行是本机，两个方向放在一张卡里 -->
-      <div class="conn">
-        <div class="conn-row devbar">
-          <span class="conn-tag">{{ tr('对方') }}</span>
-          <div class="dev">
-            <span class="dot" :class="target ? 'ok' : 'off'"></span>
-            <input v-model="target" class="devip mono" :placeholder="tr('对方地址，换过端口就写 100.x:4160')" spellcheck="false" />
-            <button v-if="peers.length" class="devcaret" :title="tr('在线设备')" @click="peerMenu = !peerMenu">▾</button>
-            <div v-if="peerMenu" class="peermenu">
-              <button v-for="p in peers" :key="p.ip" class="peeritem" @click="target = p.ip; peerMenu = false">
-                <span>{{ p.name || p.ip }}</span>
-                <small>{{ p.ip }}</small>
-              </button>
-            </div>
-          </div>
-
-          <div class="seg">
-            <button :class="{ on: mode === 'code' }" @click="mode = 'code'">{{ tr('同步码') }}</button>
-            <button :class="{ on: mode === 'ask' }" @click="mode = 'ask'">{{ tr('对方确认') }}</button>
-          </div>
-
-          <input v-if="mode === 'code'" class="input mono code" v-model="code" :placeholder="tr('同步码')" spellcheck="false" />
-          <span v-else class="seghint">{{ tr('对方会收到一次确认') }}</span>
-
-          <button class="btn sm ghost" :disabled="!!busy" @click="peek">
-            <span v-if="busy === 'peek'" class="spinner"></span>
-            {{ busy === 'peek' ? (mode === 'ask' ? tr('等确认') : tr('读取中')) : tr('读取对方') }}
-          </button>
-          <button class="btn sm" :disabled="!!busy" @click="push">
-            <span v-if="busy === 'push'" class="spinner"></span>
-            {{ busy === 'push' ? (mode === 'ask' ? tr('等确认') : tr('推送中')) : tr('推送') }}
-          </button>
-          <button class="btn sm primary" :disabled="!!busy" @click="pull">
-            <span v-if="busy === 'pull'" class="spinner"></span>
-            {{ busy === 'pull' ? (mode === 'ask' ? tr('等确认') : tr('取回中')) : tr('取回') }}
-          </button>
-        </div>
-
-        <div class="conn-row self">
-          <span class="conn-tag">{{ tr('本机') }}</span>
-          <span class="dot" :class="info?.enabled ? (info?.listening && !info?.firewall ? 'ok' : 'warn') : 'off'"></span>
-          <button class="selfst" @click="showSelf = !showSelf">{{ statusText }}</button>
-          <template v-if="info?.enabled">
-            <span class="selfsep"></span>
-            <span class="faint">{{ tr('同步码') }}</span>
-            <button class="tk" :title="showToken ? tr('点击隐藏') : tr('点击显示')"
-                    @click="showToken = !showToken">{{ tokenShown }}</button>
-            <button class="mini" :disabled="!info?.token" @click="copyToken">{{ tr('复制') }}</button>
-            <button class="mini" @click="rotateToken">{{ tr('换一个') }}</button>
-          </template>
-          <button class="switch selfsw" :class="{ on: info?.enabled }" @click="toggleEnabled"></button>
-        </div>
-
-        <div v-if="showSelf && info?.enabled" class="selfmore">
-          <span class="faint">{{ tr('端口') }}</span>
-          <input class="input mono portnum" type="number" v-model.number="port" @change="savePort" />
-          <span class="faint">{{ info.firewall || info.error || (info.listening ? tr('对方按这个端口连过来') : tr('隧道连上后才开放')) }}</span>
-        </div>
-      </div>
-
-      <p v-if="msg" class="msg" :class="{ bad }">{{ msg }}</p>
-
-      <div class="split">
-        <!-- 左：三类 -->
-        <div class="cats">
-          <div v-for="s in SCOPES" :key="s.id" class="cat"
-               :class="{ off: !has(s.id), current: current === s.id }"
-               @click="current = s.id">
-            <span class="ico" :class="'i-' + s.id">
-              <svg v-if="s.id === 'apps'" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4z" /></svg>
-              <svg v-else-if="s.id === 'forwards'" viewBox="0 0 24 24"><path d="M4 8h13M17 8l-3-3M17 8l-3 3M20 16H7M7 16l3-3M7 16l3 3" /></svg>
-              <svg v-else viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 10l2.5 2.5L7 15M12 15h4" /></svg>
-            </span>
-            <span class="cattxt">
-              <b>{{ s.label }}</b>
-              <small>{{ tr('{n} 条', { n: countOf(s.id) }) }}<template v-if="lastChange(s.id)">{{ tr(' · 改于 {at}', { at: lastChange(s.id) }) }}</template></small>
-            </span>
-            <span class="pair">
-              <b>{{ countOf(s.id) }}</b>
-              <small>{{ tr('本机') }}</small>
-            </span>
-            <span class="pair">
-              <b :class="{ none: !remote }">{{ remote ? remoteOf(s.id).length : '—' }}</b>
-              <small>{{ tr('对方') }}</small>
-            </span>
-            <button class="switch" :class="{ on: has(s.id) }" @click.stop="toggleScope(s.id)"></button>
-          </div>
-
-          <div class="catsfoot">
-            <button class="mini" :disabled="busy === 'file'" @click="exportFile">{{ tr('导出配置') }}</button>
-            <span class="sep"></span>
-            <button class="mini" :disabled="busy === 'file'" @click="importFile">{{ tr('导入配置') }}</button>
-            <span class="foot-note">{{ tr('不联网，文件加密') }}</span>
-          </div>
-        </div>
-
-        <!-- 右：当前这一类的明细 -->
-        <div class="tf-drawer">
-          <div class="drhead">
-            <div class="drrow">
-              <b>{{ currentLabel }}</b>
-              <small>{{ tr('本机 {n}', { n: countOf(current) }) }}<template v-if="remote">{{ tr(' · 对方 {n}', { n: remoteOf(current).length }) }}</template></small>
-              <button v-if="has(current)" class="mini drall" @click="pickAll">{{ allPicked ? tr('全不选') : tr('全选') }}</button>
-            </div>
-            <div class="drsearch">
-              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="M16.5 16.5 21 21" /></svg>
-              <input v-model="q" :placeholder="tr('搜索名称或地址')" spellcheck="false" />
-            </div>
-          </div>
-
-          <div class="drbody" :class="{ off: !has(current) }">
-            <div v-if="!has(current)" class="drnote">{{ tr('这一类本次不参与搬运。') }}</div>
-            <template v-if="drawerLocal.length">
-              <div class="drsec">{{ tr('本机') }}</div>
-              <div v-for="i in drawerLocal" :key="i.key" class="dritem"
-                   :class="{ sel: isPickedLocal(i.key) }" @click="togglePickLocal(i.key)">
-                <span class="ck" :class="{ on: isPickedLocal(i.key) }">✓</span>
-                <span class="drtxt">
-                  <b>{{ i.name || i.sub }}</b>
-                  <small class="mono">{{ i.sub }}</small>
-                </span>
-              </div>
-            </template>
-            <div v-else-if="!q" class="drnote">{{ tr('本机还没有这一类数据。') }}</div>
-            <div v-else class="drnote">{{ tr('没找到匹配的条目。') }}</div>
-
-            <template v-if="remote && drawerRemote.length">
-              <div class="drsec">{{ tr('对方') }}</div>
-              <div v-for="i in drawerRemote" :key="i.key" class="dritem"
-                   :class="{ sel: isPickedRemote(i.key) }" @click="togglePickRemote(i.key)">
-                <span class="ck" :class="{ on: isPickedRemote(i.key) }">✓</span>
-                <span class="drtxt">
-                  <b>{{ i.name || i.sub }}</b>
-                  <small class="mono">{{ i.sub }}</small>
-                </span>
-              </div>
-            </template>
-          </div>
-
-          <div class="drfoot">{{ pickedNum }}</div>
-        </div>
-      </div>
-    </template>
-
-    <!-- 记录 -->
-    <template v-else>
-      <div class="logbar">
-        <span class="faint">{{ logs.length ? tr('{n} 次', { n: logs.length }) : '' }}</span>
-        <button class="btn sm ghost" :disabled="!logs.length" style="margin-left:auto" @click="clearLog">{{ tr('清空') }}</button>
-      </div>
-
-      <div class="card tf-list">
-        <div class="line head log">
-          <span>{{ tr('时间') }}</span>
-          <span>{{ tr('方向') }}</span>
-          <span>{{ tr('对方') }}</span>
-          <span>{{ tr('内容') }}</span>
-          <span class="num">{{ tr('结果') }}</span>
-        </div>
-        <div v-for="l in logs" :key="l.id" class="logwrap">
-          <div class="line log">
-            <span class="mono time">{{ fmtWhen(l.at) }}</span>
-            <span class="dir" :class="[l.dir, { bad: !l.ok }]">{{ DIR_LABEL[l.dir] ?? l.dir }}</span>
-            <span class="peer">{{ l.peer || '—' }}</span>
-            <span class="what">{{ logScopes(l) }}<em v-if="l.ok">{{ logSummary(l) }}</em></span>
-            <span class="num">
-              <span class="tag" :class="l.ok ? 'green' : 'red'">{{ l.ok ? tr('成功') : tr('失败') }}</span>
-            </span>
-          </div>
-          <div v-if="!l.ok && l.error" class="line log err">
-            <span></span><span></span><span></span>
-            <span class="errtext">{{ l.error }}</span><span></span>
-          </div>
-        </div>
-        <div v-if="!logs.length" class="drempty">{{ tr('还没有传输记录') }}</div>
-      </div>
-    </template>
 
     <ConfirmDialog v-if="confirmBox" v-bind="confirmBox" @close="closeConfirm" />
 
@@ -825,7 +730,7 @@ function clearLog() {
           <b class="imp-title">{{ tr('导入预览') }}</b>
           <p class="imp-sub">
             <span>{{ imp.preview.host || tr('不知道从哪台导出') }}</span>
-            <span v-if="imp.preview.exported">{{ tr(' · {at} 导出', { at: fmtWhen(imp.preview.exported) }) }}</span>
+            <span v-if="imp.preview.exported">{{ tr(' · {at} 导出', { at: when(imp.preview.exported) }) }}</span>
             <span>{{ tr(' · 共 {n} 条', { n: impItems.length }) }}</span>
           </p>
           <div class="imp-body">
@@ -873,15 +778,34 @@ function clearLog() {
 </template>
 
 <style scoped>
-.tp { display: flex; flex-direction: column; gap: 11px; max-width: 1120px; padding-bottom: 8px; }
-.tabs { margin-bottom: 1px; }
-.tab-num {
-  display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px;
-  background: var(--surface-3); color: var(--muted);
-  font-size: 10px; line-height: 15px; font-variant-numeric: tabular-nums;
+.sp-panel {
+  width: min(900px, 100%);
+  max-height: 88vh;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text);
+}
+.sp-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 16px 22px 12px; border-bottom: 1px solid var(--line-soft);
+}
+.sp-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sp-title b { font-size: 14px; font-weight: 600; }
+.sp-title small { font-size: 11px; color: var(--muted); }
+.sp-x {
+  flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px;
+  background: none; color: var(--faint); font-size: 12px; cursor: pointer;
+}
+.sp-x:hover { background: var(--surface-3); color: var(--text); }
+
+.sp-body {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 11px;
+  padding: 14px 22px 16px;
 }
 
-/* ---- 连接区：上行对方，下行本机 ---- */
 .conn {
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
@@ -892,12 +816,11 @@ function clearLog() {
   flex: none; width: 30px; font-size: 10.5px; color: var(--faint);
   letter-spacing: .02em; user-select: none;
 }
-/* 对方地址与授权 */
-.devbar { display: flex; align-items: center; gap: 7px; }
+.devbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .dev {
   position: relative; display: flex; align-items: center; gap: 8px;
-  flex: 1 1 200px; min-width: 150px;
-  height: 36px; padding: 0 10px;
+  flex: 1 1 180px; min-width: 140px;
+  height: 34px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
 }
 .dev .dot { flex: none; }
@@ -906,43 +829,24 @@ function clearLog() {
   color: var(--text); font-family: var(--mono); font-size: 12px;
 }
 .devip::placeholder { color: var(--faint); font-family: inherit; }
-.devcaret {
-  flex: none; width: 22px; height: 24px; border: 0; border-radius: 5px;
-  background: none; color: var(--faint); font-size: 10px; cursor: pointer;
-}
-.devcaret:hover { background: var(--surface-3); color: var(--text); }
-.peermenu {
-  position: absolute; z-index: 30; top: 38px; left: 0; right: 0;
-  padding: 4px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 9px; box-shadow: 0 12px 30px rgba(16, 24, 40, .13); max-height: 220px; overflow: auto;
-}
-.peeritem {
-  display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px;
-  border: 0; border-radius: 6px; background: none; color: var(--text);
-  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
-}
-.peeritem:hover { background: var(--surface-2); }
-.peeritem small { margin-left: auto; color: var(--faint); font-family: var(--mono); font-size: 10.5px; }
 
 .seg {
-  display: flex; align-items: center; flex: none; height: 36px; padding: 2px; gap: 2px;
+  display: flex; align-items: center; flex: none; height: 34px; padding: 2px; gap: 2px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
 }
 .seg button {
-  height: 30px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
+  height: 28px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
   color: var(--faint); font: inherit; font-size: 11.5px; cursor: pointer;
 }
 .seg button:hover { color: var(--text); }
 .seg button.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-.code { width: 176px; flex: none; }
+.code { width: 170px; flex: none; height: 34px; }
 .seghint { flex: none; font-size: 11px; color: var(--faint); }
-.devbar .btn:last-child { margin-left: auto; }
 
 .msg { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .msg.bad { color: var(--danger); }
 
-/* ---- 左清单 + 右明细 ---- */
-.split { display: grid; grid-template-columns: minmax(0, 1fr) 322px; gap: 12px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 322px; gap: 12px; align-items: stretch; }
 
 .cats {
   display: flex; flex-direction: column;
@@ -986,7 +890,7 @@ function clearLog() {
 .mini:disabled { color: var(--faint); cursor: default; text-decoration: none; }
 
 .tf-drawer {
-  display: flex; flex-direction: column; min-width: 0; max-height: 468px;
+  display: flex; flex-direction: column; min-width: 0; max-height: 330px;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   box-shadow: 0 1px 2px rgba(15, 23, 42, .04); overflow: hidden;
 }
@@ -1031,7 +935,6 @@ function clearLog() {
   background: var(--surface-2); font-size: 11px; color: var(--muted);
 }
 
-/* ---- 本机（连接区第二行） ---- */
 .self { font-size: 11.5px; }
 .selfst { border: 0; background: none; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
 .selfst:hover { color: var(--text); }
@@ -1048,30 +951,12 @@ function clearLog() {
 }
 .portnum { width: 76px; height: 26px; font-size: 11px; }
 
-/* ---- 记录 ---- */
-.logbar { display: flex; align-items: center; }
-.tf-list { padding: 4px 0; }
-.line { display: grid; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; }
-.line.head { height: 30px; font-size: 10.5px; color: var(--faint); border-bottom: 1px solid var(--line-soft); }
-.line.log { grid-template-columns: 92px 44px 130px 1fr 52px; height: 40px; }
-.line.log .time { color: var(--faint); font-size: 10.5px; }
-.line.log .peer { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line.log .what { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.line.log .what em { font-style: normal; color: var(--faint); margin-left: 8px; }
-.num { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.logwrap + .logwrap { border-top: 1px solid var(--line-soft); }
-.dir {
-  justify-self: start; padding: 1px 6px; border-radius: 5px;
-  background: var(--surface-2); border: 1px solid var(--line);
-  color: var(--muted); font-size: 10px;
+.sp-foot {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  padding: 12px 22px; border-top: 1px solid var(--line);
+  background: var(--surface-2);
 }
-.dir.pull { color: var(--brand); border-color: var(--brand-line); background: var(--brand-soft); }
-.dir.in, .dir.import { color: var(--info); border-color: color-mix(in srgb, var(--info) 24%, transparent); background: var(--info-soft); }
-.dir.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 26%, transparent); background: var(--danger-soft); }
-.line.log.err { height: auto; padding-bottom: 10px; align-items: start; }
-.errtext { grid-column: 4 / 5; font-size: 11px; color: var(--danger); line-height: 1.6; word-break: break-word; }
-.tag { margin: 0; font-size: 10px; padding: 1px 7px; }
-.drempty { padding: 20px 14px; font-size: 11px; color: var(--faint); }
+.sp-hint { flex: 1; min-width: 0; font-size: 10.5px; color: var(--faint); }
 
 .pw-modal { width: min(420px, 100%); padding: 22px 24px; }
 .pw-title { display: block; font-size: 13.5px; }
@@ -1116,17 +1001,14 @@ function clearLog() {
 .imp-same { color: var(--muted); font-size: 11.5px; }
 .imp-res small { margin-left: auto; font-size: 10.5px; color: var(--faint); }
 
-@media (max-width: 1040px) {
+@media (max-width: 820px) {
   .split { grid-template-columns: minmax(0, 1fr); }
-  .tf-drawer { max-height: 300px; }
+  .tf-drawer { max-height: 260px; }
 }
-@media (max-width: 960px) {
-  .conn-row { flex-wrap: wrap; }
-  .dev { flex: 1 1 calc(100% - 44px); }
-  .code { flex: 1 1 140px; width: auto; }
-  .devbar .btn:last-child { margin-left: 0; }
-  .line.log { grid-template-columns: 92px 44px 1fr 52px; }
-  .line.log .what { display: none; }
-  .line.head.log span:nth-child(3) { grid-column: 3 / 5; }
+@media (max-width: 620px) {
+  .sp-head, .sp-body, .sp-foot { padding-left: 14px; padding-right: 14px; }
+  .code { width: 140px; }
+  .sp-hint { display: none; }
+  .sp-foot .btn { flex: 1; }
 }
 </style>

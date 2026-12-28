@@ -47,7 +47,6 @@ const PAGES: { key: string; label: string; manage?: boolean }[] = [
   { key: 'apps', label: '应用管理' },
   { key: 'terminal', label: '终端工具' },
   { key: 'forwards', label: '端口转发' },
-  { key: 'sync', label: '数据传输' },
   { key: 'files', label: '文件互传' },
   { key: 'diagnose', label: '连接诊断' },
   { key: 'audit', label: '审计日志' },

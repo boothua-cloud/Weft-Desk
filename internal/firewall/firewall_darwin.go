@@ -98,6 +98,10 @@ func allowAppRoot() string {
 	return ""
 }
 
+// EnsureUDPInbound 在 macOS 上不用单独做：应用程序防火墙按应用放行，
+// 允许一次之后 TCP 与 UDP 都算放行。
+func EnsureUDPInbound(port int) string { return "" }
+
 // EnsureInbound 确保本应用能接收入站连接（macOS 上按应用放行，覆盖所有端口）。
 func EnsureInbound(port int) string {
 	if port <= 0 || !firewallEnabled() {

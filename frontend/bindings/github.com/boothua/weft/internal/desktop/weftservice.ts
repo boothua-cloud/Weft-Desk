@@ -89,6 +89,7 @@ export function AIStatus(): $CancellablePromise<string> {
 
 /**
  * AnswerFileRequest 本机点同意或拒绝其他账号的发送请求。
+ * 请求可能在 tailnet 接收端，也可能在局域网接收端，按编号试一遍。
  */
 export function AnswerFileRequest(id: string, allow: boolean): $CancellablePromise<string> {
     return $Call.ByID(2708730898, id, allow);
@@ -181,6 +182,15 @@ export function BatchExpiry(ids: string[] | null, expire: boolean): $Cancellable
 }
 
 /**
+ * ChatImage 把会话里一条图片消息读成 data URL 给界面内嵌预览。
+ * 只读收件目录里收到的图片和本机自己选来发出去的图片，大小设上限，
+ * 太大的图仍然按文件处理，不把整个界面拖慢。
+ */
+export function ChatImage(id: number): $CancellablePromise<string> {
+    return $Call.ByID(3850670348, id);
+}
+
+/**
  * CheckPolicy 只校验语法，不写入服务端。
  */
 export function CheckPolicy(content: string): $CancellablePromise<void> {
@@ -196,6 +206,13 @@ export function CheckUpdate(): $CancellablePromise<string> {
  */
 export function ClearAppIcon(id: string): $CancellablePromise<void> {
     return $Call.ByID(2441498240, id);
+}
+
+/**
+ * ClearChat 清空一个会话的消息记录（peer 为空清全部），磁盘上的文件不动。
+ */
+export function ClearChat(peer: string): $CancellablePromise<void> {
+    return $Call.ByID(613084640, peer);
 }
 
 /**
@@ -431,7 +448,7 @@ export function GetDevice(id: string): $CancellablePromise<string> {
 }
 
 /**
- * GetFileXfer 返回整页数据：开关、监听状态、能发给谁、收件箱。
+ * GetFileXfer 返回整页数据：开关、监听状态、能发给谁、会话消息。
  */
 export function GetFileXfer(): $CancellablePromise<string> {
     return $Call.ByID(1977871024);
@@ -602,10 +619,16 @@ export function PeerPorts(): $CancellablePromise<string> {
 
 /**
  * PickFilesAndSend 选文件并开始发送。返回选了几个；用户取消时返回空串。
- * 传输在后台跑，进度走 weft:file-progress。
  */
 export function PickFilesAndSend(ip: string): $CancellablePromise<string> {
     return $Call.ByID(3967648674, ip);
+}
+
+/**
+ * PickImagesAndSend 选图片并开始发送，会话里直接按图片显示。
+ */
+export function PickImagesAndSend(ip: string): $CancellablePromise<string> {
+    return $Call.ByID(3289564513, ip);
 }
 
 /**
@@ -752,6 +775,13 @@ export function RestorePolicy(id: number): $CancellablePromise<void> {
 }
 
 /**
+ * RevealChatFile 在文件管理器里选中会话里收到的一条文件消息。
+ */
+export function RevealChatFile(id: number): $CancellablePromise<void> {
+    return $Call.ByID(2538878388, id);
+}
+
+/**
  * RevealCredential 返回某个凭证的明文，供「显示」按钮用。
  * 钥匙串本来就是为了不落明文，所以这里不做缓存，每次现读。
  */
@@ -846,8 +876,8 @@ export function SelfCheck(): $CancellablePromise<string> {
 }
 
 /**
- * SendText 把一段文字或链接当作文本文件发给对端，走同一套文件互传通道。
- * 对方收件箱里会多一个「文字-日期-时间.txt」，和收到的其他文件一起出现。
+ * SendText 把一段文字作为会话消息发出去。与新接收端互通时对方直接看到文字；
+ * 老版本会把它存成同名 .txt 文件，所以临时文件名仍按「文字-日期-时间.txt」起。
  */
 export function SendText(ip: string, text: string): $CancellablePromise<string> {
     return $Call.ByID(4207604220, ip, text);

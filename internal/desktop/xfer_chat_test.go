@@ -1,0 +1,82 @@
+package desktop
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/boothua/weft/internal/model"
+	"github.com/boothua/weft/internal/store"
+)
+
+func newXferTestStore(t *testing.T) *store.Store {
+	t.Helper()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("开库失败：%v", err)
+	}
+	st, err := store.NewWithDB(db)
+	if err != nil {
+		t.Fatalf("建表失败：%v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return st
+}
+
+// 发出去的图片按原文件给预览；非图片类型与缺失文件明确报错。
+func TestChatImageDataURL(t *testing.T) {
+	st := newXferTestStore(t)
+	s := &WeftService{store: st, mainWindowID: 0}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "图.png")
+	if err := os.WriteFile(p, []byte("png-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := st.AddChatMsg(model.ChatMsg{
+		Peer: "100.64.0.9", Dir: "out", Kind: "image", Name: "图.png", Path: p, Done: true, OK: true,
+	})
+	got, err := s.ChatImage(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Fatalf("返回的 data URL 不对：%.40s", got)
+	}
+
+	txt := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(txt, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "image", Name: "a.txt", Path: txt})
+	if _, err := s.ChatImage(context.Background(), badID); err == nil {
+		t.Fatal("非图片文件不该预览")
+	}
+	missID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "image", Name: "无.png", Path: filepath.Join(dir, "无.png")})
+	if _, err := s.ChatImage(context.Background(), missID); err == nil {
+		t.Fatal("文件不在了应当报错")
+	}
+	textID := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "out", Kind: "text", Text: "hi"})
+	if _, err := s.ChatImage(context.Background(), textID); err == nil {
+		t.Fatal("文字消息不该有图片预览")
+	}
+}
+
+// 收到的图片必须落在收件目录里，不能凭数据库里一条路径读任意文件。
+func TestChatImageRejectsForeignIncomingPath(t *testing.T) {
+	st := newXferTestStore(t)
+	s := &WeftService{store: st}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "外.png")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	id := st.AddChatMsg(model.ChatMsg{Peer: "p", Dir: "in", Kind: "image", Name: "外.png", Path: p})
+	if _, err := s.ChatImage(context.Background(), id); err == nil {
+		t.Fatal("收件目录外的路径不该被预览")
+	}
+}

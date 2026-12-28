@@ -1,13 +1,15 @@
 package desktop
 
 // 文件互传的绑定方法。收发在 internal/filexfer，这里只管收件目录、
-// 开关，以及把进度推给界面。
+// 开关、会话消息的落库，以及把进度推给界面。
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +26,10 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-const xferEnabledKey = "xfer.enabled"
+const (
+	xferEnabledKey = "xfer.enabled"
+	deviceIDKey    = "xfer.deviceid"
+)
 
 // inboxDir 是收件目录。和浏览器下载同一个地方：用户找文件的第一反应是
 // 「下载」，藏进数据目录等于要人记住一个路径。
@@ -52,7 +57,103 @@ func (s *WeftService) fileXferOn() bool {
 	return s.store.GetKV(xferEnabledKey) != "0"
 }
 
-// GetFileXfer 返回整页数据：开关、监听状态、能发给谁、收件箱。
+// wireXfer 给收发服务挂上开关和回调。tailnet 与局域网两个监听共用一套。
+func (s *WeftService) wireXfer(srv *filexfer.Server) {
+	// 收不收文件由开关决定；监听本身一直开着，给诊断留个认身份的 ping
+	srv.SetEnabled(s.fileXferOn)
+	srv.OnChat(s.recordChat)
+	// 收到文件就告诉界面：底部弹一条，点开是收件箱。窗口没开时事件会丢，
+	// 那边下次进页面会重新拉一遍清单，不影响文件本身已经落盘。
+	srv.OnFile(func(f model.FileXfer) {
+		// 落盘那条日志在 filexfer 里已经打过，这里只管通知界面
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Event.Emit("weft:file-in", f)
+		}
+	})
+	// 其他账号/局域网设备请求往本机发东西：弹确认框，并把窗口叫到前面。
+	// 窗口收着的时候弹在看不见的地方，发送方只能干等到超时。
+	srv.OnRequest(func(req model.FileRequest) {
+		log.Printf("[xfer] %s（%s）请求发送 %d 个文件，等待确认", req.Host, req.IP, len(req.Files))
+		s.mu.Lock()
+		app := s.app
+		s.mu.Unlock()
+		if app != nil {
+			app.Event.Emit("weft:file-request", req)
+		}
+		s.bringToFront()
+	})
+}
+
+// initLanXfer 准备局域网发现与局域网监听，但不启动：真正开始监听
+// 放到界面起来之后（attach），命令行诊断不需要占这两个端口。
+func (s *WeftService) initLanXfer() {
+	id := s.store.GetKV(deviceIDKey)
+	if id == "" {
+		id = filexfer.NewDeviceID()
+		_ = s.store.SetKV(deviceIDKey, id)
+	}
+	name, err := os.Hostname()
+	if err != nil || strings.TrimSpace(name) == "" {
+		name = "云栈设备"
+	}
+	s.lanDisc = filexfer.NewDiscovery(id, name, appinfo.Version, s.fileXferOn)
+	s.lanSrv = filexfer.New(s.store, s.inboxDir, func(port int) (net.Listener, error) {
+		return net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
+	}, s.lanPeer)
+	s.wireXfer(s.lanSrv)
+}
+
+func (s *WeftService) startLanXfer() {
+	if s.lanDisc != nil {
+		if err := s.lanDisc.Start(); err != nil {
+			log.Printf("[xfer] 局域网发现没起来：%v", err)
+		}
+	}
+	if s.lanSrv != nil {
+		firewall.EnsureInbound(filexfer.LANPort)
+		firewall.EnsureUDPInbound(filexfer.DiscoveryPort)
+		s.lanSrv.Start(filexfer.LANPort)
+	}
+}
+
+// lanPeer 判断来敲门的是不是刚在局域网里广播过的设备。没广播过的一律不认，
+// 免得任何人扫到端口就能往里写。局域网设备都按「不同账号」处理，要本机同意。
+func (s *WeftService) lanPeer(ip string) (string, bool, error) {
+	if s.lanDisc != nil {
+		if p, ok := s.lanDisc.Lookup(ip); ok {
+			return p.Name, false, nil
+		}
+	}
+	return "", false, lang.Errf("认不出 %s 是哪台设备", ip)
+}
+
+// recordChat 收到消息时落库并通知界面。返回落库后的消息编号。
+func (s *WeftService) recordChat(m model.ChatMsg) int64 {
+	if m.PeerName == "" {
+		m.PeerName = m.Peer
+	}
+	if m.At == "" {
+		m.At = time.Now().Format(time.RFC3339)
+	}
+	id := s.store.AddChatMsg(m)
+	m.ID = id
+	s.emitChat(m)
+	return id
+}
+
+func (s *WeftService) emitChat(m model.ChatMsg) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app != nil {
+		app.Event.Emit("weft:chat-msg", m)
+	}
+}
+
+// GetFileXfer 返回整页数据：开关、监听状态、能发给谁、会话消息。
 func (s *WeftService) GetFileXfer(ctx context.Context) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
@@ -69,8 +170,18 @@ func (s *WeftService) GetFileXfer(ctx context.Context) (string, error) {
 	if srv != nil {
 		st.Listening, st.Error = srv.State()
 	}
+	if s.lanSrv != nil {
+		ll, lanErr := s.lanSrv.State()
+		st.LanListening = ll
+		if st.Error == "" {
+			st.Error = lanErr
+		}
+	}
 	if st.Enabled {
 		st.Firewall = firewall.EnsureInbound(st.Port)
+		if note := firewall.EnsureInbound(filexfer.LANPort); st.Firewall == "" && note != "" {
+			st.Firewall = note
+		}
 	}
 	if eng != nil {
 		_, st.Self, _ = eng.Status()
@@ -92,19 +203,48 @@ func (s *WeftService) GetFileXfer(ctx context.Context) (string, error) {
 				Same: self != "" && users[p.IP] == self,
 			})
 		}
-		// 在线的排前面，其余按名字。每次刷新位置都变会比不分先后更晃眼
-		sort.SliceStable(st.Peers, func(i, j int) bool {
-			if st.Peers[i].Online != st.Peers[j].Online {
-				return st.Peers[i].Online
-			}
-			return st.Peers[i].Name < st.Peers[j].Name
-		})
 	}
+	// 局域网里开着接收的云栈设备，即使不在同一个 tailnet 也能发。
+	// 同一台设备同时在 tailnet 上时只留 tailnet 那条，免得列表里出现两个。
+	if st.Enabled && s.lanDisc != nil {
+		tailnetOnline := map[string]bool{}
+		seenIP := map[string]bool{}
+		for _, p := range st.Peers {
+			seenIP[p.IP] = true
+			if p.Online && p.Name != "" {
+				tailnetOnline[strings.ToLower(p.Name)] = true
+			}
+		}
+		for _, lp := range s.lanDisc.Peers() {
+			if lp.IP == "" || !lp.Receive || seenIP[lp.IP] || tailnetOnline[strings.ToLower(lp.Name)] {
+				continue
+			}
+			st.Peers = append(st.Peers, model.FilePeer{
+				Name: lp.Name, IP: lp.IP, Online: true, Same: false, LAN: true,
+			})
+			seenIP[lp.IP] = true
+		}
+	}
+	// 在线的排前面，其余按名字。每次刷新位置都变会比不分先后更晃眼
+	sort.SliceStable(st.Peers, func(i, j int) bool {
+		if st.Peers[i].Online != st.Peers[j].Online {
+			return st.Peers[i].Online
+		}
+		if st.Peers[i].LAN != st.Peers[j].LAN {
+			return !st.Peers[i].LAN
+		}
+		return st.Peers[i].Name < st.Peers[j].Name
+	})
 	items, err := s.store.ListFileXfer(0)
 	if err != nil {
 		return "", err
 	}
 	st.Items = items
+	msgs, err := s.store.ListChatMsgs(0)
+	if err != nil {
+		return "", err
+	}
+	st.Messages = msgs
 	return toJSON(st)
 }
 
@@ -124,50 +264,110 @@ func (s *WeftService) SetFileXfer(ctx context.Context, enabled bool) (string, er
 	return s.GetFileXfer(context.Background())
 }
 
+// xferTarget 是这次发送要走哪个地址、哪条路。key 是会话键（对端地址）。
+type xferTarget struct {
+	key  string
+	ip   string
+	port int
+	host string
+	same bool
+	dial filexfer.DialFunc
+}
+
+// resolveTarget 先按 tailnet 对端认，认不出来再看局域网发现表。
+// 局域网设备没加入同一个 tailnet，走直连且按跨设备处理，需要对方同意。
+func (s *WeftService) resolveTarget(ip string) (xferTarget, error) {
+	s.mu.Lock()
+	eng := s.engine
+	s.mu.Unlock()
+	if eng != nil {
+		if h, sm, err := s.xferPeer(ip); err == nil {
+			if h == "" {
+				h = ip
+			}
+			return xferTarget{
+				key: ip, ip: ip, port: filexfer.Port, host: h, same: sm,
+				dial: filexfer.DialFunc(eng.Dialer()),
+			}, nil
+		}
+	}
+	if s.lanDisc != nil {
+		if p, ok := s.lanDisc.Lookup(ip); ok {
+			d := &net.Dialer{Timeout: 4 * time.Second}
+			host := p.Name
+			if host == "" {
+				host = ip
+			}
+			return xferTarget{
+				key: ip, ip: ip, port: filexfer.LANPort, host: host, same: false,
+				dial: d.DialContext,
+			}, nil
+		}
+	}
+	return xferTarget{}, lang.Errf("认不出 %s 是哪台设备", ip)
+}
+
 // PickFilesAndSend 选文件并开始发送。返回选了几个；用户取消时返回空串。
-// 传输在后台跑，进度走 weft:file-progress。
 func (s *WeftService) PickFilesAndSend(ctx context.Context, ip string) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
 	}
+	return s.pickAndSend(ctx, ip, false)
+}
+
+// PickImagesAndSend 选图片并开始发送，会话里直接按图片显示。
+func (s *WeftService) PickImagesAndSend(ctx context.Context, ip string) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	return s.pickAndSend(ctx, ip, true)
+}
+
+func (s *WeftService) pickAndSend(ctx context.Context, ip string, imagesOnly bool) (string, error) {
 	if ip == "" {
 		return "", lang.Errf("先选一台设备")
 	}
+	t, err := s.resolveTarget(ip)
+	if err != nil {
+		return "", err
+	}
 	s.mu.Lock()
-	app, eng := s.app, s.engine
+	app := s.app
 	s.mu.Unlock()
 	if app == nil {
 		return "", lang.Errf("没找到主窗口")
 	}
-	if eng == nil {
-		return "", lang.Errf("隧道还没起来")
-	}
-	paths, err := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+	opts := &application.OpenFileDialogOptions{
 		Title:                   lang.T("选择要发送的文件"),
 		CanChooseFiles:          true,
 		CanChooseDirectories:    false,
 		AllowsMultipleSelection: true,
-	}).PromptForMultipleSelection()
+	}
+	if imagesOnly {
+		opts.Title = lang.T("选择要发送的图片")
+		opts.Filters = []application.FileFilter{{DisplayName: lang.T("图片"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"}}
+	}
+	paths, err := app.Dialog.OpenFileWithOptions(opts).PromptForMultipleSelection()
 	if err != nil {
 		return "", err
 	}
 	if len(paths) == 0 {
 		return "", nil
 	}
-	host, same := ip, false
-	if h, sm, perr := s.xferPeer(ip); perr == nil {
-		host, same = h, sm
-		if host == "" {
-			host = ip
+	jobs := make([]sendJob, 0, len(paths))
+	for _, p := range paths {
+		kind := "file"
+		if imagesOnly || filexfer.IsImageName(p) {
+			kind = "image"
 		}
+		jobs = append(jobs, s.newOutgoingJob(t, p, kind, ""))
 	}
-	dial := filexfer.DialFunc(eng.Dialer())
-	go s.runSend(ip, host, dial, paths, same)
+	go s.runSend(t, jobs)
 	return toJSON(map[string]any{"count": len(paths)})
 }
 
-// SendText 把一段文字或链接当作文本文件发给对端，走同一套文件互传通道。
-// 对方收件箱里会多一个「文字-日期-时间.txt」，和收到的其他文件一起出现。
+// SendText 把一段文字作为会话消息发出去。与新接收端互通时对方直接看到文字；
+// 老版本会把它存成同名 .txt 文件，所以临时文件名仍按「文字-日期-时间.txt」起。
 func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
@@ -179,21 +379,13 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 	if text == "" {
 		return "", lang.Errf("要发送的文字是空的")
 	}
-	if len(text) > maxTextBytes {
-		return "", lang.Errf("文字太长，超过 %d KB，请改用文件发送", maxTextBytes>>10)
+	// 末尾会补一个换行，算长度时一起算上，别让刚好卡在上限的文字发不出去
+	if len(text)+1 > filexfer.MaxTextBytes {
+		return "", lang.Errf("文字太长，超过 %d KB，请改用文件发送", filexfer.MaxTextBytes>>10)
 	}
-	s.mu.Lock()
-	eng := s.engine
-	s.mu.Unlock()
-	if eng == nil {
-		return "", lang.Errf("隧道还没起来")
-	}
-	host, same := ip, false
-	if h, sm, perr := s.xferPeer(ip); perr == nil {
-		host, same = h, sm
-		if host == "" {
-			host = ip
-		}
+	t, err := s.resolveTarget(ip)
+	if err != nil {
+		return "", err
 	}
 	dir, err := os.MkdirTemp("", "weft-text-*")
 	if err != nil {
@@ -201,118 +393,161 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 	}
 	name := "文字-" + time.Now().Format("20060102-150405") + ".txt"
 	path := filepath.Join(dir, name)
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
+	body := text
+	if !strings.HasSuffix(body, "\n") {
+		body += "\n"
 	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		os.RemoveAll(dir)
 		return "", err
 	}
-	dial := filexfer.DialFunc(eng.Dialer())
+	job := s.newOutgoingJob(t, path, "text", text)
 	go func() {
 		defer os.RemoveAll(dir)
-		s.runSend(ip, host, dial, []string{path}, same)
+		s.runSend(t, []sendJob{job})
 	}()
 	return toJSON(map[string]any{"name": name})
 }
 
 // maxTextBytes 单条文字的上限：再长就该当文件发送，别把输入框当传输工具。
-const maxTextBytes = 256 << 10
+const maxTextBytes = filexfer.MaxTextBytes
 
-func sendID(p string) string {
-	return fmt.Sprintf("%d-%s", time.Now().UnixNano(), filepath.Base(p))
+// newOutgoingJob 先落一条会话消息（界面立刻能看到气泡），再交给传输层。
+func (s *WeftService) newOutgoingJob(t xferTarget, path, kind, text string) sendJob {
+	name := filepath.Base(path)
+	var size int64
+	if st, err := os.Stat(path); err == nil {
+		size = st.Size()
+	}
+	msg := model.ChatMsg{
+		At:   time.Now().Format(time.RFC3339),
+		Peer: t.key, PeerName: t.host, Dir: "out", Kind: kind,
+		Text: text, Name: name, Size: size, Path: path,
+	}
+	msg.ID = s.store.AddChatMsg(msg)
+	s.emitChat(msg)
+	return sendJob{path: path, name: name, kind: kind, msgID: msg.ID, text: text}
+}
+
+type sendJob struct {
+	path  string
+	name  string
+	kind  string
+	msgID int64
+	text  string
+}
+
+func jobProgressID(j sendJob) string {
+	return fmt.Sprintf("m%d", j.msgID)
+}
+
+func (s *WeftService) emitProgress(p model.FileProgress) {
+	s.mu.Lock()
+	app := s.app
+	s.mu.Unlock()
+	if app != nil {
+		app.Event.Emit("weft:file-progress", p)
+	}
 }
 
 // runSend 逐个把文件发出去。跨账号时整批文件只请求一次同意，之后每个文件
 // 都带着同一个授权编号上传；遇到断线由 filexfer 退避重发。
-func (s *WeftService) runSend(ip, host string, dial filexfer.DialFunc, paths []string, same bool) {
+func (s *WeftService) runSend(t xferTarget, jobs []sendJob) {
 	ctx := context.Background()
 	var consent *filexfer.Consent
-	if !same {
-		metas := make([]model.FileRequestFile, 0, len(paths))
-		ok := make([]string, 0, len(paths))
-		for _, p := range paths {
-			m, err := filexfer.DescribeFile(p)
+	if !t.same {
+		metas := make([]model.FileRequestFile, 0, len(jobs))
+		ok := make([]sendJob, 0, len(jobs))
+		for _, j := range jobs {
+			m, err := filexfer.DescribeFile(j.path)
 			if err != nil {
-				s.failSend(host, p, err.Error())
+				s.failJob(t, j, err.Error())
 				continue
 			}
 			metas = append(metas, m)
-			ok = append(ok, p)
+			ok = append(ok, j)
 		}
-		paths = ok
-		if len(paths) == 0 {
+		jobs = ok
+		if len(jobs) == 0 {
 			return
 		}
 		c := filexfer.NewConsent(metas)
 		consent = &c
-		first := paths[0]
-		id := sendID(first)
-		var total int64
-		for _, m := range metas {
-			total += m.Size
-		}
-		err := filexfer.AwaitConsent(ctx, dial, ip, filexfer.Port, c, func(st filexfer.Stage) {
-			s.emitFile(model.FileProgress{
-				ID: id, Peer: host, Name: filepath.Base(first), Total: total,
-				Stage: st.Kind, Attempt: st.Attempt, Count: len(paths),
-			})
+		err := filexfer.AwaitConsent(ctx, t.dial, t.ip, t.port, c, func(st filexfer.Stage) {
+			for _, j := range jobs {
+				s.emitProgress(model.FileProgress{
+					ID: jobProgressID(j), Peer: t.host, Name: j.name,
+					Stage: st.Kind, Attempt: st.Attempt, Count: len(jobs), MsgID: j.msgID,
+				})
+			}
 		})
 		if err != nil {
-			for _, p := range paths {
-				s.store.AddFileXfer(model.FileXfer{Dir: "out", Peer: host, Name: filepath.Base(p), OK: false, Error: err.Error()})
+			for _, j := range jobs {
+				s.failJob(t, j, err.Error())
 			}
-			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: filepath.Base(first), Count: len(paths), Done: true, Error: err.Error()})
-			log.Printf("[xfer] 发给 %s 的 %d 个文件未获同意：%v", host, len(paths), err)
+			log.Printf("[xfer] 发给 %s 的 %d 个文件未获同意：%v", t.host, len(jobs), err)
 			return
 		}
 	}
-	for i, p := range paths {
-		name := filepath.Base(p)
-		id := sendID(p)
-		rec := model.FileXfer{Dir: "out", Peer: host, Name: name}
+	for i, j := range jobs {
+		id := jobProgressID(j)
+		rec := model.FileXfer{Dir: "out", Peer: t.host, Name: j.name}
 		var (
 			n   int64
 			err error
 		)
 		if consent == nil {
-			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name})
-			n, err = filexfer.Send(ctx, dial, ip, filexfer.Port, p, func(sent, total int64) {
-				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total})
+			s.emitProgress(model.FileProgress{ID: id, Peer: t.host, Name: j.name, MsgID: j.msgID})
+			n, err = filexfer.SendKind(ctx, t.dial, t.ip, t.port, j.path, j.kind, func(sent, total int64) {
+				s.emitProgress(model.FileProgress{
+					ID: id, Peer: t.host, Name: j.name, MsgID: j.msgID,
+					Sent: sent, Total: total, Count: len(jobs),
+				})
 			})
 		} else {
-			n, err = s.sendWithConsent(ctx, dial, ip, host, p, name, id, *consent, i, len(paths))
+			n, err = s.sendWithConsent(ctx, t, j, id, *consent, i, len(jobs))
 		}
 		rec.Size = n
 		rec.OK = err == nil
 		if err != nil {
 			rec.Error = err.Error()
-			log.Printf("[xfer] 发给 %s 的 %s 失败：%v", host, name, err)
+			log.Printf("[xfer] 发给 %s 的 %s 失败：%v", t.host, j.name, err)
 		} else {
-			log.Printf("[xfer] 已发给 %s：%s（%d 字节）", host, name, n)
+			log.Printf("[xfer] 已发给 %s：%s（%d 字节）", t.host, j.name, n)
 		}
 		s.store.AddFileXfer(rec)
-		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: n, Total: n, Done: true, Error: rec.Error})
+		s.finishJob(t, j, n, err)
 	}
 }
 
 // sendWithConsent 发跨账号的单个文件。授权在对方那边失效（对方重启或过期）
 // 时重新请求一次同意再发，最多试三轮。
-func (s *WeftService) sendWithConsent(ctx context.Context, dial filexfer.DialFunc, ip, host, p, name, id string, consent filexfer.Consent, idx, count int) (int64, error) {
+func (s *WeftService) sendWithConsent(ctx context.Context, t xferTarget, j sendJob, id string, consent filexfer.Consent, idx, count int) (int64, error) {
 	for refresh := 0; refresh < 3; refresh++ {
-		s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Count: count})
-		n, err := filexfer.SendApprovedRetry(ctx, dial, ip, filexfer.Port, p, consent.ID, idx,
+		s.emitProgress(model.FileProgress{
+			ID: id, Peer: t.host, Name: j.name, Count: count, MsgID: j.msgID,
+		})
+		n, err := filexfer.SendApprovedRetryKind(ctx, t.dial, t.ip, t.port, j.path, consent.ID, idx, j.kind,
 			func(sent, total int64) {
-				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Sent: sent, Total: total, Count: count})
+				s.emitProgress(model.FileProgress{
+					ID: id, Peer: t.host, Name: j.name, MsgID: j.msgID,
+					Sent: sent, Total: total, Count: count,
+				})
 			},
 			func(attempt int, wait time.Duration, reason string) {
-				s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Stage: "retry", Attempt: attempt, Count: count})
+				s.emitProgress(model.FileProgress{
+					ID: id, Peer: t.host, Name: j.name, Stage: "retry",
+					Attempt: attempt, Count: count, MsgID: j.msgID,
+				})
 			})
 		if err == nil || !errors.Is(err, filexfer.ErrNeedConsent) {
 			return n, err
 		}
-		if err2 := filexfer.AwaitConsent(ctx, dial, ip, filexfer.Port, consent, func(st filexfer.Stage) {
-			s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Stage: st.Kind, Attempt: st.Attempt, Count: count})
+		if err2 := filexfer.AwaitConsent(ctx, t.dial, t.ip, t.port, consent, func(st filexfer.Stage) {
+			s.emitProgress(model.FileProgress{
+				ID: id, Peer: t.host, Name: j.name, Stage: st.Kind,
+				Attempt: st.Attempt, Count: count, MsgID: j.msgID,
+			})
 		}); err2 != nil {
 			return n, err2
 		}
@@ -320,11 +555,39 @@ func (s *WeftService) sendWithConsent(ctx context.Context, dial filexfer.DialFun
 	return 0, lang.E("对方的授权一直失效，发送失败")
 }
 
-func (s *WeftService) failSend(host, p, msg string) {
-	name := filepath.Base(p)
-	id := sendID(p)
-	s.store.AddFileXfer(model.FileXfer{Dir: "out", Peer: host, Name: name, OK: false, Error: msg})
-	s.emitFile(model.FileProgress{ID: id, Peer: host, Name: name, Done: true, Error: msg})
+// finishJob 把最终结果写回消息并通知界面刷新。
+func (s *WeftService) finishJob(t xferTarget, j sendJob, n int64, err error) {
+	ok := err == nil
+	errText := ""
+	if err != nil {
+		errText = err.Error()
+	}
+	s.store.FinishChatMsg(j.msgID, n, ok, errText)
+	s.emitProgress(model.FileProgress{
+		ID: jobProgressID(j), Peer: t.host, Name: j.name, MsgID: j.msgID,
+		Sent: n, Total: n, Done: true, Error: errText,
+	})
+	if m, found := s.store.GetChatMsg(j.msgID); found {
+		s.emitChat(m)
+	}
+}
+
+func (s *WeftService) failJob(t xferTarget, j sendJob, msg string) {
+	s.finishJob(t, j, 0, errors.New(msg))
+}
+
+// xferServers 返回所有在收请求的接收端：tailnet 一个、局域网一个。
+func (s *WeftService) xferServers() []*filexfer.Server {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []*filexfer.Server
+	if s.xferSrv != nil {
+		out = append(out, s.xferSrv)
+	}
+	if s.lanSrv != nil {
+		out = append(out, s.lanSrv)
+	}
+	return out
 }
 
 // FileXferInbox 列出等本机确认的跨账号发送请求。界面轮询它兜底弹确认框。
@@ -332,33 +595,38 @@ func (s *WeftService) FileXferInbox(ctx context.Context) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
 	}
-	s.mu.Lock()
-	srv := s.xferSrv
-	s.mu.Unlock()
-	if srv == nil {
-		return toJSON([]model.FileRequest{})
+	list := []model.FileRequest{}
+	for _, srv := range s.xferServers() {
+		list = append(list, srv.Inbox()...)
 	}
-	list := srv.Inbox()
-	if list == nil {
-		list = []model.FileRequest{}
-	}
+	sort.Slice(list, func(i, j int) bool { return list[i].At < list[j].At })
 	return toJSON(list)
 }
 
 // AnswerFileRequest 本机点同意或拒绝其他账号的发送请求。
+// 请求可能在 tailnet 接收端，也可能在局域网接收端，按编号试一遍。
 func (s *WeftService) AnswerFileRequest(ctx context.Context, id string, allow bool) (string, error) {
 	if !s.callerAllowed(ctx) {
 		return "", errNotMainWindow
 	}
-	s.mu.Lock()
-	srv := s.xferSrv
-	s.mu.Unlock()
-	if srv == nil {
+	servers := s.xferServers()
+	if len(servers) == 0 {
 		return "", lang.E("文件互传还没准备好")
 	}
-	req, err := srv.Answer(id, allow)
-	if err != nil {
-		return "", err
+	var (
+		req     model.FileRequest
+		lastErr error
+	)
+	for _, srv := range servers {
+		got, err := srv.Answer(id, allow)
+		if err == nil {
+			req, lastErr = got, nil
+			break
+		}
+		lastErr = err
+	}
+	if lastErr != nil {
+		return "", lastErr
 	}
 	verb := lang.T("拒绝了")
 	if allow {
@@ -368,21 +636,20 @@ func (s *WeftService) AnswerFileRequest(ctx context.Context, id string, allow bo
 	return toJSON(req)
 }
 
-func (s *WeftService) emitFile(p model.FileProgress) {
-	s.mu.Lock()
-	app := s.app
-	s.mu.Unlock()
-	if app != nil {
-		app.Event.Emit("weft:file-progress", p)
-	}
-}
-
 // ClearFileXfers 只清历史记录，磁盘上的文件不动。
 func (s *WeftService) ClearFileXfers(ctx context.Context) error {
 	if !s.callerAllowed(ctx) {
 		return errNotMainWindow
 	}
 	return s.store.ClearFileXfer()
+}
+
+// ClearChat 清空一个会话的消息记录（peer 为空清全部），磁盘上的文件不动。
+func (s *WeftService) ClearChat(ctx context.Context, peer string) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	return s.store.ClearChatMsgs(peer)
 }
 
 // OpenInbox 打开收件目录；还没收过东西时先建出来，
@@ -422,6 +689,71 @@ func (s *WeftService) RevealFile(ctx context.Context, id int64) error {
 		return nil
 	}
 	return lang.Errf("找不到这条记录")
+}
+
+// RevealChatFile 在文件管理器里选中会话里收到的一条文件消息。
+func (s *WeftService) RevealChatFile(ctx context.Context, id int64) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	m, found := s.store.GetChatMsg(id)
+	if !found || m.Dir != "in" || m.Path == "" {
+		return lang.Errf("这条没有落盘路径")
+	}
+	if _, err := os.Stat(m.Path); err != nil {
+		return lang.Errf("文件已经不在了")
+	}
+	revealFile(m.Path)
+	return nil
+}
+
+// ChatImage 把会话里一条图片消息读成 data URL 给界面内嵌预览。
+// 只读收件目录里收到的图片和本机自己选来发出去的图片，大小设上限，
+// 太大的图仍然按文件处理，不把整个界面拖慢。
+func (s *WeftService) ChatImage(ctx context.Context, id int64) (string, error) {
+	if !s.callerAllowed(ctx) {
+		return "", errNotMainWindow
+	}
+	m, found := s.store.GetChatMsg(id)
+	if !found || m.Kind != "image" || m.Path == "" {
+		return "", lang.E("这条消息没有可预览的图片")
+	}
+	if !filexfer.IsImageName(m.Path) {
+		return "", lang.E("这个格式没法预览")
+	}
+	if m.Dir == "in" {
+		inbox := s.inboxDir()
+		if !strings.HasPrefix(m.Path, inbox+string(os.PathSeparator)) {
+			return "", lang.E("这条消息的图片不在收件目录里")
+		}
+	}
+	st, err := os.Stat(m.Path)
+	if err != nil {
+		return "", lang.E("文件已经不在了")
+	}
+	if st.Size() > 24<<20 {
+		return "", lang.E("图片太大，按文件查看")
+	}
+	b, err := os.ReadFile(m.Path)
+	if err != nil {
+		return "", lang.Errf("读不了这张图：%v", err)
+	}
+	return "data:" + imageMIME(m.Path) + ";base64," + base64.StdEncoding.EncodeToString(b), nil
+}
+
+func imageMIME(path string) string {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png":
+		return "image/png"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	default:
+		return "image/jpeg"
+	}
 }
 
 // openDir 直接打开目录本身。revealFile 是「在父目录里选中它」，

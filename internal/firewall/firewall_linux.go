@@ -223,6 +223,25 @@ func EnsureInbound(port int) string {
 	return note
 }
 
+// EnsureUDPInbound 放行局域网发现用的 UDP 端口。Linux 上只处理最常见的
+// ufw：没开 ufw 或未安装时直接返回；iptables 后端暂不自动加 UDP 规则。
+func EnsureUDPInbound(port int) string {
+	if port <= 0 {
+		return ""
+	}
+	if detectBackend() != beUFW {
+		return ""
+	}
+	if os.Geteuid() != 0 {
+		return ""
+	}
+	if out, err := runCmd("ufw", "allow", fmt.Sprintf("%d/udp", port)); err != nil {
+		log.Printf("[fw] ufw 放行 UDP %d 失败: %s %v", port, out, err)
+		return ""
+	}
+	return ""
+}
+
 // EnsureInboundElevated 与 EnsureInbound 相同，但普通用户且没装内核助手、
 // 防火墙又确实在拦时，用 pkexec 弹一次授权把规则补上（只在用户主动改端口
 // 时调用，不在启动对账里调用）。

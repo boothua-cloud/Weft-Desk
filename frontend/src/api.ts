@@ -495,8 +495,9 @@ export interface FileXfer {
   id: number; at: string; dir: string; peer: string
   name: string; size: number; path?: string; ok: boolean; error?: string
 }
-// FilePeer 是能发文件的目标。Same 表示同一个账号，发过去直接落盘
-export interface FilePeer { name: string; ip: string; online: boolean; same: boolean }
+// FilePeer 是能发文件的目标。Same 表示同一个账号，发过去直接落盘；
+// lan 表示是从局域网广播里发现的设备，走局域网直连且要对方同意
+export interface FilePeer { name: string; ip: string; online: boolean; same: boolean; lan?: boolean }
 // FileRequestFile 是跨账号发送请求里的一个文件
 export interface FileRequestFile { name: string; size: number }
 // FileRequest 是其他账号的设备请求往本机发文件，等本机同意
@@ -504,17 +505,28 @@ export interface FileRequest {
   id: string; host: string; ip: string
   files: FileRequestFile[]; total: number; at: string
 }
+// ChatMsg 是文件互传会话里的一条消息。文字、图片、文件都走这里
+export interface ChatMsg {
+  id: number; at: string; peer: string; peerName?: string
+  dir: string; kind: string; text?: string
+  name?: string; size?: number; path?: string
+  ok: boolean; done: boolean; error?: string
+}
 // FileProgress 是发送进度，Done 为 true 时结尾一次
 export interface FileProgress {
   id: string; peer: string; name: string
   sent: number; total: number; done: boolean; error?: string
   // stage 非空表示还没进到传数据：consent 等对方同意，retry 断线重发
   stage?: string; attempt?: number; count?: number
+  // msgId 是进度对应的会话消息编号
+  msgId?: number
 }
 export interface FileXferState {
-  enabled: boolean; listening: boolean; error?: string
+  enabled: boolean; listening: boolean; lanListening?: boolean; error?: string
   port: number; inbox: string; self: string
   peers: FilePeer[]; items: FileXfer[]
+  // messages 是最近的会话消息，按时间从早到晚
+  messages: ChatMsg[]
   // 只在 Windows 上有值：防火墙没放行端口时对端发不过来
   firewall?: string
 }
@@ -897,8 +909,14 @@ export const api = {
   setFileXfer: (on: boolean) => parse<FileXferState>(WeftService.SetFileXfer(on)),
   // 选文件并发出去。取消时回空串，否则是 {count}；进度走 weft:file-progress
   sendFiles: (ip: string) => WeftService.PickFilesAndSend(ip) as unknown as Promise<string>,
-  // 发一段文字或链接，对方收件箱收到一个 .txt；回 {name}
+  // 选图片并发出去，会话里直接按图片显示
+  sendImages: (ip: string) => WeftService.PickImagesAndSend(ip) as unknown as Promise<string>,
+  // 发一段文字或链接；新版本对方直接看到文字，老版本存成 .txt
   sendText: (ip: string, text: string) => WeftService.SendText(ip, text) as unknown as Promise<string>,
+  // 会话里的图片读成 data URL 预览
+  chatImage: (id: number) => WeftService.ChatImage(id) as unknown as Promise<string>,
+  // 清空某个会话的消息记录（空串清全部），磁盘上的文件不动
+  clearChat: (peer: string) => WeftService.ClearChat(peer),
   clearFileXfers: () => WeftService.ClearFileXfers(),
   // 本机作为接收方：其他账号请求发送文件，点同意或拒绝
   fileXferInbox: () => parse<FileRequest[]>(WeftService.FileXferInbox()),
@@ -906,6 +924,7 @@ export const api = {
     parse<FileRequest>(WeftService.AnswerFileRequest(id, allow)),
   openInbox: () => WeftService.OpenInbox(),
   revealFile: (id: number) => WeftService.RevealFile(id),
+  revealChatFile: (id: number) => WeftService.RevealChatFile(id),
   // 服务发现：显式触发，扫完结果留在后端，界面重开还能看
   scanServices: () => (WeftService as any).ScanServices() as Promise<string>,
   scanResults: () => parse<ScanView>((WeftService as any).ScanResults()),

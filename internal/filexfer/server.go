@@ -57,6 +57,7 @@ type Server struct {
 	listen    func(port int) (net.Listener, error)
 	peer      Peer
 	onFile    func(model.FileXfer)
+	onChat    ChatSink
 	onRequest func(model.FileRequest)
 	// enabled 决定收不收文件；为 nil 时默认收。监听在隧道连着时一直开着，
 	// 关了接收只拒绝上传，/v1/ping 照常回答，对端诊断要靠它认身份。
@@ -105,6 +106,19 @@ func (s *Server) OnFile(f func(model.FileXfer)) {
 	s.mu.Lock()
 	s.onFile = f
 	s.mu.Unlock()
+}
+
+// OnChat 注册会话消息的落库回调。要在 Start 之前设好。
+func (s *Server) OnChat(f ChatSink) {
+	s.mu.Lock()
+	s.onChat = f
+	s.mu.Unlock()
+}
+
+func (s *Server) chatSink() ChatSink {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.onChat
 }
 
 // Start 开始监听。节点没上线时会等，成功后才真正服务。
@@ -257,6 +271,10 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		host = ip
 	}
 
+	kind := r.URL.Query().Get("kind")
+	if kind != "text" && kind != "image" {
+		kind = ""
+	}
 	name := r.URL.Query().Get("name")
 	r.Body = http.MaxBytesReader(w, r.Body, maxSize)
 
@@ -290,6 +308,29 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 文字消息：内容就是请求体，不落盘，直接记成一条会话消息。仍然走同一个
+	// 上传与同意流程，所以跨账号的文字也受同一套授权约束。
+	if kind == "text" {
+		n, text, terr := readTextBody(r.Body, same, want)
+		if terr != nil {
+			writeErr(w, http.StatusBadRequest, terr.Error())
+			return
+		}
+		msg := model.ChatMsg{
+			Peer: ip, PeerName: host, Dir: "in", Kind: "text",
+			Text: text, Name: normalizeName(name), Size: n, Done: true, OK: true,
+		}
+		if sink := s.chatSink(); sink != nil {
+			msg.ID = sink(msg)
+		}
+		if !same {
+			s.rememberUpload(rid, idx, savedFile{Name: msg.Name, Size: n})
+		}
+		log.Printf("[xfer] 收到 %s 发来的文字（%d 字节）", host, n)
+		writeJSON(w, map[string]any{"ok": true, "name": msg.Name, "size": n})
+		return
+	}
+
 	// 跨账号分块传输时请求头里没有长度（ContentLength 是 -1），单靠请求头
 	// 判不出多少字节，只能在这里卡住：最多读「申请的大小 + 1」，多一个就算不符。
 	body := io.Reader(r.Body)
@@ -315,8 +356,43 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := model.FileXfer{Dir: "in", Peer: host, Name: filepath.Base(path), Size: n, Path: path, OK: true}
 	s.record(rec)
+	if sink := s.chatSink(); sink != nil {
+		sink(model.ChatMsg{
+			Peer: ip, PeerName: host, Dir: "in", Kind: ChatKindFor(kind, filepath.Base(path)),
+			Name: filepath.Base(path), Size: n, Path: path, Done: true, OK: true,
+		})
+	}
 	log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", host, filepath.Base(path), n)
 	writeJSON(w, map[string]any{"ok": true, "name": filepath.Base(path), "size": n})
+}
+
+// readTextBody 读一条文字消息。跨账号按申请时声明的长度卡住，同账号按上限卡住。
+func readTextBody(r io.Reader, same bool, want int64) (int64, string, error) {
+	limit := int64(MaxTextBytes)
+	if !same {
+		if want <= 0 || want > int64(MaxTextBytes) {
+			return 0, "", lang.Errf("文字太长，超过 %d KB，请改用文件发送", MaxTextBytes>>10)
+		}
+		limit = want
+	}
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return 0, "", lang.Errf("传输中断：%v", err)
+	}
+	if int64(len(b)) > limit {
+		if !same {
+			return 0, "", lang.E("文件大小和申请时说的不一致")
+		}
+		return 0, "", lang.Errf("文字太长，超过 %d KB，请改用文件发送", MaxTextBytes>>10)
+	}
+	if !same && int64(len(b)) != want {
+		return 0, "", lang.E("文件大小和申请时说的不一致")
+	}
+	text := string(b)
+	if strings.TrimSpace(text) == "" {
+		return 0, "", lang.E("对方发来的是空内容")
+	}
+	return int64(len(b)), text, nil
 }
 
 func (s *Server) record(f model.FileXfer) {

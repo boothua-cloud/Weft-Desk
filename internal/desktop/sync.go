@@ -241,6 +241,64 @@ func (s *WeftService) logSync(dir, target string, scopes []string, res model.Syn
 		e.Error = err.Error()
 	}
 	s.store.AddSyncLog(e)
+	s.logSyncChat(dir, target, res, err)
+}
+
+// logSyncChat 把一次配置同步的结果留进会话里，跟文字、文件混在一起翻得到。
+// 导出/导入搬的是本地文件，不算跟某台设备的往来，不记。
+func (s *WeftService) logSyncChat(dir, target string, res model.SyncResult, err error) {
+	if dir != "pull" && dir != "push" {
+		return
+	}
+	peer := target
+	if h, _, e := net.SplitHostPort(target); e == nil {
+		peer = h
+	}
+	if peer == "" {
+		return
+	}
+	verb := lang.T("取回")
+	if dir == "push" {
+		verb = lang.T("推送")
+	}
+	var text string
+	if err != nil {
+		text = lang.F("%s失败：%v", verb, err)
+	} else if sum := syncSummary(res); sum != "" {
+		text = lang.F("%s完成：%s", verb, sum)
+	} else {
+		text = lang.F("%s完成：两边一致", verb)
+	}
+	s.recordChat(model.ChatMsg{
+		Peer: peer, Dir: "out", Kind: "config", Name: verb, Text: text,
+		OK: err == nil, Done: true, At: time.Now().Format(time.RFC3339),
+	})
+}
+
+// syncSummary 把各类的新增/更新条数压成一行，跟界面上原来的结果说法一致。
+func syncSummary(res model.SyncResult) string {
+	labels := map[string]string{
+		"apps": lang.T("应用书签"), "forwards": lang.T("端口转发"), "ssh": lang.T("终端服务器"),
+	}
+	var parts []string
+	for _, one := range res.Scopes {
+		if one.Added == 0 && one.Updated == 0 {
+			continue
+		}
+		label := labels[one.Scope]
+		if label == "" {
+			label = one.Scope
+		}
+		var bits []string
+		if one.Added > 0 {
+			bits = append(bits, fmt.Sprintf("+%d", one.Added))
+		}
+		if one.Updated > 0 {
+			bits = append(bits, lang.F("改 %d", one.Updated))
+		}
+		parts = append(parts, label+" "+strings.Join(bits, " "))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // SyncLog 返回最近的传输记录，新的在前。界面「记录」页签用它。

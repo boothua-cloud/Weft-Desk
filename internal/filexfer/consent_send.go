@@ -366,6 +366,16 @@ func SendApprovedRetry(
 	onProgress func(sent, total int64),
 	onRetry func(attempt int, wait time.Duration, reason string),
 ) (int64, error) {
+	return SendApprovedRetryKind(ctx, dial, ip, port, path, rid, index, "", onProgress, onRetry)
+}
+
+// SendApprovedRetryKind 和 SendApprovedRetry 一样，多带一个消息类型。
+func SendApprovedRetryKind(
+	ctx context.Context, dial DialFunc, ip string, port int,
+	path, rid string, index int, kind string,
+	onProgress func(sent, total int64),
+	onRetry func(attempt int, wait time.Duration, reason string),
+) (int64, error) {
 	meta, err := DescribeFile(path)
 	if err != nil {
 		return 0, err
@@ -385,7 +395,7 @@ func SendApprovedRetry(
 				onProgress(0, meta.Size)
 			}
 		}
-		n, err := sendFileOnce(ctx, dial, ip, port, path, rid, index, onProgress)
+		n, err := sendFileOnce(ctx, dial, ip, port, path, kind, rid, index, onProgress)
 		if err == nil {
 			return n, nil
 		}

@@ -73,6 +73,9 @@ type WeftService struct {
 	syncSrv *appsync.Server
 	// xferSrv 是文件互传的接收端，和同步服务分端口、分鉴权。
 	xferSrv *filexfer.Server
+	// lanSrv 是局域网直连的接收端（端口 4163），lanDisc 负责发现同一网段的设备。
+	lanSrv  *filexfer.Server
+	lanDisc *filexfer.Discovery
 	// 服务发现只留最近一次结果：它不是历史数据，重开 App 就该重扫
 	scanMu      sync.Mutex
 	scanRunning bool
@@ -233,31 +236,8 @@ func New(store *store.Store) *WeftService {
 		})
 	})
 	s.xferSrv = filexfer.New(store, s.inboxDir, s.listenTailnet, s.xferPeer)
-	// 收不收文件由开关决定；监听本身一直开着，给诊断留个认身份的 ping
-	s.xferSrv.SetEnabled(s.fileXferOn)
-	// 收到文件就告诉界面：底部弹一条，点开是收件箱。窗口没开时事件会丢，
-	// 那边下次进页面会重新拉一遍清单，不影响文件本身已经落盘。
-	s.xferSrv.OnFile(func(f model.FileXfer) {
-		// 落盘那条日志在 filexfer 里已经打过，这里只管通知界面
-		s.mu.Lock()
-		app := s.app
-		s.mu.Unlock()
-		if app != nil {
-			app.Event.Emit("weft:file-in", f)
-		}
-	})
-	// 其他账号请求往本机发文件：弹确认框，并把窗口叫到前面。
-	// 窗口收着的时候弹在看不见的地方，发送方只能干等到超时。
-	s.xferSrv.OnRequest(func(req model.FileRequest) {
-		log.Printf("[xfer] %s（%s）请求跨账号发送 %d 个文件，等待确认", req.Host, req.IP, len(req.Files))
-		s.mu.Lock()
-		app := s.app
-		s.mu.Unlock()
-		if app != nil {
-			app.Event.Emit("weft:file-request", req)
-		}
-		s.bringToFront()
-	})
+	s.wireXfer(s.xferSrv)
+	s.initLanXfer()
 	s.reload()
 	s.mu.Lock()
 	s.fw = netio.New(s.engine.Dialer())
@@ -275,8 +255,12 @@ func (s *WeftService) attach(app *application.App) {
 	s.autoConnect()
 	s.watchAPIKeyExpiry()
 	go s.watchNameSync()
+	// 局域网发现与局域网监听不依赖隧道，界面起来就把端口挂上
+	s.startLanXfer()
 	// 文件互传与数据同步的接收端要自己盯住：连接那一下的启动可能赶在网卡就绪之前
 	go s.watchListeners()
+	// 上次退出发到一半的消息没有机会回写状态，启动时统一标成失败
+	s.store.FailUnfinishedChatMsg(lang.T("应用已退出，这次没有发完"))
 }
 
 // autoConnect 在启动与保存配置后复用，避免「配置好了还要手动再点一次连接」。

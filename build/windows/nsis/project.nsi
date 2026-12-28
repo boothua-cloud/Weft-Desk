@@ -363,6 +363,14 @@ Function EnsureFirewall
     Pop $0
     nsExec::ExecToLog 'netsh advfirewall firewall add rule name=WeftInbound-ICMPv4 dir=in action=allow protocol=icmpv4:8,any profile=any enable=yes'
     Pop $0
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=WeftInbound-4163'
+    Pop $0
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name=WeftInbound-4163 dir=in action=allow protocol=TCP localport=4163 profile=any enable=yes'
+    Pop $0
+    nsExec::ExecToLog 'netsh advfirewall firewall delete rule name=WeftInbound-4162-udp'
+    Pop $0
+    nsExec::ExecToLog 'netsh advfirewall firewall add rule name=WeftInbound-4162-udp dir=in action=allow protocol=UDP localport=4162 profile=any enable=yes'
+    Pop $0
 FunctionEnd
 
 ; 安装本体：界面点击「立即安装」和 /S 静默升级都走这里

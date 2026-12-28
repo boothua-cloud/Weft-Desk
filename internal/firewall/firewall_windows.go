@@ -99,6 +99,32 @@ func EnsureInbound(port int) string {
 // 管理员（登录任务拉起），改端口时同步调用即可。
 func EnsureInboundElevated(port int) string { return EnsureInbound(port) }
 
+// fwUDPRuleName 是 UDP 入站规则名。仍然带 WeftInbound- 前缀，卸载时按前缀清掉。
+func fwUDPRuleName(port int) string { return "WeftInbound-" + strconv.Itoa(port) + "-udp" }
+
+// EnsureUDPInbound 放行局域网发现用的 UDP 端口。Windows 防火墙默认只拦入站，
+// 不加这条规则时信标发得出去收不回来，别的设备能看到本机、本机却看不到别人。
+func EnsureUDPInbound(port int) string {
+	if port <= 0 {
+		return ""
+	}
+	if _, err := netsh("advfirewall", "firewall", "show", "rule", "name="+fwUDPRuleName(port)); err == nil {
+		return ""
+	}
+	out, err := netsh("advfirewall", "firewall", "add", "rule",
+		"name="+fwUDPRuleName(port), "dir=in", "action=allow", "protocol=UDP",
+		"localport="+strconv.Itoa(port), "profile=any", "enable=yes")
+	if err == nil {
+		log.Printf("[fw] 已在 Windows 防火墙上放行 UDP %d", port)
+		return ""
+	}
+	if out == "" {
+		out = err.Error()
+	}
+	log.Printf("[fw] 放行 UDP %d 失败: %s", port, out)
+	return ""
+}
+
 // RunPrivilegedAction 在 Windows 上没有隐藏提权参数（提权走登录任务那一套）。
 func RunPrivilegedAction() (bool, int) { return false, 0 }
 

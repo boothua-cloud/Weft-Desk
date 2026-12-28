@@ -101,6 +101,16 @@ CREATE TABLE IF NOT EXISTS file_log (
   path TEXT NOT NULL DEFAULT '', ok INTEGER NOT NULL DEFAULT 1,
   error TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS chat_msg (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+  peer TEXT NOT NULL, peer_name TEXT NOT NULL DEFAULT '',
+  dir TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'file',
+  text TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0, path TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_chat_peer ON chat_msg(peer, id);
 CREATE TABLE IF NOT EXISTS forwards (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'custom',
   target TEXT NOT NULL, target_port INTEGER NOT NULL, local_port INTEGER NOT NULL,
@@ -175,6 +185,10 @@ CREATE TABLE IF NOT EXISTS ai_send_log (
 	// 保留策略先落一份默认值，之后由配置覆盖
 	s.initAuditRetention()
 	s.pruneAudit()
+	// 文件互传改成会话流之后，把旧的传输记录一次性搬成消息，老历史不丢
+	if err := s.migrateFileLogToChat(); err != nil {
+		return err
+	}
 	return nil
 }
 

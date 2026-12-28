@@ -23,6 +23,11 @@ export const EN: Record<string, Translation> = {
   '刷新中…': 'Refreshing…',
   '已刷新': 'Refreshed',
   '关闭': 'Close',
+  '配置同步': 'Config sync',
+  '与 {name} 交换应用书签、端口转发、终端服务器': 'Exchange app bookmarks, forwards and terminal servers with {name}',
+  '配置同步走 tailnet，局域网设备用不了': 'Config sync runs over tailnet, so it is not available for LAN devices',
+  '这台设备不在线，配置同步用不了': 'This device is offline, so config sync is not available',
+  '同步结果会作为消息留在会话里': 'Sync results are kept in this conversation as messages',
   '取消': 'Cancel',
   '保存': 'Save',
   '删除': 'Delete',
@@ -393,6 +398,24 @@ export const EN: Record<string, Translation> = {
   '记录已清空，收到过的文件不动': 'Log cleared. Files you received are untouched',
   '清空失败：': 'Could not clear: ',
   '打开收件目录': 'Open inbox folder',
+  '文件走 tailnet 与局域网直连；不同账号或局域网设备要先经对方同意才能发送。': 'Files go directly over tailnet or LAN; other accounts and LAN devices need approval first.',
+  '隧道连上或打开接收后，这里会列出可发送的设备': 'Devices appear here once the tunnel is connected or receiving is on',
+  '我的网络': 'My network',
+  '局域网': 'LAN',
+  '局域网设备，发送前需要对方同意': 'LAN device; the other side must approve before sending',
+  '不同账号，发送前需要对方同意': 'Different account; the other side must approve before sending',
+  '清空会话': 'Clear chat',
+  '还没有消息，在下面输入文字，或发送图片、文件': 'No messages yet. Type below or send images and files',
+  '图片': 'Image',
+  '发送失败': 'Send failed',
+  '输入消息，回车发送，Shift+Enter 换行': 'Type a message. Enter to send, Shift+Enter for a new line',
+  '表情': 'Emoji',
+  '发送中 {p}%': 'Sending {p}%',
+  '准备发送…': 'Preparing…',
+  '我：': 'Me: ',
+  '[图片]': '[Image]',
+  '{peer} 发来消息：{text}': '{peer} sent a message: {text}',
+  '{peer} 发来图片': '{peer} sent an image',
   '正在接收': 'Receiving',
   '不接收': 'Not receiving',
   '等隧道连上': 'Waiting for tunnel',
@@ -1814,6 +1837,12 @@ export const EN: Record<string, Translation> = {
     ' and close. A window kept on top floats above other apps, so logs stay visible while you work, and the setting stays with this window across pages.',
   '换设备不用重加。左边':
     'Swapping hardware does not mean re-adding rules. On the left, ',
+  '换设备不用重加。打开「文件互传」，选一台设备，点会话顶部的':
+    'Swapping hardware does not mean re-adding rules. Open Files, pick a device, and click ',
+  '。面板里三类各一行：应用书签、端口转发、终端服务器，每行的开关决定这次搬不搬；点哪一行，右边就列出哪一类的条目，可以搜索、逐条勾选。对方地址预填这台设备，换过端口就在地址后补端口。授权两种方式：填对方给的同步码，或切到对方确认，点读取、推送、取回后对方界面弹确认框，点同意这边自动继续。':
+    ' at the top of the conversation. The panel has one row per category: app bookmarks, forwards and terminal servers, and each switch decides whether that category moves this time; click a row and the right side lists its entries, with search and per-item ticks. The peer address is prefilled with this device; append a port only if it was changed. Two ways to authorise: type the sync code it gave you, or switch to peer approval so their app pops a confirm box when you read, push or pull, and carries on once they agree.',
+  '只把对方的清单读回来，两边都不改；推送把本机勾中的条目发过去，取回把对方勾中的条目拉过来。同一条两边都有时留改得晚的那份，本机没有的才补进来，删除不同步。本机那一行显示同步码开关、同步码和监听状态，点状态文字能展开端口。每次推送、取回的结果会作为一条消息留在会话里。':
+    ' to fetch just their list without changing either side; Push sends the local entries you ticked, and Pull brings over the peer entries you ticked. When both sides have the same entry the later edit wins, only missing ones are added, and deletions are never synced. The local row holds the sync switch, sync code and listening state; click the state text to expand the port. Every push and pull result stays in the conversation as a message.',
   '里三类各一行：':
     ' has one row per category:',
   '， 每行一个开关决定这次搬不搬。点哪一行，右边就翻出哪一类的条目，可以搜、可以逐条勾，取消的不搬。 顶部填对方地址，两条路任选：填对方生成的':
@@ -1838,8 +1867,8 @@ export const EN: Record<string, Translation> = {
     ' and read as content at export time, so the file never points at a path on the exporting machine and works straight away on the other side; a key file that cannot be read is named on the spot. Over the network ',
   '密码不跟着走':
     'passwords stay behind',
-  '（存在本机钥匙串里），到那台设备第一次连的时候再输一遍。 导出配置文件会把登录密码和私钥口令一起带上，那台导入后直接能连。 主机指纹两边都不带，新设备第一次连会照常确认一次。 「记录」页签里能看到每次跟谁搬了什么、成没成，最多留 500 条。':
-    ' (they live in the local keychain) and are asked for once on that device\'s first connection. An exported file does carry login passwords and key passphrases, so the other side can connect right away. Host fingerprints never travel; a new device confirms once as usual. The Log tab shows what moved where and whether it worked, keeping the last 500 entries.',
+  '（存在本机钥匙串里），到那台设备第一次连的时候再输一遍。 导出配置文件会把登录密码和私钥口令一起带上，那台导入后直接能连。 主机指纹两边都不带，新设备第一次连会照常确认一次。 每次推送、取回的结果留在会话里。':
+    ' (they live in the local keychain) and are asked for once on that device\'s first connection. An exported file does carry login passwords and key passphrases, so the other side can connect right away. Host fingerprints never travel; a new device confirms once as usual. Every push and pull result stays in the conversation.',
   '传输只走 tailnet，两台设备要连着同一个服务端，数据不经过任何服务器。 同步码在系统钥匙串里，嫌旧可以点「换一个码」。':
     'Transfers stay inside the tailnet: both devices must be on the same server and no data touches any server. The sync code lives in the system keychain; New code replaces it.',
   '把 tailnet 里的服务映射到本地端口，比如「本地 3306 → 192.168.10.20:3306」，之后':
@@ -1988,8 +2017,8 @@ export const EN: Record<string, Translation> = {
     ' The bottom-left buttons and shortcuts',
   '搜索框':
     'Search box',
-  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、数据传输；设备、路由、成员、钥匙和 ACL 收在':
-    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Data transfer; devices, routes, members, keys and ACL moved under ',
+  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、文件互传；设备、路由、成员、钥匙和 ACL 收在':
+    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Files; devices, routes, members, keys and ACL moved under ',
   '， 其余也在左下角':
     ', and the rest live in the settings window opened by the ',
   '打开的设置窗口里：通用、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。':
