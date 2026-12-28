@@ -17,7 +17,7 @@ func helpTarget(args []string) (string, bool) {
 	}
 	switch args[0] {
 	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
-		"received", "messages", "service", "upgrade", "wait", "ip", "version", "help":
+		"received", "service", "upgrade", "wait", "ip", "version", "help":
 		return args[0], true
 	}
 	return "", false
@@ -194,7 +194,8 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 通过 tailnet 把文件或文字消息发给另一台设备（对方要开着收文件）。
   <设备名或地址>   对端设备名（weft status 里看）或 100.x 地址
   <文件>           要发送的本地文件路径（不支持文件夹）
-  --text 内容      发一条文字消息，对方是桌面版时直接显示在「消息」里
+  --text 内容      发一条文字消息，对方是桌面版时直接显示在「消息」里；
+                   对方是旧版本或服务器版会直接提示
 跨账号发送要对方同意；桌面端会弹确认框，服务器版按 accept-from / askCrossAccount 处理。
 需要 root。
 `
@@ -208,12 +209,6 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
   --accept 编号    同意这条请求，对方会继续上传
   --deny 编号      拒绝这条请求
 需要 root。
-`
-	case "messages":
-		return `用法：weft messages [--json]
-
-看最近收到的文字、图片和文件消息（服务器版没有界面，只留最近 100 条在内存里）。
-文字消息不落盘；图片和文件在收件目录里，路径会一起列出来。需要 root。
 `
 	case "service":
 		switch helpSub("service", rest) {

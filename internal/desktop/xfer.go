@@ -396,6 +396,11 @@ func (s *WeftService) SendText(ctx context.Context, ip, text string) (string, er
 	if err != nil {
 		return "", err
 	}
+	// 文字消息要靠对方界面显示。先问一下对方收不收，老版本和服务器版
+	// 直接提示，别把内容当临时文件发过去、对方又看不到
+	if err := filexfer.TextCheck(ctx, t.dial, t.ip, t.port); err != nil {
+		return "", err
+	}
 	dir, err := os.MkdirTemp("", "weft-text-*")
 	if err != nil {
 		return "", err

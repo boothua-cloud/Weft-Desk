@@ -689,4 +689,8 @@ var en = map[string]string{
 	"读不到应用的 Bundle ID，无法设置开机自启":           "Could not read the app bundle ID; launch at login was not changed",
 	"无法写入开机自启配置：%w":                       "Could not save the launch-at-login setting: %w",
 	"无法取消开机自启：%w":                         "Could not remove the launch-at-login setting: %w",
+	"对方不接收文字消息":                           "The other side does not accept text messages",
+	"对方是服务器版，不接收文字消息，改发文件吧":               "The other side is the server edition, which does not accept text messages; send it as a file instead",
+	"对方的云栈版本较旧（v%s），不支持文字消息，先升级对方，或改发文件": "The other side runs an older Weft (v%s) that does not support text messages; upgrade it or send as a file",
+	"对方的云栈版本较旧，不支持文字消息，先升级对方，或改发文件":      "The other side runs an older Weft that does not support text messages; upgrade it or send as a file",
 }

@@ -77,7 +77,6 @@ type Runner struct {
 	fw      *netio.Hub
 	xfer    *filexfer.Server
 	rec     *memRecorder
-	chat    *memChat
 
 	mu       sync.RWMutex
 	forwards []model.ForwardRule
@@ -103,28 +102,12 @@ func New(cfgPath string, cfg *Config) *Runner {
 		eng:      eng,
 		fw:       netio.New(eng.Dialer()),
 		rec:      rec,
-		chat:     &memChat{},
 		forwards: append([]model.ForwardRule(nil), cfg.Forwards...),
 	}
 	r.xfer = filexfer.New(rec, r.inboxDir, eng.ListenTailnet, r.peerCheck)
 	r.xfer.SetEnabled(r.cfg.fileXferOn)
 	r.xfer.OnFile(func(f model.FileXfer) {
 		log.Printf("[xfer] 收到 %s 发来的 %s（%d 字节）", f.Peer, f.Name, f.Size)
-	})
-	// 服务器版没有界面：收到的文字/图片/文件记在内存里，用 weft messages 看
-	r.xfer.OnChat(func(m model.ChatMsg) int64 {
-		if m.At == "" {
-			m.At = time.Now().Format(time.RFC3339)
-		}
-		if m.PeerName == "" {
-			m.PeerName = m.Peer
-		}
-		if m.Kind == "text" {
-			log.Printf("[xfer] 收到 %s 发来的文字：%s", m.PeerName, clipText(m.Text, 80))
-		} else {
-			log.Printf("[xfer] 收到 %s 发来的%s %s（%d 字节）", m.PeerName, chatKindName(m.Kind), m.Name, m.Size)
-		}
-		return r.chat.add(m)
 	})
 	// 跨账号收件：白名单里的来源直接同意；开了 AskCrossAccount 的挂起等
 	// CLI 放行；其余一律拒绝，别让发送方干等到超时。同账号直传不受影响。
@@ -549,9 +532,6 @@ func (r *Runner) mux() http.Handler {
 			writeErr(w, http.StatusMethodNotAllowed, "只支持 GET 和 POST")
 		}
 	}))
-	mux.HandleFunc("/v1/messages", r.guard(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, r.chat.list(100))
-	}))
 	return mux
 }
 
@@ -636,56 +616,4 @@ func (m *memRecorder) count() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return int(m.total)
-}
-
-// ---------- 收到的消息（内存） ----------
-
-// memChat 只留最近 100 条收到的文字/图片/文件消息。服务器版没有界面，
-// 文字消息不落盘，用 `weft messages` 看最近收到的。
-type memChat struct {
-	mu    sync.Mutex
-	seq   int64
-	items []model.ChatMsg
-}
-
-func (m *memChat) add(c model.ChatMsg) int64 {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.seq++
-	c.ID = m.seq
-	c.Dir = "in"
-	m.items = append(m.items, c)
-	if len(m.items) > 100 {
-		m.items = m.items[len(m.items)-100:]
-	}
-	return m.seq
-}
-
-func (m *memChat) list(limit int) []model.ChatMsg {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := make([]model.ChatMsg, 0, limit)
-	for i := len(m.items) - 1; i >= 0 && len(out) < limit; i-- {
-		out = append(out, m.items[i])
-	}
-	return out
-}
-
-// clipText 把日志里的长文字截短，换行压成空格，免得一行日志刷半屏。
-func clipText(s string, max int) string {
-	r := []rune(strings.Join(strings.Fields(s), " "))
-	if len(r) > max {
-		return string(r[:max]) + "…"
-	}
-	return string(r)
-}
-
-func chatKindName(kind string) string {
-	switch kind {
-	case "image":
-		return "图片"
-	case "file":
-		return "文件"
-	}
-	return "消息"
 }

@@ -245,6 +245,9 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 		"version": appinfo.Version,
 		"port":    Port,
 		"receive": s.receiveOn(),
+		// 收不收文字消息看有没有会话回调：桌面版有界面能显示，服务器版没有
+		"text":   s.chatSink() != nil,
+		"server": appinfo.Headless,
 	})
 }
 
@@ -311,6 +314,12 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 	// 文字消息：内容就是请求体，不落盘，直接记成一条会话消息。仍然走同一个
 	// 上传与同意流程，所以跨账号的文字也受同一套授权约束。
 	if kind == "text" {
+		// 服务器版没有界面，收了也看不到：直接拒绝，别让发送方以为发到了
+		sink := s.chatSink()
+		if sink == nil {
+			writeErr(w, http.StatusNotAcceptable, lang.T("对方不接收文字消息"))
+			return
+		}
 		n, text, terr := readTextBody(r.Body, same, want)
 		if terr != nil {
 			writeErr(w, http.StatusBadRequest, terr.Error())
@@ -320,9 +329,7 @@ func (s *Server) handleFile(w http.ResponseWriter, r *http.Request) {
 			Peer: ip, PeerName: host, Dir: "in", Kind: "text",
 			Text: text, Name: normalizeName(name), Size: n, Done: true, OK: true,
 		}
-		if sink := s.chatSink(); sink != nil {
-			msg.ID = sink(msg)
-		}
+		msg.ID = sink(msg)
 		if !same {
 			s.rememberUpload(rid, idx, savedFile{Name: msg.Name, Size: n})
 		}

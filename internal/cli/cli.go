@@ -42,7 +42,7 @@ func MaybeRun(args []string) (bool, int) {
 	cmd := args[1]
 	switch cmd {
 	case "serve", "status", "login", "up", "down", "forward", "routes", "send",
-		"received", "messages", "service", "upgrade", "wait", "ip", "version", "help", "-h", "--help",
+		"received", "service", "upgrade", "wait", "ip", "version", "help", "-h", "--help",
 		// --version 是顺手写的习惯用法，不给它开个口子的话，
 		// headless 构建会掉进界面分支，回一句「这个构建没有界面」
 		"-v", "--version":
@@ -133,8 +133,6 @@ func run(cmd string, args []string) error {
 		return cmdRoutes(args)
 	case "received":
 		return cmdReceived(args)
-	case "messages":
-		return cmdMessages(args)
 	case "send":
 		return cmdSend(args)
 	case "service":
@@ -169,7 +167,6 @@ const usageBody = `用法：weft <命令> [参数]
   received              看最近收到的文件
   received --pending    看等着确认的跨账号发送请求
   received --accept <编号> / --deny <编号>  放行或拒绝一条跨账号发送
-  messages              看最近收到的文字/文件消息（服务器版没有界面）
   service install       装成 systemd 服务（Linux）
   service uninstall     卸掉
   service status        看服务在不在跑
@@ -1240,6 +1237,12 @@ func cmdSend(args []string) error {
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	if textSet {
+		// 对方是服务器版或旧版桌面版时收不到文字，先拦下来给清楚的提示
+		if err := filexfer.TextCheck(ctx, d.DialContext, ip, filexfer.Port); err != nil {
+			return err
+		}
+	}
 	last := time.Now()
 	progress := func(sent, total int64) {
 		if time.Since(last) < 300*time.Millisecond {
@@ -1364,50 +1367,6 @@ func cmdReceived(args []string) error {
 		}
 		fmt.Fprintf(out, "%s  %-10s %-20s %8s  %s\n",
 			it.At, mark, it.Peer, humanBytes(it.Size), it.Path)
-	}
-	return nil
-}
-
-// ---------- messages ----------
-
-func cmdMessages(args []string) error {
-	g := parse(args)
-	raw, err := call(g.config, http.MethodGet, "/v1/messages", nil)
-	if err != nil {
-		return err
-	}
-	if g.json {
-		fmt.Fprintln(out, string(raw))
-		return nil
-	}
-	var items []model.ChatMsg
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return err
-	}
-	if len(items) == 0 {
-		fmt.Fprintln(out, "还没收到消息")
-		return nil
-	}
-	for _, it := range items {
-		when := it.At
-		if t, err := time.Parse(time.RFC3339, it.At); err == nil {
-			when = t.Local().Format("2006-01-02 15:04:05")
-		}
-		from := it.PeerName
-		if from == "" {
-			from = it.Peer
-		}
-		var body string
-		switch it.Kind {
-		case "text":
-			body = "[文字] " + strings.Join(strings.Fields(it.Text), " ")
-		case "image":
-			body = fmt.Sprintf("[图片] %s %s  %s", it.Name, humanBytes(it.Size), it.Path)
-		default:
-			body = fmt.Sprintf("[文件] %s %s  %s", it.Name, humanBytes(it.Size), it.Path)
-		}
-		fmt.Fprintf(out, "%s  %s\n", when, from)
-		fmt.Fprintf(out, "        %s\n", body)
 	}
 	return nil
 }

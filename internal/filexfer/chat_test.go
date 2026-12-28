@@ -215,3 +215,35 @@ func TestCrossAccountSendTextKind(t *testing.T) {
 		t.Fatalf("文字消息没按文字落库：%+v", msgs)
 	}
 }
+
+// 服务器版没有会话回调，不接收文字消息：直接拒绝，别让发送方以为发到了。
+func TestTextRejectedWithoutChatSink(t *testing.T) {
+	st := newStore(t)
+	dir := t.TempDir()
+	s := New(st, func() string { return dir }, nil, func(ip string) (string, bool, error) {
+		return "ThinkBook", true, nil
+	})
+	ts := httptest.NewServer(s.Mux())
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/v1/file?kind=text&name="+url.QueryEscape("文字-20261228-120000.txt"),
+		"application/octet-stream", bytes.NewReader([]byte("你好\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNotAcceptable {
+		t.Fatalf("没有会话回调时应拒绝文字消息，实际 %s", resp.Status)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "不接收文字消息") {
+		t.Fatalf("错误提示不对：%s", body)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("拒绝时不应落盘：%v", entries)
+	}
+	msgs, _ := st.ListChatMsgs(0)
+	if len(msgs) != 0 {
+		t.Fatalf("不应留下消息：%+v", msgs)
+	}
+}
