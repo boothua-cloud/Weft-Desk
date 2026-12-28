@@ -95,6 +95,8 @@ const fabSide = computed<'left' | 'right'>(() => {
 })
 const fabY = computed(() => {
   if (fabPos.value) return fabPos.value.y
+  // 消息页整页是对话，默认贴底会悬在输入框右侧；没拖过时竖直居中
+  if (page.value === 'files') return clampFab(0, (winH.value - FAB_SIZE) / 2).y
   return clampFab(0, winH.value - 24 - FAB_SIZE).y
 })
 const fabStyle = computed(() => {
