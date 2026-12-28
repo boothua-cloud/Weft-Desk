@@ -60,9 +60,14 @@ fi
 
 gzip -9 -c CHANGELOG.md > "$WORK/CHANGELOG.md.gz" 2>/dev/null || : > "$WORK/CHANGELOG.md.gz"
 
+# 预览版只有 preview.json，没有 latest.json：别把不存在的清单传进去（脚本会直接退出）
+PUT_ARGS=(--put "$WORK/CHANGELOG.md.gz" --put "$WORK/preview.json")
+if [ -f "$WORK/latest.json" ]; then
+  PUT_ARGS+=(--put "$WORK/latest.json")
+fi
 python3 scripts/sync-cnb.py \
   --repo "$CNB_REPO" --token "$CNB_TOKEN" --tag "$TAG" \
   --prerelease "$PRERELEASE" --notes-file "$WORK/notes.md" \
   --assets-dir "$WORK/assets" \
-  --put "$WORK/CHANGELOG.md.gz" --put "$WORK/latest.json" --put "$WORK/preview.json"
+  "${PUT_ARGS[@]}"
 echo "已同步 $TAG 和更新记录到 CNB"
