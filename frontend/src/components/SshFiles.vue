@@ -326,6 +326,28 @@ async function up() {
   await load(i <= 0 ? '/' : path.value.slice(0, i))
 }
 
+// 文件面板作为原生拖放目标是靠 data-file-drop-target 属性；Wails 把落点元素的
+// 属性一起带回来，这里用它认出是拖到了文件面板还是某个目录行上。
+const DROP_MARK = 'sftp-files'
+
+async function uploadPaths(paths: string[], into: string) {
+  if (!paths.length || !props.sessionId || busy.value) return
+  busy.value = tr('上传中…')
+  try {
+    const fails = await api.sshUpload(props.sessionId, into, paths)
+    if (fails.length) {
+      emit('notify', tr('上传完成，{n} 项失败：{why}', { n: fails.length, why: fails[0] }))
+    } else {
+      emit('notify', tr('已上传 {n} 项', { n: paths.length }))
+    }
+    if (into === path.value) await load(path.value)
+  } catch (e: any) {
+    emit('notify', tr('上传失败：') + (e?.message ?? e))
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function upload(into: string = path.value) {
   if (!props.sessionId || busy.value) return
   let paths: string[] = []
@@ -335,18 +357,7 @@ async function upload(into: string = path.value) {
     emit('notify', tr('选文件失败：') + (e?.message ?? e))
     return
   }
-  if (!paths.length) return
-  busy.value = tr('上传中…')
-  try {
-    const fails = await api.sshUpload(props.sessionId, into, paths)
-    if (fails.length) emit('notify', tr('{ok} 个传完，{bad} 个失败', { ok: paths.length - fails.length, bad: fails.length }))
-    else emit('notify', tr('已上传 {n} 个文件', { n: paths.length }))
-    if (into === path.value) await load(path.value)
-  } catch (e: any) {
-    emit('notify', tr('上传失败：') + (e?.message ?? e))
-  } finally {
-    busy.value = ''
-  }
+  await uploadPaths(paths, into)
 }
 
 async function download(f: SshFile) {
@@ -476,7 +487,7 @@ function removePicked() {
   asking.value = {
     title: tr('删掉选中的 {n} 项？', { n: items.length }),
     desc: items.some((f) => f.dir)
-      ? tr('目录里有东西的话删不掉，要先清空。删了找不回来。')
+      ? tr('目录会连同里面的内容一起删掉，删了找不回来。')
       : tr('删了找不回来。'),
     ok: tr('删除'),
     tone: 'danger',
@@ -533,7 +544,7 @@ async function createDir() {
 function remove(f: SshFile) {
   asking.value = {
     title: tr('删掉 {name}？', { name: f.name }),
-    desc: f.dir ? tr('目录里还有东西的话删不掉，要先清空。') : tr('删了找不回来。'),
+    desc: f.dir ? tr('目录会连同里面的内容一起删掉，删了找不回来。') : tr('删了找不回来。'),
     ok: tr('删除'),
     tone: 'danger',
     action: async () => {
@@ -761,6 +772,20 @@ const offs: (() => void)[] = []
 
 onMounted(() => {
   window.addEventListener('keydown', onMenuKey, true)
+  // 从本机文件管理器拖进来的文件/目录：原生拖放把路径送到后端再转过来
+  offs.push(Events.On('weft:files-dropped', (ev: any) => {
+    const raw = ev?.data
+    const p = (raw?.data ?? raw) as {
+      files?: string[]
+      details?: { id?: string; attributes?: Record<string, string> }
+    } | undefined
+    if (!p?.files?.length) return
+    const attrs = p.details?.attributes || {}
+    if (attrs['data-file-drop-target'] !== DROP_MARK) return
+    const into = attrs['data-drop-path'] || path.value
+    if (!props.sessionId || !into || busy.value) return
+    void uploadPaths(p.files, into)
+  }))
   offs.push(Events.On('weft:ssh-progress', (ev: any) => {
     const t = ev?.data as SshTransfer
     if (!t || t.sessionId !== props.sessionId) return
@@ -824,7 +849,7 @@ watch(() => props.sessionId, (id) => {
 </script>
 
 <template>
-  <aside class="fp">
+  <aside class="fp" data-file-drop-target="sftp-files" :data-drop-hint="tr('松开上传')">
     <div class="fp-head">
       <button class="fp-crumb" :disabled="path === '/'" :title="tr('上一级')" @click="up">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7"
@@ -938,6 +963,7 @@ watch(() => props.sessionId, (id) => {
              :class="{ dir: f.dir, arc: !!f.archive, moving: dragging?.path === f.path, 'drop-in': dropDir === f.path, picked: isPicked(f) }"
              :title="f.archive ? f.path + ' · ' + tr('压缩包（{kind}）', { kind: f.archive }) : f.path"
              :data-path="f.path" draggable="true"
+             v-bind="f.dir ? { 'data-file-drop-target': 'sftp-files', 'data-drop-path': f.path } : {}"
              @dragstart="onDragStart($event, f)" @dragend="onDragEnd"
              @dragover="f.dir && onDragOver($event, f.path)"
              @dragleave="f.dir && onDragLeave(f.path)"
@@ -1073,6 +1099,35 @@ watch(() => props.sessionId, (id) => {
   flex-direction: column;
   background: var(--surface-2, rgba(0, 0, 0, .012));
   min-height: 0;
+  position: relative;
+}
+/* 本机文件拖到文件面板上：Wails 给落点元素加 file-drop-target-active */
+.fp.file-drop-target-active {
+  background: var(--brand-soft);
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
+}
+.fp.file-drop-target-active::after {
+  content: attr(data-drop-hint);
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  z-index: 6;
+}
+.fp-row.file-drop-target-active {
+  background: var(--brand-soft);
+  outline: 2px dashed var(--brand);
+  outline-offset: -2px;
 }
 .fp-head {
   display: flex; align-items: center; gap: 4px;

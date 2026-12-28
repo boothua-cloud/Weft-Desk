@@ -166,6 +166,15 @@ async function reveal(m: ChatMsg) {
   }
 }
 
+async function openFile(m: ChatMsg) {
+  closeMenu()
+  try {
+    await api.openChatFile(m.id)
+  } catch (err: any) {
+    emit('notify', err?.message ?? String(err))
+  }
+}
+
 async function clearChat() {
   const p = target.value
   if (!p) return
@@ -320,7 +329,7 @@ function insertEmoji(e: string) {
 function openMenu(ev: MouseEvent, m: ChatMsg) {
   emojiOpen.value = false
   const w = 160
-  const rows = 1 + (m.kind === 'text' && m.text ? 1 : 0) + (canReveal(m) ? 2 : 0) + (canForward(m) ? 1 : 0) + (m.dir === 'out' ? 1 : 0)
+  const rows = 1 + (m.kind === 'text' && m.text ? 1 : 0) + (canReveal(m) ? 3 : 0) + (canForward(m) ? 1 : 0) + (m.dir === 'out' ? 1 : 0)
   const h = rows * 30 + 12
   menu.value = {
     x: Math.max(6, Math.min(ev.clientX, window.innerWidth - w - 6)),
@@ -677,14 +686,16 @@ onUnmounted(() => {
                     </div>
                   </template>
                   <template v-else-if="imgShown(m)">
-                    <img class="fx-img" :src="images.get(m.id)" :alt="m.name || t('图片')" @load="scrollBottom(false)" />
+                    <img class="fx-img" :class="{ clk: !!m.path }" :src="images.get(m.id)" :alt="m.name || t('图片')"
+                         :title="m.path ? t('点击用默认应用打开') : ''"
+                         @click.stop="m.path && openFile(m)" @load="scrollBottom(false)" />
                   </template>
                   <template v-else>
                     <div
                       class="fx-file"
                       :class="[fileTone(m.name), { clk: !!m.path }]"
-                      :title="m.path ? t('点击在文件夹中显示') : ''"
-                      @click.stop="m.path && reveal(m)"
+                      :title="m.path ? t('点击用默认应用打开') : ''"
+                      @click.stop="m.path && openFile(m)"
                     >
                       <span class="fx-file-ico">{{ fileExt(m.name) }}</span>
                       <span class="fx-file-info">
@@ -832,6 +843,7 @@ onUnmounted(() => {
     >
       <button v-if="menu.m.kind === 'text' && menu.m.text" type="button" @click="copyText(menu.m)">{{ t('复制') }}</button>
       <button v-if="canForward(menu.m)" type="button" @click="openForward(menu.m)">{{ t('转发') }}</button>
+      <button v-if="canReveal(menu.m)" type="button" @click="openFile(menu.m)">{{ t('用默认应用打开') }}</button>
       <button v-if="canReveal(menu.m)" type="button" @click="reveal(menu.m)">{{ t('在文件夹中显示') }}</button>
       <button v-if="canReveal(menu.m)" type="button" @click="copyPath(menu.m)">{{ t('复制路径') }}</button>
       <button v-if="menu.m.dir === 'out'" type="button" class="bad" @click="recall(menu.m)">{{ t('撤回') }}</button>
@@ -1099,6 +1111,7 @@ onUnmounted(() => {
   background: var(--surface-3);
   object-fit: contain;
 }
+.fx-img.clk { cursor: pointer; }
 
 /* 文件卡片：一整块可点，右键还有「在文件夹中显示」「复制路径」「撤回」 */
 .fx-file { display: flex; align-items: center; gap: 10px; min-width: 188px; max-width: 300px; padding: 2px 2px; }

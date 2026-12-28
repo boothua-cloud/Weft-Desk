@@ -133,22 +133,60 @@ func (s *Session) Mkdir(p string) error {
 	return nil
 }
 
-// Remove 删文件或空目录。目录用 RemoveDirectory，否则 SFTP 会报错。
+// MkdirAll 建目录，父级缺了也会一起建出来（上传整个目录时用）。
+func (s *Session) MkdirAll(p string) error {
+	c, err := s.SFTP()
+	if err != nil {
+		return err
+	}
+	if err := c.MkdirAll(p); err != nil {
+		return lang.Errf("建不了目录：%v", err)
+	}
+	return nil
+}
+
+// Remove 删文件或目录。目录会连同里面的内容一起删掉：SFTP 的
+// RemoveDirectory 只能删空目录，所以自己走一遍 ReadDir/Lstat 逐层删。
+// 符号链接按文件删，不跟进去。
 func (s *Session) Remove(p string, dir bool) error {
 	c, err := s.SFTP()
 	if err != nil {
 		return err
 	}
-	if dir {
-		if err := c.RemoveDirectory(p); err != nil {
-			return lang.Errf("删不掉目录（要先把里面的东西删空）：%v", err)
+	if !dir {
+		if err := c.Remove(p); err != nil {
+			return lang.Errf("删不掉文件：%v", err)
 		}
 		return nil
 	}
-	if err := c.Remove(p); err != nil {
-		return lang.Errf("删不掉文件：%v", err)
+	if err := removeTreeSFTP(c, p); err != nil {
+		return lang.Errf("删不掉目录：%v", err)
 	}
 	return nil
+}
+
+func removeTreeSFTP(c *sftp.Client, dir string) error {
+	entries, err := c.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		child := path.Join(dir, e.Name())
+		st, err := c.Lstat(child)
+		if err != nil {
+			return err
+		}
+		if st.IsDir() {
+			if err := removeTreeSFTP(c, child); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := c.Remove(child); err != nil {
+			return err
+		}
+	}
+	return c.RemoveDirectory(dir)
 }
 
 // Rename 重命名/移动。同盘是原子的。

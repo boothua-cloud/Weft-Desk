@@ -582,6 +582,14 @@ export function OpenApp(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * OpenChatFile 用系统默认应用打开会话里的一条文件消息。收到的在收件目录里，
+ * 发出的在原路径；文件不在了就报错。
+ */
+export function OpenChatFile(id: number): $CancellablePromise<void> {
+    return $Call.ByID(942582165, id);
+}
+
+/**
  * OpenDevTools 供界面里的「更多」菜单调用。
  */
 export function OpenDevTools(): $CancellablePromise<void> {
@@ -1357,7 +1365,8 @@ export function SshTrustHost(id: string): $CancellablePromise<void> {
 }
 
 /**
- * SshUpload 依次上传多个文件，进度走事件。
+ * SshUpload 依次上传多个文件或目录，进度走事件。
+ * 目录按原结构在远端建出来再逐个文件传，符号链接和特殊文件跳过。
  * 
  * 一个失败不影响后面的：批量传十个，中间一个有权限问题，
  * 其余九个应该照常传完，最后把失败的列出来。

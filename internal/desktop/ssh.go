@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net"
 	"net/url"
@@ -945,7 +946,8 @@ func (s *WeftService) SshPickDir(ctx context.Context) (string, error) {
 	return p, nil
 }
 
-// SshUpload 依次上传多个文件，进度走事件。
+// SshUpload 依次上传多个文件或目录，进度走事件。
+// 目录按原结构在远端建出来再逐个文件传，符号链接和特殊文件跳过。
 //
 // 一个失败不影响后面的：批量传十个，中间一个有权限问题，
 // 其余九个应该照常传完，最后把失败的列出来。
@@ -963,6 +965,22 @@ func (s *WeftService) SshUpload(ctx context.Context, sessionID, remoteDir string
 	}
 	// 必须是空切片：nil 会序列化成 null，前端拿到再取 length 就炸
 	fails := []string{}
+	uploadFile := func(local, dir, label string) error {
+		st, err := os.Stat(local)
+		if err != nil {
+			return err
+		}
+		s.progress(sessionID, label, "up", 0, st.Size(), "")
+		_, err = sess.Upload(local, dir, func(done, total int64) {
+			s.progress(sessionID, label, "up", done, total, "")
+		})
+		if err != nil {
+			s.progress(sessionID, label, "up", 0, st.Size(), err.Error())
+			return err
+		}
+		s.progress(sessionID, label, "up", st.Size(), st.Size(), "")
+		return nil
+	}
 	for _, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
@@ -970,16 +988,52 @@ func (s *WeftService) SshUpload(ctx context.Context, sessionID, remoteDir string
 			continue
 		}
 		name := filepath.Base(p)
-		s.progress(sessionID, name, "up", 0, st.Size(), "")
-		_, err = sess.Upload(p, remoteDir, func(done, total int64) {
-			s.progress(sessionID, name, "up", done, total, "")
-		})
-		if err != nil {
-			s.progress(sessionID, name, "up", 0, st.Size(), err.Error())
-			fails = append(fails, name+"："+err.Error())
+		if !st.IsDir() {
+			if err := uploadFile(p, remoteDir, name); err != nil {
+				fails = append(fails, name+"："+err.Error())
+			}
 			continue
 		}
-		s.progress(sessionID, name, "up", st.Size(), st.Size(), "")
+		root := path.Join(remoteDir, name)
+		walkErr := filepath.WalkDir(p, func(fp string, d fs.DirEntry, werr error) error {
+			rel, rerr := filepath.Rel(p, fp)
+			if rerr != nil {
+				rel = filepath.Base(fp)
+			}
+			rel = filepath.ToSlash(rel)
+			label := name
+			if rel != "." {
+				label = name + "/" + rel
+			}
+			if werr != nil {
+				fails = append(fails, label+"："+werr.Error())
+				if d != nil && d.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			remote := root
+			if rel != "." {
+				remote = path.Join(root, rel)
+			}
+			if d.IsDir() {
+				if err := sess.MkdirAll(remote); err != nil {
+					fails = append(fails, label+"："+err.Error())
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !d.Type().IsRegular() {
+				return nil
+			}
+			if err := uploadFile(fp, path.Dir(remote), label); err != nil {
+				fails = append(fails, label+"："+err.Error())
+			}
+			return nil
+		})
+		if walkErr != nil {
+			fails = append(fails, name+"："+walkErr.Error())
+		}
 	}
 	if len(fails) > 0 {
 		s.audit("终端", "上传到 "+remoteDir, lang.Errf("%d 个文件失败", len(fails)))

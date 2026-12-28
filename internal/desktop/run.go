@@ -167,6 +167,8 @@ func Run(opt Options) error {
 		MinHeight:        640,
 		BackgroundColour: application.NewRGB(244, 246, 248),
 		URL:              "/",
+		// 终端文件面板支持把本机文件拖进来上传，靠原生拖放把路径送回来
+		EnableFileDrop: true,
 		// 先不显示：窗口一出现就可能是一块没有任何内容的底色。
 		// 等前端把启动画面画好了再 Show，用户看到的第一帧就是加载动画。
 		Hidden: true,
@@ -182,6 +184,26 @@ func Run(opt Options) error {
 	if w != nil {
 		// 记住主窗口：高危绑定方法只认它，应用内窗口加载的第三方页面一律拒绝。
 		svc.mainWindowID = w.ID()
+		// 原生文件拖放：带 data-file-drop-target 的元素收到文件后，把路径和目标
+		// 元素的属性一起转给前端（终端文件面板用它判断是不是拖到了自己身上）。
+		w.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+			ctx := e.Context()
+			if ctx == nil {
+				return
+			}
+			files := ctx.DroppedFiles()
+			if len(files) == 0 {
+				return
+			}
+			var details any
+			if d := ctx.DropTargetDetails(); d != nil {
+				details = d
+			}
+			app.Event.Emit("weft:files-dropped", map[string]any{
+				"files":   files,
+				"details": details,
+			})
+		})
 	}
 	// 截图/自动化用：WEFT_START_PAGE=forwards 启动后自动切到该页
 	if p := strings.TrimSpace(os.Getenv("WEFT_START_PAGE")); p != "" {

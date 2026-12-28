@@ -427,12 +427,21 @@ func TestSFTPRoundTrip(t *testing.T) {
 		t.Fatalf("下载内容不对: %q", again)
 	}
 
-	// 建目录 + 删文件
+	// 建目录 + 删文件（目录里有东西时也要能整个删掉）
 	if err := sess.Mkdir(filepath.Join(res.Home, "sub")); err != nil {
 		t.Fatalf("建目录失败: %v", err)
 	}
+	if err := sess.MkdirAll(filepath.Join(res.Home, "sub", "deep", "deeper")); err != nil {
+		t.Fatalf("建多级目录失败: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(remoteDir, "sub", "deep", "deeper", "a.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := sess.Remove(filepath.Join(res.Home, "sub"), true); err != nil {
 		t.Fatalf("删目录失败: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(remoteDir, "sub")); !os.IsNotExist(err) {
+		t.Fatal("非空目录没删干净")
 	}
 	if err := sess.Remove(remotePath, false); err != nil {
 		t.Fatalf("删文件失败: %v", err)

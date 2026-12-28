@@ -934,6 +934,7 @@ export const api = {
   openInbox: () => WeftService.OpenInbox(),
   revealFile: (id: number) => WeftService.RevealFile(id),
   revealChatFile: (id: number) => WeftService.RevealChatFile(id),
+  openChatFile: (id: number) => (WeftService as any).OpenChatFile(id),
   // 服务发现：显式触发，扫完结果留在后端，界面重开还能看
   scanServices: () => (WeftService as any).ScanServices() as Promise<string>,
   scanResults: () => parse<ScanView>((WeftService as any).ScanResults()),

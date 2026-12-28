@@ -821,6 +821,24 @@ func (s *WeftService) RevealChatFile(ctx context.Context, id int64) error {
 	return nil
 }
 
+// OpenChatFile 用系统默认应用打开会话里的一条文件消息。收到的在收件目录里，
+// 发出的在原路径；文件不在了就报错。
+func (s *WeftService) OpenChatFile(ctx context.Context, id int64) error {
+	if !s.callerAllowed(ctx) {
+		return errNotMainWindow
+	}
+	m, found := s.store.GetChatMsg(id)
+	if !found || m.Path == "" {
+		return lang.Errf("这条没有落盘路径")
+	}
+	st, err := os.Stat(m.Path)
+	if err != nil || st.IsDir() {
+		return lang.Errf("文件已经不在了")
+	}
+	openLocalFile(m.Path)
+	return nil
+}
+
 // ChatImage 把会话里一条图片消息读成 data URL 给界面内嵌预览。
 // 只读收件目录里收到的图片和本机自己选来发出去的图片，大小设上限，
 // 太大的图仍然按文件处理，不把整个界面拖慢。
@@ -883,6 +901,20 @@ func openDir(path string) {
 		cmd = exec.Command("open", path)
 	case "windows":
 		cmd = exec.Command("explorer", path)
+	default:
+		cmd = exec.Command("xdg-open", path)
+	}
+	_ = cmd.Start()
+}
+
+// openLocalFile 用系统默认应用打开一个本机文件（和双击文件一样）。
+func openLocalFile(path string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", path)
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
 	default:
 		cmd = exec.Command("xdg-open", path)
 	}
