@@ -160,7 +160,9 @@ jobs:
         # 一台机器装同一个文件即可。
         run: |
           export VERSION="$VER"
-          export PKG_VERSION="${VER//-/~}"
+          # 不能写 ${VER//-/~}：bash 5.2 会对替换串做波浪号展开，~ 变成 $HOME
+          # （runner 上直接成了 /home/runner，文件名拼出个不存在的目录）
+          export PKG_VERSION="$(printf '%s' "$VER" | tr '-' '~')"
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
           NFPM="$(go env GOPATH)/bin/nfpm"
 
