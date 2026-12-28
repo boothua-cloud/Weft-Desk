@@ -3,7 +3,7 @@
 #   brand\header.bmp   150x57   (page header strip)
 # Run from anywhere:  powershell -File build\windows\nsis\gen-brand.ps1 -Version 1.2.10
 param(
-    [string]$Version = "1.2.10"
+    [string]$Version = "1.2.11-rc1"
 )
 
 Add-Type -AssemblyName System.Drawing
