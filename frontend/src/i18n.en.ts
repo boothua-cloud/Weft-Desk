@@ -884,7 +884,7 @@ export const EN: Record<string, Translation> = {
   '出口': 'Exit',
   '接受子网路由': 'Accept subnet routes',
   '{n} 条': '{n} items',
-  '{n} 条路由': '{n} routes',
+  '{n} 条路由': { one: '{n} route', other: '{n} routes' },
   '任何一步断了，内网都访问不了': 'If any step is broken, nothing on the internal network is reachable',
   '通告': 'Advertised',
   '接受': 'Accepted',
@@ -911,6 +911,34 @@ export const EN: Record<string, Translation> = {
   '判不了': 'Cannot tell',
   '对端版本': 'Peer version',
   '去看策略': 'Open policy',
+  '正在检查…': 'Checking…',
+  '连接正常': 'Connected',
+  '需要注意': 'Needs attention',
+  '连接异常': 'Connection problem',
+  '虚拟网卡': 'TUN device',
+  '连不上': 'Unreachable',
+  '{n} 条可用': { one: '{n} route available', other: '{n} routes available' },
+  '{ok} / {n} 条可用': '{ok} / {n} routes available',
+  '检查完成': 'Check finished',
+  '更多信息': 'More info',
+  '收起信息': 'Hide info',
+  '检查时间': 'Checked at',
+  '检查端口': 'Check port',
+  '检查时默认用这个端口，登记过服务的设备优先用它自己的端口':
+    'Default port for checks. Devices with registered services use their own service port first',
+  '拓扑图': 'Topology',
+  '收起拓扑': 'Hide topology',
+  '还没连上，连上后会列出设备': 'Not connected yet. Devices will be listed once connected',
+  '上次 {at}': 'Last seen {at}',
+  '排查工具': 'Troubleshooting tools',
+  '检查某个地址能不能连上，或把当前状态发给别人':
+    'Check whether an address is reachable, or hand the current state to someone else',
+  '发给别人排查时用': 'To share with someone for troubleshooting',
+  '把当前诊断结果复制成文字': 'Copy the current diagnostics as text',
+  '保存一个压缩包，里面带配置、自检和日志':
+    'Save a zip with the config, self-check and logs',
+  '详情': 'Details',
+  '收起详情': 'Hide details',
 
   // ---------- ACL · 校验与保存 ----------
   '读取中…': 'Loading…',
@@ -1946,6 +1974,32 @@ export const EN: Record<string, Translation> = {
     'self-check',
   '，只看本机，不看对端：引擎是否运行、网卡是否建立、节点是否登录、服务端是否可达、出口为直连还是 DERP、子网路由是否接管。连不上时这一区域仍有内容，大多数情况下答案就在这里。':
     ': it ignores peers and looks only at this machine, checking whether the engine runs, the adapter exists, the node is logged in, the server is reachable, the path is direct or DERP, and subnet routes are taken over. It still has content when nothing connects, and nine times out of ten the answer is right here.',
+  '本机状态':
+    'Local status',
+  '：先给一句结论，再看四个格子：虚拟网卡、服务端、出口、子网路由，哪项不对会标红或标黄。有异常会在标题下列出来，「更多信息」里是引擎、主机名这些原始字段。连不上时答案通常也在这里。':
+    ': one verdict first, then four tiles for the TUN device, server, exit and subnet routes, with red or amber marking whatever is off. Problems are listed under the title, and More info holds the raw fields such as engine and hostname. When nothing connects, the answer is usually still here.',
+  '下面是设备列表。每台一行，圆点是是否在线，右边的胶囊是当前路径：':
+    'Below is the device list, one per row: the dot shows whether it is online and the pill on the right is the current path. ',
+  '是没打通、退到中继，能通但慢一截。点一行展开，能看速率、握手方式、登记过的服务和延迟曲线； 没登记过服务的设备用「检查端口」里的端口，默认 22。设备多时点标题右边的「拓扑图」，以本机为中心画出每台走直连还是中继。':
+    'means it fell back to a relay, which works but is slower. Click a row to expand it for rates, handshake type, saved services and the latency curve; a device with no saved service uses the port under Check port, 22 by default. For many devices, Topology beside the title draws every device around this machine, direct or relayed.',
+  '连接诊断：上面看本机状态，下面按设备逐台检查':
+    'Diagnostics: local status on top, a per-device check below',
+  '会对这台设备实测一遍：连发三次探测看链路稳不稳，再真的连一次目标端口，结果直接展开在这一行下面。点':
+    ' tests that device for real: three probes in a row to judge the link, then one actual connection to the target port, and the result opens right under the row. ',
+  '会把在线设备都测一遍，标题旁给出几台通几台不通。':
+    ' runs the same check on every online device and shows how many are up beside the title.',
+  '· 探测全丢，是链路问题，看总览页的 DERP 状态和拓扑图里的中继，或者对方挡了 UDP；':
+    '· every probe lost means the link, so check DERP on the Overview page and the relays in Topology, or a firewall dropping UDP;',
+  '子网路由单独一张卡，每条直接给结论，能用的只占一行；不通时才展开「通告 → 批准 → 接受 → 可达」四步，断在哪一步一目了然。':
+    'Subnet routes get their own card and each one states its verdict in a single row; only a broken route unfolds the four steps announced → approved → accepted → reachable, showing exactly which one stops it.',
+  '回答「一直稳不稳」： 展开在线设备后点「延迟曲线」，每 2 秒探一次，攒最近两分钟画成折线，头顶给当前、平均、最差和丢包率。 丢的那几次曲线会断开，底部标出一道红条，以区分延迟升高和完全无响应。同一时刻只盯一台，收起或断线就停。':
+    ' for whether it stays up: expand an online device and click Latency, and it probes every 2 seconds, drawing the last two minutes with current, average, worst and loss on top. Lost probes break the line and mark a red bar at the bottom, because a dropped sample and a lost packet are different things. Only one device is watched at a time; collapsing it or disconnecting stops it.',
+  '页面最下面是「排查工具」：输入设备名、地址或带端口的地址，点':
+    'At the bottom is Troubleshooting tools: type a device name, address or address with port and click ',
+  '就测这一个目标；':
+    ' to test that one target; ',
+  '把这一屏拼成文本直接发给别人。':
+    ' turns this screen into text you can send to someone.',
   '下面是设备列表。每台一行，右边的胶囊是当前路径：':
     'Below is the device list, one per row, with the current path as a pill on the right: ',
   '是点对点打通了，':
