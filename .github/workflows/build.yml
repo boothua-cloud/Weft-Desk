@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 env:
-  APP_VERSION: 1.2.11-rc1
+  APP_VERSION: 1.2.11-rc2
   WAILS_VERSION: v3.2.0
   GOTOOLCHAIN: local
 
@@ -182,7 +182,7 @@ jobs:
           done
 
           # deb 文件名里的 ~ 上传到 GitHub Release 时会被改写成 .，SHA256SUMS 里就写成点的名字，
-          # 和发布页附件对得上；包内 Version 元数据仍是 1.2.11~rc1，升级排序不受影响
+          # 和发布页附件对得上；包内 Version 元数据仍是 1.2.11~rc2，升级排序不受影响
           for f in dist/*~*.deb; do
             [ -e "$f" ] || continue
             mv "$f" "$(printf '%s' "$f" | tr '~' '.')"
