@@ -23,7 +23,7 @@ jobs:
     name: sync-cnb
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 解析要同步的 tag
         id: tag

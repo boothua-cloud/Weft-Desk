@@ -47,16 +47,16 @@ jobs:
             arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -104,7 +104,7 @@ jobs:
             -trimpath -buildvcs=false -ldflags="-w -s" -o bin/weft-headless .
           file bin/weft-headless
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
           # 这里只是两架构各自的裸二进制，真正的安装包由 linux-package
@@ -121,9 +121,9 @@ jobs:
     needs: [linux]
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: in
 
@@ -140,7 +140,7 @@ jobs:
           rm -f internal/appinfo/appinfo.go.bak
           grep -m1 '^var Version' internal/appinfo/appinfo.go
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -194,7 +194,7 @@ jobs:
             dist/weft_*_all.deb "dist/weft-${VER}-linux-universal.rpm"
           ls -la dist/ release/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-package
           path: |
@@ -209,16 +209,16 @@ jobs:
     # windows-latest 是 x64，arm64 靠 GOARCH 交叉编译（Windows 侧不用 cgo）。
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -337,7 +337,7 @@ jobs:
           if ($code -ne 0) { throw "makensis 退出码 $code" }
           Copy-Item "bin\weft-amd64_arm64-installer.exe" "dist\weft-$env:VER-windows-setup.exe"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*
@@ -359,16 +359,16 @@ jobs:
             label: Apple 芯片
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -402,7 +402,7 @@ jobs:
           # 应用内更新也优先用它（装完自动重新拉起）
           VERSION="$VER" ARCH="${{ matrix.arch }}" bash scripts/make-pkg.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}
           # 不只 dmg：make-dmg.sh 还会出内含单个 .app 的 zip，
@@ -423,9 +423,9 @@ jobs:
       contents: write
     steps:
       # 这个 job 只拿到 artifact，没有工作区；CHANGELOG.md 要靠 checkout 拿
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -547,7 +547,7 @@ jobs:
           sha256sum * > SHA256SUMS
           cat SHA256SUMS
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*
           name: ${{ steps.kind.outputs.title }}
@@ -577,7 +577,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 检查同步配置
         id: cfg
