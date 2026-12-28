@@ -289,17 +289,21 @@ func cmdLogin(args []string) error {
 	if err != nil {
 		return err
 	}
+	cfg := &node.Config{}
+	if old, err := node.Load(g.config); err == nil {
+		cfg = old
+	}
+	// 改收件白名单、askCrossAccount 这类选项时不用重复写 --control，
+	// 沿用配置里已有的服务端地址
 	control := strings.TrimSpace(fs["control"])
+	if control == "" {
+		control = strings.TrimSpace(cfg.Control)
+	}
 	if control == "" {
 		return fmt.Errorf("要指定服务端地址：weft login --control https://head.example.com")
 	}
 	if _, err := url.Parse(control); err != nil {
 		return fmt.Errorf("地址不对：%v", err)
-	}
-
-	cfg := &node.Config{}
-	if old, err := node.Load(g.config); err == nil {
-		cfg = old
 	}
 	cfg.Control = strings.TrimRight(control, "/")
 	if v, ok := fs["authkey"]; ok {

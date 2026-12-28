@@ -90,7 +90,8 @@ Ctrl+C 或 SIGTERM 退出时会撤掉网卡与路由。需要 root。
 		return `用法：weft login --control <服务端地址> [参数]
 
 写配置（默认 /etc/weft/config.json）。
-  --control URL            headscale 服务端地址，必填，如 https://head.example.com
+  --control URL            headscale 服务端地址，首次必填，如 https://head.example.com；
+                          只改其他选项时沿用配置里已有的地址
   --authkey KEY            Auth Key（headscale 上生成，以后不用交互授权）；
                           不填的话服务启动后跑 weft up 会给出授权链接并等授权完成
   --apikey KEY             API Key

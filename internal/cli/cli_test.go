@@ -312,3 +312,29 @@ func TestParseLoginFlagsKeepsBoolFlags(t *testing.T) {
 		t.Fatal("缺值应报错")
 	}
 }
+
+// 只改收件选项时不必重填 --control：沿用已保存的服务端地址。
+func TestLoginKeepsExistingControl(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	devnull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldOut := out
+	out = devnull
+	defer func() { out = oldOut; _ = devnull.Close() }()
+	if err := cmdLogin([]string{"--config", path, "--control", "https://hs.example", "--hostname", "box"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdLogin([]string{"--config", path, "--ask-cross-account", "--accept-from", "100.64.0.13"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := node.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Control != "https://hs.example" || cfg.Hostname != "box" || !cfg.AskCrossAccount || len(cfg.AcceptFrom) != 1 || cfg.AcceptFrom[0] != "100.64.0.13" {
+		t.Fatalf("配置不对：%+v", cfg)
+	}
+}
