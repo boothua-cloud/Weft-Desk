@@ -21,12 +21,14 @@ const self = ref<SelfReport | null>(null)
 const selfBusy = ref(false)
 const ports = ref<PeerPort[]>([])
 
-// 这一页只摊开两层：上面回答「本机好不好」，下面回答「每台设备通不通」。
-// 设备默认只占一行，点开才看速率、服务、延迟曲线和检查结果；拓扑图默认收起，
-// 免得一屏同时摆着图、表、四步路由和一堆数字。
+// 一屏只回答两个问题：本机好不好，哪些设备通不通。
+// 离线设备默认折起来，排查工具和本机的原始字段（虚拟网卡、服务端地址这些）
+// 平时不占位置，要看再点开。
 const expanded = ref('')
 const showTopo = ref(false)
-const showMore = ref(false)
+const showOffline = ref(false)
+const showTools = ref(false)
+const showInfo = ref(false)
 
 // 自由输入的目标检查：设备名或 100.x 都行，端口不写按 22
 const targetInput = ref('')
@@ -113,7 +115,6 @@ const selfAtText = computed(() => {
 })
 
 type Tone = 'ok' | 'warn' | 'bad' | 'off'
-interface Tile { key: string; label: string; value: string; tone: Tone; tip?: string; mono?: boolean }
 
 const routeSummary = computed<{ text: string; tone: Tone }>(() => {
   const s = self.value
@@ -127,30 +128,23 @@ const routeSummary = computed<{ text: string; tone: Tone }>(() => {
   }
 })
 
-// 四个格子就是本机自检的全部结论，异常才标颜色；原始字段收在「更多信息」里
-const tiles = computed<Tile[]>(() => {
-  const s = self.value
-  if (!s) return []
-  const c = s.control
-  const rs = routeSummary.value
-  return [
-    { key: 'tun', label: t('虚拟网卡'), value: s.tun || t('未建立'), tone: s.tun ? 'ok' : 'bad', mono: true },
-    {
-      key: 'control',
-      label: t('服务端'),
-      value: c.ok ? `${Math.round(c.ms)} ms${c.version ? ' · ' + c.version : ''}` : t('连不上'),
-      tone: c.ok ? 'ok' : 'bad',
-      tip: c.ok ? c.url : c.err,
-    },
-    {
-      key: 'exit',
-      label: t('出口'),
-      value: s.direct ? t('直连') : s.relay ? 'DERP · ' + s.relay : '—',
-      tone: s.direct ? 'ok' : s.relay ? 'warn' : 'off',
-    },
-    { key: 'routes', label: t('子网路由'), value: rs.text, tone: rs.tone },
-  ]
+// 在线设备排上面，离线的折在最后；路由没事不占地方，有问题才成卡
+const onlinePeers = computed(() => orderedPeers.value.filter((p) => p.online))
+const offlinePeers = computed(() => orderedPeers.value.filter((p) => !p.online))
+const peerGroups = computed(() => {
+  const g: { offline: boolean; list: PeerInfo[] }[] = []
+  if (onlinePeers.value.length) g.push({ offline: false, list: onlinePeers.value })
+  if (offlinePeers.value.length) g.push({ offline: true, list: offlinePeers.value })
+  return g
 })
+const routeProblems = computed(() => (self.value?.routes ?? []).filter((r) => r.tone !== 'ok'))
+
+// 本机状态里只留 IP 和路径，其余字段都在「本机详情」弹窗里
+const heroRelay = computed(() => {
+  const s = self.value
+  return !!s && !s.direct && (!!s.relay || !!s.tun)
+})
+const heroSub = computed(() => !!localIP.value || !!self.value?.direct || heroRelay.value)
 
 // ---------- 速率、握手、中继占比 ----------
 //
@@ -219,6 +213,9 @@ function ago(sec?: number): string {
 }
 
 function focusPeer(ip: string) {
+  const p = peers.value.find((x) => x.ip === ip)
+  // 离线设备折在「离线设备」组里，点拓扑图上的节点时先把它展开
+  if (p && !p.online) showOffline.value = true
   expanded.value = ip
   nextTick(() => {
     document.getElementById('peer-' + ip)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -255,21 +252,26 @@ const summaryOk = computed(() => {
   return done.length > 0 && done.every((r) => !r.dialErr)
 })
 
-function pathOf(p: PeerInfo): string {
+function pathLabel(p: PeerInfo): string {
   const kind = peerPath(p)
   if (kind === 'direct') return t('直连')
-  if (kind === 'relay') return 'DERP'
-  return t('未连接')
-}
-
-// 行内只亮一个数：这次检查的探测延迟，端口不通时直接写不通
-function rowPing(p: PeerInfo): string {
-  const r = reports.value[p.ip]
-  if (!r) return ''
-  if (r.dialErr) return t('不通')
-  if (r.pingMs >= 0) return Math.round(r.pingMs) + ' ms'
+  if (kind === 'relay') return t('中继')
   return ''
 }
+
+// 检查完的结果直接写在行上：通给延迟，不通标红，不用点开才知道
+const results = computed<Record<string, { text: string; bad: boolean }>>(() => {
+  const m: Record<string, { text: string; bad: boolean }> = {}
+  for (const [ip, r] of Object.entries(reports.value)) {
+    if (r.dialErr) {
+      m[ip] = { text: t('不通'), bad: true }
+      continue
+    }
+    const ms = r.pingMs >= 0 ? r.pingMs : r.dialMs
+    m[ip] = { text: t('通 {ms} ms', { ms: Math.round(ms) }), bad: false }
+  }
+  return m
+})
 
 // 握手方式：wg-v1-ts-pqh-v1 用抗量子混合算法（界面写「抗量子加密」），wg-v1 是普通算法（「标准加密」）。
 // 当前会话没有时退回上次握手的方式，让用户知道这台设备是否已经支持抗量子。
@@ -522,10 +524,18 @@ async function copyAll() {
   }
 }
 
+// 本机详情的弹窗开着时，Esc 只关它，不落到别处
+function onWinKey(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !showInfo.value) return
+  e.stopPropagation()
+  showInfo.value = false
+}
+
 onMounted(() => {
   runSelf()
   loadPorts()
   probePaths()
+  window.addEventListener('keydown', onWinKey)
   autoTimer = window.setInterval(autoRefresh, AUTO_MS)
 })
 
@@ -542,6 +552,7 @@ watch(
 )
 onUnmounted(() => {
   stopWatch()
+  window.removeEventListener('keydown', onWinKey)
   window.clearInterval(autoTimer)
   autoTimer = undefined
 })
@@ -565,21 +576,27 @@ watch(reloadTick, () => {
       <div v-if="state?.lastError" class="notice warn">{{ t('引擎报告：{e}', { e: state.lastError }) }}</div>
       <div v-if="state?.netErr" class="notice warn">{{ state.netErr }}</div>
 
-      <!-- 本机状态：先给一句结论，四个格子说明卡在哪，异常才标颜色 -->
+      <!-- 本机状态：只给一句结论和路径，异常逐条列出；原始字段在「本机详情」里 -->
       <section class="card tight hero" :class="selfTone">
         <div class="hero-top">
           <div class="hero-main">
             <span class="hero-orb"><span class="dot" :class="heroDot" style="width:10px;height:10px"></span></span>
             <div class="hero-text">
               <div class="hero-title">{{ heroTitle }}</div>
-              <div class="hero-sub">
-                <span>{{ t('本机') }} <b class="mono">{{ localIP || '—' }}</b></span>
-                <template v-if="localHost"><i class="sep"></i><span>{{ localHost }}</span></template>
+              <div v-if="heroSub" class="hero-sub">
+                <span v-if="localIP">{{ t('本机') }} <b class="mono">{{ localIP }}</b></span>
+                <template v-if="self">
+                  <i v-if="localIP" class="sep"></i>
+                  <span v-if="self.direct">{{ t('直连') }}</span>
+                  <span v-else-if="heroRelay" class="relay">
+                    {{ self.relay ? t('中继（{relay}）', { relay: self.relay }) : t('中继') }}
+                  </span>
+                </template>
               </div>
             </div>
           </div>
           <div class="hero-actions">
-            <span v-if="self" class="faint hero-time" :title="t('每 10 秒在后台自动刷新')">{{ self.at.slice(11, 19) }}</span>
+            <button v-if="self" class="btn sm ghost" @click="showInfo = true">{{ t('本机详情') }}</button>
             <button class="btn sm" :disabled="selfBusy" @click="runSelf">
               <span v-if="selfBusy" class="spinner"></span>{{ t('重新检查') }}
             </button>
@@ -589,35 +606,14 @@ watch(reloadTick, () => {
         <ul v-if="heroNotes.length" class="hero-notes" :class="selfTone">
           <li v-for="(h, i) in heroNotes" :key="i">{{ h }}</li>
         </ul>
-
-        <div v-if="tiles.length" class="tiles">
-          <div v-for="x in tiles" :key="x.key" class="tile" :title="x.tip">
-            <div class="tile-label">
-              <span class="dot" :class="x.tone === 'bad' ? 'err' : x.tone" style="width:6px;height:6px"></span>{{ x.label }}
-            </div>
-            <div class="tile-value" :class="[x.tone, { mono: x.mono }]">{{ x.value }}</div>
-          </div>
-        </div>
-
-        <div class="hero-foot">
-          <button class="toggle" @click="showMore = !showMore">{{ showMore ? t('收起信息') : t('更多信息') }}</button>
-        </div>
-        <div v-if="showMore && self" class="more-grid">
-          <div class="more-item"><span>{{ t('引擎') }}</span><b>{{ self.engine || '—' }} · {{ self.backend }}</b></div>
-          <div class="more-item"><span>{{ t('主机名') }}</span><b>{{ self.hostname || '—' }}</b></div>
-          <div class="more-item"><span>{{ t('本机地址') }}</span><b class="mono">{{ self.selfIP || '—' }}</b></div>
-          <div class="more-item"><span>{{ t('服务端地址') }}</span><b class="mono" :title="self.control.url">{{ self.control.url || '—' }}</b></div>
-          <div class="more-item"><span>{{ t('接受子网路由') }}</span><b>{{ self.acceptRoutes ? t('开') : t('关') }}</b></div>
-          <div class="more-item"><span>{{ t('检查时间') }}</span><b>{{ selfAtText }}</b></div>
-        </div>
       </section>
 
-      <!-- 设备：一行一台，点开才看细节；拓扑图收在按钮后面 -->
+      <!-- 设备：在线的一台一行，检查结果直接写在行上；离线的折在最后 -->
       <section class="card tight peers-card">
         <div class="sec-head">
           <div class="sec-title">
             <b>{{ t('设备') }}</b>
-            <span class="faint">{{ t('{n} / {total} 在线', { n: onlineCount, total: peers.length }) }}</span>
+            <span class="faint">{{ t('{n} 台在线', { n: onlineCount }) }}</span>
             <span v-if="summary" class="tag" :class="summaryOk ? 'green' : 'red'" style="margin:0">{{ summary }}</span>
           </div>
           <div class="sec-tools">
@@ -625,10 +621,10 @@ watch(reloadTick, () => {
               <span class="faint">{{ t('检查端口') }}</span>
               <input v-model.number="port" class="input mono" type="number" min="1" max="65535" />
             </label>
-            <button class="btn sm" :class="{ on: showTopo }" :disabled="!peers.length" @click="showTopo = !showTopo">
+            <button class="btn sm ghost" :class="{ on: showTopo }" :disabled="!peers.length" @click="showTopo = !showTopo">
               {{ showTopo ? t('收起拓扑') : t('拓扑图') }}
             </button>
-            <button class="btn sm" :disabled="!state?.connected || busy || !onlineCount" @click="checkAll">
+            <button class="btn sm primary" :disabled="!state?.connected || busy || !onlineCount" @click="checkAll">
               <span v-if="busy" class="spinner"></span>{{ busy ? t('检查中…') : t('全部检查') }}
             </button>
           </div>
@@ -649,38 +645,50 @@ watch(reloadTick, () => {
           {{ state?.connected ? t('暂无其他设备') : t('还没连上，连上后会列出设备') }}
         </div>
 
-        <div v-for="p in orderedPeers" :key="p.ip" :id="'peer-' + p.ip" class="peer" :class="{ open: expanded === p.ip }">
-          <div class="peer-row" role="button" tabindex="0"
-               @click="toggleExpand(p)" @keydown="onRowKey($event, p)">
-            <span class="dot" :class="p.online ? 'ok' : 'off'" style="width:7px;height:7px"></span>
-            <div class="peer-id">
-              <b>{{ p.name || p.ip }}</b>
-              <small class="mono">{{ p.ip }}<template v-if="p.os"> · {{ p.os }}</template></small>
-            </div>
-            <span v-if="p.online && rowPing(p)" class="peer-ping" :class="{ bad: reports[p.ip]?.dialErr }">{{ rowPing(p) }}</span>
-            <span v-if="p.online" class="path-pill" :class="peerPath(p)">{{ pathOf(p) }}</span>
-            <span v-else class="peer-off">{{ t('离线') }}</span>
-            <button v-if="p.online" class="btn sm" :disabled="running[p.ip] || !state?.connected" @click.stop="check(p)">
-              <span v-if="running[p.ip]" class="spinner"></span>{{ running[p.ip] ? t('检查中…') : t('检查') }}
-            </button>
-            <svg class="chev" :class="{ open: expanded === p.ip }" viewBox="0 0 16 16" fill="none"
+        <template v-for="(g, gi) in peerGroups" :key="gi">
+          <button v-if="g.offline" class="offline-toggle" :aria-expanded="showOffline" @click="showOffline = !showOffline">
+            <span class="dot off" style="width:7px;height:7px"></span>
+            <span>{{ t('{n} 台离线', { n: g.list.length }) }}</span>
+            <span class="offline-names">{{ g.list.slice(0, 3).map((p) => p.name || p.ip).join('、') }}{{ g.list.length > 3 ? ' …' : '' }}</span>
+            <svg class="chev" :class="{ open: showOffline }" viewBox="0 0 16 16" fill="none"
                  stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 6.5l4 4 4-4" />
             </svg>
-          </div>
+          </button>
+          <template v-if="!g.offline || showOffline">
+            <div v-for="p in g.list" :key="p.ip" :id="'peer-' + p.ip" class="peer" :class="{ open: expanded === p.ip }">
+              <div class="peer-row" role="button" tabindex="0"
+                   @click="toggleExpand(p)" @keydown="onRowKey($event, p)">
+                <span class="dot" :class="p.online ? 'ok' : 'off'" style="width:7px;height:7px"></span>
+                <b class="peer-name">{{ p.name || p.ip }}</b>
+                <template v-if="p.online">
+                  <span class="peer-path" :class="peerPath(p)"
+                        :title="peerPath(p) === 'relay' ? (p.relay || 'DERP') : undefined">{{ pathLabel(p) }}</span>
+                  <span v-if="results[p.ip]" class="peer-result" :class="{ bad: results[p.ip].bad }">{{ results[p.ip].text }}</span>
+                  <button class="btn sm" :disabled="running[p.ip] || !state?.connected" @click.stop="check(p)">
+                    <span v-if="running[p.ip]" class="spinner"></span>{{ running[p.ip] ? t('检查中…') : t('检查') }}
+                  </button>
+                </template>
+                <span v-else class="peer-off">{{ p.lastSeen ? t('上次 {at}', { at: p.lastSeen }) : t('离线') }}</span>
+                <svg class="chev" :class="{ open: expanded === p.ip }" viewBox="0 0 16 16" fill="none"
+                     stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 6.5l4 4 4-4" />
+                </svg>
+              </div>
 
-          <div v-if="expanded === p.ip" class="peer-body">
-            <div class="peer-meta">
-              <template v-if="p.online">
-                <span class="mono">↓ {{ fmtRate(rates[p.ip]?.rx) }}</span>
-                <span class="mono">↑ {{ fmtRate(rates[p.ip]?.tx) }}</span>
-                <span>{{ t('握手 {when}', { when: ago(p.handshakeSec) }) }}</span>
-                <span v-if="p.relay && peerPath(p) === 'relay'" class="faint">{{ p.relay }}</span>
-              </template>
-              <span v-else-if="p.lastSeen">{{ t('上次 {at}', { at: p.lastSeen }) }}</span>
-              <span v-if="protoOf(p)" class="tag" :class="protoOf(p) === 'wg-v1-ts-pqh-v1' ? 'green' : ''"
-                    :title="protoTitle(p)">{{ protoText(p) }}</span>
-            </div>
+              <div v-if="expanded === p.ip" class="peer-body">
+                <div class="peer-meta">
+                  <span class="mono">{{ p.ip }}</span>
+                  <span v-if="p.os">{{ p.os }}</span>
+                  <template v-if="p.online">
+                    <span class="mono">↓ {{ fmtRate(rates[p.ip]?.rx) }}</span>
+                    <span class="mono">↑ {{ fmtRate(rates[p.ip]?.tx) }}</span>
+                    <span>{{ t('握手 {when}', { when: ago(p.handshakeSec) }) }}</span>
+                    <span v-if="p.relay && peerPath(p) === 'relay'" class="faint">{{ p.relay }}</span>
+                  </template>
+                  <span v-if="protoOf(p)" class="tag" :class="protoOf(p) === 'wg-v1-ts-pqh-v1' ? 'green' : ''"
+                        :title="protoTitle(p)">{{ protoText(p) }}</span>
+                </div>
 
             <div v-if="portsFor(p.ip).length" class="port-row">
               <span class="faint">{{ t('这台机器上的服务') }}</span>
@@ -715,67 +723,113 @@ watch(reloadTick, () => {
             <DiagReportCard v-if="reports[p.ip]" :r="reports[p.ip]"
                             :has-api-key="state?.hasApiKey"
                             @navigate="(v: string) => emit('navigate', v)" />
-          </div>
-        </div>
+              </div>
+            </div>
+          </template>
+        </template>
       </section>
 
-      <!-- 子网路由：每条先给结论，不通时才展开四步看断在哪 -->
-      <section v-if="self?.routes?.length" class="card tight">
+      <!-- 子网路由没事不占位置；有问题才成卡，并展开四步 -->
+      <section v-if="routeProblems.length" class="card tight">
         <div class="sec-head">
           <div class="sec-title">
             <b>{{ t('子网路由') }}</b>
-            <span class="faint">{{ t('{n} 条路由', { n: self.routes.length }) }}</span>
+            <span class="faint">{{ t('{n} 条有问题', { n: routeProblems.length }) }}</span>
           </div>
           <span class="faint sec-note">{{ t('任何一步断了，内网都访问不了') }}</span>
         </div>
-        <div v-for="r in self.routes" :key="r.prefix + r.peerIP" class="route-row">
+        <div v-for="r in routeProblems" :key="r.prefix + r.peerIP" class="route-row">
           <div class="route-main">
             <span class="mono route-prefix">{{ r.prefix }}</span>
             <span class="route-peer">{{ r.peer || r.peerIP }}</span>
             <span class="route-verdict" :class="r.tone">{{ r.verdict }}</span>
           </div>
-          <div v-if="r.tone !== 'ok'" class="route-steps">
+          <div class="route-steps">
             <span class="route-step" :class="stepTone(r, 1)">{{ t('通告') }}</span>
             <span class="route-step" :class="stepTone(r, 2)">{{ t('批准') }}</span>
             <span class="route-step" :class="stepTone(r, 3)">{{ t('接受') }}</span>
             <span class="route-step" :class="stepTone(r, 4)">{{ t('可达') }}</span>
           </div>
         </div>
-        <div v-if="self.routes.some((r) => !r.known)" class="route-note faint">
+        <div v-if="routeProblems.some((r) => !r.known)" class="route-note faint">
           {{ t('服务端设备列表中没有这些路由对应的设备，无法判断对端状态。') }}
         </div>
       </section>
 
-      <!-- 排查工具：查单个地址、把状态发给别人，都是低频动作，收在最后 -->
+      <!-- 排查工具：低频动作，平时只占一条，点开再用 -->
       <section class="card tight tools-card">
-        <div class="sec-head">
-          <div class="sec-title">
+        <button class="fold-head" :aria-expanded="showTools" @click="showTools = !showTools">
+          <span class="sec-title">
             <b>{{ t('排查工具') }}</b>
-            <span class="faint">{{ t('检查某个地址能不能连上，或把当前状态发给别人') }}</span>
+            <span class="faint">{{ t('检查某个地址，或导出诊断') }}</span>
+          </span>
+          <svg class="chev" :class="{ open: showTools }" viewBox="0 0 16 16" fill="none"
+               stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6.5l4 4 4-4" />
+          </svg>
+        </button>
+        <template v-if="showTools">
+          <div class="probe-row" style="margin-top:10px">
+            <input v-model="targetInput" class="input mono"
+                   :placeholder="t('设备名或 100.x，可带端口，如 ubuntu:8080')"
+                   @keyup.enter="probeTarget" />
+            <button class="btn primary" :disabled="!targetInput.trim() || targetBusy || !state?.connected" @click="probeTarget">
+              <span v-if="targetBusy" class="spinner"></span>{{ targetBusy ? t('检查中…') : t('检查') }}
+            </button>
           </div>
-        </div>
-        <div class="probe-row">
-          <input v-model="targetInput" class="input mono"
-                 :placeholder="t('设备名或 100.x，可带端口，如 ubuntu:8080')"
-                 @keyup.enter="probeTarget" />
-          <button class="btn primary" :disabled="!targetInput.trim() || targetBusy || !state?.connected" @click="probeTarget">
-            <span v-if="targetBusy" class="spinner"></span>{{ targetBusy ? t('检查中…') : t('检查') }}
+          <div v-if="targetErr" class="notice warn" style="margin-top:10px">{{ targetErr }}</div>
+          <div v-if="targetRep" class="target">
+            <div class="target-head">
+              <b>{{ targetRep.name || targetRep.ip }}</b>
+              <span class="faint mono">{{ targetRep.ip }} · {{ targetRep.port }}</span>
+            </div>
+            <DiagReportCard :r="targetRep" :has-api-key="state?.hasApiKey" @navigate="(v: string) => emit('navigate', v)" />
+          </div>
+          <div class="tools-foot">
+            <span class="faint tools-hint">{{ t('发给别人排查时用') }}</span>
+            <button class="btn sm" :title="t('把当前诊断结果复制成文字')" @click="copyAll">{{ t('复制诊断') }}</button>
+            <button class="btn sm" :title="t('保存一个压缩包，里面带配置、自检和日志')" @click="bundle">{{ t('生成诊断包') }}</button>
+          </div>
+        </template>
+      </section>
+    </div>
+
+    <!-- 本机详情：原始字段放弹窗里，不参与主界面扫描 -->
+    <div v-if="showInfo && self" class="info-mask" @click.self="showInfo = false">
+      <div class="info-box" role="dialog" aria-modal="true">
+        <div class="info-head">
+          <b>{{ t('本机详情') }}</b>
+          <button class="info-x" :title="t('关闭')" @click="showInfo = false">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
           </button>
         </div>
-        <div v-if="targetErr" class="notice warn" style="margin-top:10px">{{ targetErr }}</div>
-        <div v-if="targetRep" class="target">
-          <div class="target-head">
-            <b>{{ targetRep.name || targetRep.ip }}</b>
-            <span class="faint mono">{{ targetRep.ip }} · {{ targetRep.port }}</span>
+        <div class="info-list">
+          <div class="info-row">
+            <span>{{ t('虚拟网卡') }}</span>
+            <b class="mono">{{ self.tun || t('未建立') }}</b>
           </div>
-          <DiagReportCard :r="targetRep" :has-api-key="state?.hasApiKey" @navigate="(v: string) => emit('navigate', v)" />
+          <div class="info-row">
+            <span>{{ t('服务端') }}</span>
+            <b>
+              <template v-if="self.control.ok">{{ Math.round(self.control.ms) }} ms{{ self.control.version ? ' · ' + self.control.version : '' }}</template>
+              <template v-else>{{ t('连不上') }}{{ self.control.err ? ' · ' + self.control.err : '' }}</template>
+            </b>
+          </div>
+          <div class="info-row">
+            <span>{{ t('出口') }}</span>
+            <b>{{ self.direct ? t('直连') : self.relay ? t('中继（{relay}）', { relay: self.relay }) : '—' }}</b>
+          </div>
+          <div class="info-row"><span>{{ t('子网路由') }}</span><b>{{ routeSummary.text }}</b></div>
+          <div class="info-row"><span>{{ t('引擎') }}</span><b>{{ self.engine || '—' }} · {{ self.backend }}</b></div>
+          <div class="info-row"><span>{{ t('主机名') }}</span><b>{{ self.hostname || '—' }}</b></div>
+          <div class="info-row"><span>{{ t('本机地址') }}</span><b class="mono">{{ self.selfIP || '—' }}</b></div>
+          <div class="info-row"><span>{{ t('服务端地址') }}</span><b class="mono">{{ self.control.url || '—' }}</b></div>
+          <div class="info-row"><span>{{ t('接受子网路由') }}</span><b>{{ self.acceptRoutes ? t('开') : t('关') }}</b></div>
+          <div class="info-row"><span>{{ t('检查时间') }}</span><b>{{ selfAtText }}</b></div>
         </div>
-        <div class="tools-foot">
-          <span class="faint tools-hint">{{ t('发给别人排查时用') }}</span>
-          <button class="btn sm" :title="t('把当前诊断结果复制成文字')" @click="copyAll">{{ t('复制诊断') }}</button>
-          <button class="btn sm" :title="t('保存一个压缩包，里面带配置、自检和日志')" @click="bundle">{{ t('生成诊断包') }}</button>
-        </div>
-      </section>
+      </div>
     </div>
   </div>
 </template>
@@ -790,7 +844,7 @@ watch(reloadTick, () => {
 .diag-scroll > * { flex: none; }
 
 /* ---------- 本机状态 ---------- */
-.hero { position: relative; overflow: hidden; }
+.hero { position: relative; overflow: hidden; padding: 12px 14px; }
 /* 状态底色只铺左上角一小片：好了是淡绿，要注意是淡黄，坏了是淡红 */
 .hero::before {
   content: ''; position: absolute; inset: 0; pointer-events: none;
@@ -810,70 +864,22 @@ watch(reloadTick, () => {
   box-shadow: var(--shadow-1);
 }
 .hero-text { min-width: 0; }
-.hero-title { font-size: 16px; font-weight: 650; letter-spacing: -.01em; line-height: 1.25; }
+.hero-title { font-size: 15px; font-weight: 650; letter-spacing: -.01em; line-height: 1.25; }
 .hero-sub {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin-top: 3px; font-size: 11px; color: var(--muted);
 }
 .hero-sub b { font-weight: 600; color: var(--text); }
 .hero-sub .sep { width: 1px; height: 10px; background: var(--line); }
-.hero-actions { display: flex; align-items: center; gap: 10px; flex: none; }
-.hero-time { font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.hero-sub .relay { color: var(--warn); font-weight: 600; }
+.hero-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 
 .hero-notes {
-  margin: 12px 0 0; padding: 0 0 0 16px;
-  font-size: 11.5px; line-height: 1.8; color: var(--muted);
+  margin: 9px 0 0; padding: 0 0 0 16px;
+  font-size: 11.5px; line-height: 1.75; color: var(--muted);
 }
 .hero-notes.warn { color: var(--warn); }
 .hero-notes.bad { color: var(--danger); }
-
-.tiles {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin-top: 14px;
-  border: 1px solid var(--line-soft); border-radius: 12px;
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
-  overflow: hidden;
-}
-.tile { padding: 9px 12px; min-width: 0; }
-.tile + .tile { border-left: 1px solid var(--line-soft); }
-.tile-label {
-  display: flex; align-items: center; gap: 5px;
-  font-size: 10.5px; color: var(--faint); white-space: nowrap;
-}
-.tile-value {
-  margin-top: 4px; font-size: 12.5px; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  font-variant-numeric: tabular-nums;
-}
-.tile-value.warn { color: var(--warn); }
-.tile-value.bad { color: var(--danger); }
-.tile-value.off { color: var(--faint); font-weight: 500; }
-.tile-value.mono { font-family: var(--mono); font-size: 12px; }
-@media (max-width: 720px) {
-  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tile:nth-child(3) { border-left: 0; }
-  .tile:nth-child(n+3) { border-top: 1px solid var(--line-soft); }
-}
-
-.hero-foot { margin-top: 9px; }
-.toggle {
-  border: 0; background: none; padding: 0;
-  display: inline-flex; align-items: center; gap: 4px;
-  font-size: 10.5px; color: var(--faint);
-}
-.toggle:hover { color: var(--brand); }
-.more-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px 16px; margin-top: 9px; padding-top: 10px;
-  border-top: 1px dashed var(--line-soft);
-}
-.more-item { display: flex; align-items: baseline; gap: 6px; font-size: 10.5px; min-width: 0; }
-.more-item span { color: var(--faint); flex: none; }
-.more-item b {
-  font-weight: 500; min-width: 0;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 
 /* ---------- 区块标题 ---------- */
 .sec-head {
@@ -885,7 +891,12 @@ watch(reloadTick, () => {
 .sec-title .faint, .sec-note { font-size: 10.5px; }
 .sec-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .port-field { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; }
-.port-field .input { width: 58px; height: 28px; padding: 0 6px; font-size: 11px; text-align: center; }
+.port-field .input {
+  width: 54px; height: 28px; padding: 0 6px; font-size: 11px; text-align: center;
+  appearance: textfield; -moz-appearance: textfield;
+}
+.port-field .input::-webkit-inner-spin-button,
+.port-field .input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
 /* ---------- 设备 ---------- */
 .sec-tools .btn.on { background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }
@@ -911,22 +922,34 @@ watch(reloadTick, () => {
 }
 .peer-row:hover { background: var(--surface-2); }
 .peer-row:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
-.peer-id { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; }
-.peer-id b {
-  font-size: 12.5px; font-weight: 600;
+.peer-name {
+  flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  flex: 0 1 auto;
 }
-.peer-id small {
-  font-size: 10.5px; color: var(--faint);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  flex: 1 1 auto; min-width: 0;
+.peer-path { flex: none; font-size: 10.5px; color: var(--faint); }
+.peer-path.relay { color: var(--warn); font-weight: 600; }
+.peer-result {
+  flex: none; min-width: 62px; text-align: right;
+  font-size: 11.5px; font-weight: 600; color: var(--ok);
+  font-variant-numeric: tabular-nums;
 }
-.peer-ping { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.peer-ping.bad { color: var(--danger); }
+.peer-result.bad { color: var(--danger); }
 .peer-off { flex: none; font-size: 10.5px; color: var(--faint); }
 .chev { width: 12px; height: 12px; flex: none; color: var(--faint); transition: transform .18s ease; }
 .chev.open { transform: rotate(180deg); }
+
+.offline-toggle {
+  display: flex; align-items: center; gap: 8px; width: calc(100% + 12px);
+  margin: 0 -6px; padding: 9px 6px;
+  border: 0; border-top: 1px solid var(--line-soft); border-radius: 10px;
+  background: transparent; text-align: left; font-size: 11.5px; color: var(--muted);
+}
+.offline-toggle:hover { background: var(--surface-2); }
+.offline-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.offline-names {
+  flex: 1; min-width: 0; font-size: 10.5px; color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 
 .peer-body { padding: 0 2px 12px 18px; }
 .peer-meta {
@@ -967,6 +990,12 @@ watch(reloadTick, () => {
 .route-note { margin-top: 8px; font-size: 10.5px; line-height: 1.7; }
 
 /* ---------- 排查工具 ---------- */
+.fold-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; border: 0; background: none; padding: 0; text-align: left;
+}
+.fold-head:hover .sec-title b { color: var(--brand); }
+.fold-head:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 .probe-row { display: flex; align-items: center; gap: 8px; }
 .probe-row .input { flex: 1; min-width: 0; height: 34px; font-size: 11.5px; }
 .probe-row .btn { height: 34px; flex: none; }
@@ -980,8 +1009,31 @@ watch(reloadTick, () => {
 }
 .tools-hint { font-size: 10.5px; margin-right: auto; }
 
-/* 窄窗口下，四个格子和两列信息各自折行，别把字压没 */
-@media (max-width: 720px) {
-  .more-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* ---------- 本机详情弹窗 ---------- */
+.info-mask {
+  position: fixed; inset: 0; z-index: 65;
+  display: grid; place-items: center;
+  background: rgba(0, 0, 0, .28);
 }
+.info-box {
+  width: min(430px, 92vw); max-height: 84vh; overflow-y: auto;
+  padding: 14px 16px 14px;
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+}
+.info-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.info-head b { font-size: 13px; }
+.info-x {
+  width: 24px; height: 24px; display: grid; place-items: center;
+  border: 0; border-radius: 6px; background: transparent; color: var(--muted);
+}
+.info-x:hover { background: var(--surface-3); color: var(--text); }
+.info-x svg { width: 11px; height: 11px; }
+.info-row {
+  display: flex; align-items: baseline; gap: 12px;
+  padding: 7px 0; border-top: 1px solid var(--line-soft); font-size: 11.5px;
+}
+.info-row > span { flex: none; width: 86px; color: var(--faint); }
+.info-row > b { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 </style>

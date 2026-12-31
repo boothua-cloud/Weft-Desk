@@ -939,6 +939,13 @@ export const EN: Record<string, Translation> = {
     'Save a zip with the config, self-check and logs',
   '详情': 'Details',
   '收起详情': 'Hide details',
+  '通 {ms} ms': 'OK {ms} ms',
+  '中继（{relay}）': 'relayed ({relay})',
+  '本机详情': 'Local details',
+  '{n} 台在线': { one: '{n} online', other: '{n} online' },
+  '{n} 台离线': { one: '{n} offline', other: '{n} offline' },
+  '{n} 条有问题': { one: '{n} problem', other: '{n} problems' },
+  '检查某个地址，或导出诊断': 'Check an address or export diagnostics',
 
   // ---------- ACL · 校验与保存 ----------
   '读取中…': 'Loading…',
@@ -1978,6 +1985,16 @@ export const EN: Record<string, Translation> = {
     'Local status',
   '：先给一句结论，再看四个格子：虚拟网卡、服务端、出口、子网路由，哪项不对会标红或标黄。有异常会在标题下列出来，「更多信息」里是引擎、主机名这些原始字段。连不上时答案通常也在这里。':
     ': one verdict first, then four tiles for the TUN device, server, exit and subnet routes, with red or amber marking whatever is off. Problems are listed under the title, and More info holds the raw fields such as engine and hostname. When nothing connects, the answer is usually still here.',
+  '最上面一块是本机状态：一句结论、本机地址和出口，异常逐条列在下面。虚拟网卡、服务端地址这些原始字段在右上角「本机详情」里，连不上时答案通常也在这里。':
+    'The top block is local status: one verdict, this machine and its exit, with problems listed underneath. Raw fields such as the TUN device and server address live under Local details at the top right; when nothing connects, the answer is usually here too.',
+  '下面是设备列表。在线设备一台一行，圆点是是否在线，右边标着当前路径：直连是点对点打通了，DERP 是没打通、退到中继，能通但慢一截。点一行展开，能看速率、握手方式、登记过的服务和延迟曲线；没登记过服务的设备用「检查端口」里的端口，默认 22。离线设备折在列表最后，点开才看到。设备多时点标题右边的「拓扑图」，以本机为中心画出每台走直连还是中继。':
+    'Below is the device list. Each online device takes one row: the dot shows whether it is online and the right side shows the path. Direct means a peer-to-peer path works; DERP means it fell back to a relay, which works but is slower. Click a row to expand it for rates, handshake type, saved services and the latency curve; a device with no saved service uses the port under Check port, 22 by default. Offline devices are folded at the end and open on click. For many devices, Topology beside the title draws every device around this machine, direct or relayed.',
+  '点「检查」会对这台设备实测一遍：连发三次探测看链路稳不稳，再真的连一次目标端口，结果直接写在那一行上，点开能看详情。点「全部检查」会把在线设备都测一遍，标题旁给出几台通几台不通。':
+    'Check tests that device for real: three probes in a row to judge the link, then one actual connection to the target port, and the result is written on the row, with details on expand. Check all tests every online device and shows how many are up beside the title.',
+  '子网路由没事不显示，有问题才成卡，每条直接给结论并展开「通告 → 批准 → 接受 → 可达」四步，断在哪一步一目了然。':
+    'Subnet routes stay out of the way when healthy; only a problem turns them into a card, where each route states its verdict and unfolds the four steps announced → approved → accepted → reachable so the broken one is obvious.',
+  '页面最下面是「排查工具」，平时收起，点开能输入设备名、地址或带端口的地址测这一个目标，也能「复制诊断」把这一屏拼成文本直接发给别人。':
+    'At the bottom is Troubleshooting tools, collapsed by default: open it to test one target by device name, address or address with port, or use Copy diagnostics to turn this screen into text you can send to someone.',
   '下面是设备列表。每台一行，圆点是是否在线，右边的胶囊是当前路径：':
     'Below is the device list, one per row: the dot shows whether it is online and the pill on the right is the current path. ',
   '是没打通、退到中继，能通但慢一截。点一行展开，能看速率、握手方式、登记过的服务和延迟曲线； 没登记过服务的设备用「检查端口」里的端口，默认 22。设备多时点标题右边的「拓扑图」，以本机为中心画出每台走直连还是中继。':
