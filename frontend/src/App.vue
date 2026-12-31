@@ -1130,7 +1130,7 @@ onUnmounted(() => {
         <!-- 抓包页常驻：切走再回来，抓包状态和正在看的结果都还在 -->
         <Capture v-show="page === 'capture'" :key="langRev" :active="page === 'capture'"
                  @notify="notify" @capturing="capturing = $event" />
-        <template v-if="page !== 'terminal'">
+        <template v-if="page !== 'terminal' && page !== 'capture'">
         <Overview v-if="page === 'overview'" :key="langRev" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />
         <Apps v-else-if="page === 'apps'" :key="langRev" :state="state" @notify="notify" />
