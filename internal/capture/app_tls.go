@@ -109,9 +109,30 @@ var tlsCipherNames = map[uint16]string{
 	0xcca9: "ECDHE_ECDSA_CHACHA20_POLY1305",
 	0x009c: "RSA_AES_128_GCM_SHA256",
 	0x009d: "RSA_AES_256_GCM_SHA384",
+	0x009e: "DHE_RSA_AES_128_GCM_SHA256",
+	0x009f: "DHE_RSA_AES_256_GCM_SHA384",
 	0x002f: "AES_128_CBC_SHA",
 	0x0035: "AES_256_CBC_SHA",
 	0x003c: "AES_128_CBC_SHA256",
+	0x003d: "AES_256_CBC_SHA256",
+	0x0016: "DHE_RSA_AES_128_CBC_SHA",
+	0x0033: "DHE_RSA_AES_256_CBC_SHA",
+	0x0067: "DHE_RSA_AES_128_CBC_SHA256",
+	0x006b: "DHE_RSA_AES_256_CBC_SHA256",
+	0xc023: "ECDHE_ECDSA_AES_128_CBC_SHA256",
+	0xc024: "ECDHE_ECDSA_AES_256_CBC_SHA384",
+	0xc027: "ECDHE_RSA_AES_128_CBC_SHA256",
+	0xc028: "ECDHE_RSA_AES_256_CBC_SHA384",
+	0xc009: "ECDHE_ECDSA_AES_128_CBC_SHA",
+	0xc00a: "ECDHE_ECDSA_AES_256_CBC_SHA",
+	0xc013: "ECDHE_RSA_AES_128_CBC_SHA",
+	0xc014: "ECDHE_RSA_AES_256_CBC_SHA",
+	0xc011: "ECDHE_RSA_RC4_128_SHA",
+	0x000a: "RSA_3DES_EDE_CBC_SHA",
+	0x0005: "RSA_RC4_128_SHA",
+	0x0004: "RSA_RC4_128_MD5",
+	0x00ff: "TLS_EMPTY_RENEGOTIATION_INFO_SCSV",
+	0x5600: "TLS_FALLBACK_SCSV",
 }
 
 func tlsCipherName(id uint16) string {
@@ -336,11 +357,13 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 	downMsgs := tlsHandshakeMsgs(downRecs)
 	var ch *clientHello
 	var sh *serverHello
+	var chBody, shBody []byte
 	var certs [][]byte
 	var gotCert bool
 	for _, m := range upMsgs {
 		if m.typ == 1 && ch == nil {
 			ch = parseClientHelloBody(m.body)
+			chBody = m.body
 		}
 	}
 	for _, m := range downMsgs {
@@ -348,6 +371,7 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 		case 2:
 			if sh == nil {
 				sh = parseServerHelloBody(m.body)
+				shBody = m.body
 			}
 		case 11:
 			// Certificate: 3 字节总长，随后每张证书 3 字节长度 + DER
@@ -552,9 +576,14 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 			finding = fmt.Sprintf("%s 用的是 %s，版本已过时", hostLabel, tlsVersionName(ver))
 			advice = "升级服务端配置，至少启用 TLS 1.2。"
 		} else {
-			say = fmt.Sprintf("和 %s 建立了 %s 连接，证书对得上。", hostLabel, tlsVersionName(ver))
-			if ver == 0 {
-				say = fmt.Sprintf("和 %s 建立了加密连接，证书对得上。", hostLabel)
+			proto := ""
+			if alpn != "" {
+				proto = fmt.Sprintf("（应用协议 %s）", alpn)
+			}
+			if ver != 0 {
+				say = fmt.Sprintf("和 %s 用 %s 通信%s，证书对得上。", hostLabel, tlsVersionName(ver), proto)
+			} else {
+				say = fmt.Sprintf("和 %s 建立了加密连接%s，证书对得上。", hostLabel, proto)
 			}
 		}
 		if sni != "" && leaf == nil && ver >= 0x0304 {
@@ -567,18 +596,38 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 	}
 	app.State, app.Tone, app.Say, app.Finding, app.Advice = state, tone, say, finding, advice
 
-	// 过程
+	// 过程：按报文内容说，不铺握手细节
 	if ch != nil {
-		txt := "TLS 握手"
+		var parts []string
 		if sni != "" {
-			txt = "TLS 握手，域名 " + sni
+			parts = append(parts, sni)
+		}
+		if len(ch.alpn) > 0 {
+			parts = append(parts, "ALPN "+strings.Join(ch.alpn, "/"))
+		}
+		if len(ch.ciphers) > 0 {
+			parts = append(parts, fmt.Sprintf("%d 个加密套件", len(ch.ciphers)))
+		}
+		txt := "ClientHello"
+		if len(parts) > 0 {
+			txt += "：" + strings.Join(parts, "，")
 		}
 		app.Steps = append(app.Steps, appStep{Dir: "out", Text: txt})
 	}
 	if sh != nil {
-		txt := "ServerHello"
+		var parts []string
 		if ver != 0 {
-			txt = "ServerHello，" + tlsVersionName(ver)
+			parts = append(parts, tlsVersionName(ver))
+		}
+		if sh.cipher != 0 {
+			parts = append(parts, tlsCipherName(sh.cipher))
+		}
+		if alpn != "" {
+			parts = append(parts, "ALPN "+alpn)
+		}
+		txt := "ServerHello"
+		if len(parts) > 0 {
+			txt += "：" + strings.Join(parts, "，")
 		}
 		if len(certProblems) == 0 && leaf != nil {
 			txt += "，证书域名一致"
@@ -593,12 +642,15 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 		app.Steps = append(app.Steps, appStep{Text: "TLS 告警 " + fatalAlert, Tone: "bad"})
 	}
 
-	// 原始字节
+	// 原始内容：先给解出来的字段，原始字节收在下面
 	if len(upRecs) > 0 {
 		// 首条握手记录（ClientHello）
 		for _, r := range upRecs {
 			if r.typ == tlsHandshake {
 				block := dirHexBlock("out", "ClientHello", r.data, false)
+				if chBody != nil {
+					block.Fields = decodeClientHelloFields(chBody)
+				}
 				app.Raw = append(app.Raw, block)
 				break
 			}
@@ -607,18 +659,28 @@ func parseTLS(s *sess, forceTLS bool) *appInfo {
 	if len(downRecs) > 0 {
 		for _, r := range downRecs {
 			if r.typ == tlsHandshake {
-				app.Raw = append(app.Raw, dirHexBlock("in", "ServerHello", r.data, false))
+				block := dirHexBlock("in", "ServerHello", r.data, false)
+				if shBody != nil {
+					block.Fields = decodeServerHelloFields(shBody)
+				}
+				app.Raw = append(app.Raw, block)
 				break
 			}
 		}
 	}
 	if len(certs) > 0 {
-		app.Raw = append(app.Raw, dirHexBlock("in", "Certificate", certs[0], true))
+		block := dirHexBlock("in", "Certificate", certs[0], true)
+		if leaf != nil {
+			block.Fields = decodeCertificateFields(leaf)
+		}
+		app.Raw = append(app.Raw, block)
 	}
 	if fatalAlert != "" {
 		for _, r := range downRecs {
 			if r.typ == tlsAlert {
-				app.Raw = append(app.Raw, dirHexBlock("in", "Alert", r.data, false))
+				block := dirHexBlock("in", "Alert", r.data, false)
+				block.Fields = decodeAlertFields(r.data)
+				app.Raw = append(app.Raw, block)
 				break
 			}
 		}
@@ -872,6 +934,7 @@ func parseQUIC(s *sess) *appInfo {
 	var clientSni, alpn string
 	var serverHelloVer uint16
 	var clientCh *clientHello
+	var clientCHBody, serverSHBody []byte
 	var initialRaw []byte
 	var serverRaw []byte
 
@@ -911,6 +974,7 @@ func parseQUIC(s *sess) *appInfo {
 					if hs[0] == 1 && 4+mlen <= len(hs) {
 						if c := parseClientHelloBody(hs[4 : 4+mlen]); c != nil {
 							clientCh = c
+							clientCHBody = cloneBytes(hs[4 : 4+mlen])
 							clientSni = c.sni
 							if len(c.alpn) > 0 {
 								alpn = strings.Join(c.alpn, ", ")
@@ -922,6 +986,7 @@ func parseQUIC(s *sess) *appInfo {
 					} else if hs[0] == 2 && 4+mlen <= len(hs) {
 						if sh := parseServerHelloBody(hs[4 : 4+mlen]); sh != nil {
 							serverHelloVer = sh.ver
+							serverSHBody = cloneBytes(hs[4 : 4+mlen])
 							if sh.alpn != "" {
 								alpn = sh.alpn
 							}
@@ -978,10 +1043,18 @@ func parseQUIC(s *sess) *appInfo {
 		app.Steps = append(app.Steps, appStep{Dir: "in", Text: "ServerHello " + tlsVersionName(serverHelloVer)})
 	}
 	if initialRaw != nil {
-		app.Raw = append(app.Raw, dirHexBlock("out", "Initial", initialRaw, false))
+		block := dirHexBlock("out", "Initial · ClientHello", initialRaw, false)
+		if clientCHBody != nil {
+			block.Fields = append([]RawField{{Name: "QUIC 版本", Value: verName}}, decodeClientHelloFields(clientCHBody)...)
+		}
+		app.Raw = append(app.Raw, block)
 	}
 	if serverRaw != nil {
-		app.Raw = append(app.Raw, dirHexBlock("in", "Server Initial", serverRaw, false))
+		block := dirHexBlock("in", "Initial · ServerHello", serverRaw, false)
+		if serverSHBody != nil {
+			block.Fields = append([]RawField{{Name: "QUIC 版本", Value: verName}}, decodeServerHelloFields(serverSHBody)...)
+		}
+		app.Raw = append(app.Raw, block)
 	}
 	app.After = fmt.Sprintf("握手之后\n  发出 %s · 收到 %s（已加密）", fmtBytes(s.upD.pay), fmtBytes(s.downD.pay))
 	app.Facts = [][2]string{{"持续", fmtDurSpan(s.last.Sub(s.first))}, {"包", fmt.Sprintf("%d 个", s.pkts)}}

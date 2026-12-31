@@ -213,13 +213,17 @@ func parseSSH(s *sess) *appInfo {
 	}
 	for _, p := range cPkts {
 		if len(p) > 0 && p[0] == 20 {
-			app.Raw = append(app.Raw, dirHexBlock("out", "KEXINIT", p, false))
+			block := dirHexBlock("out", "KEXINIT", p, false)
+			block.Fields = decodeKexInitFields(p)
+			app.Raw = append(app.Raw, block)
 			break
 		}
 	}
 	for _, p := range sPkts {
 		if len(p) > 0 && p[0] == 20 {
-			app.Raw = append(app.Raw, dirHexBlock("in", "KEXINIT", p, true))
+			block := dirHexBlock("in", "KEXINIT", p, true)
+			block.Fields = decodeKexInitFields(p)
+			app.Raw = append(app.Raw, block)
 			break
 		}
 	}

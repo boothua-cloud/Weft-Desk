@@ -738,7 +738,8 @@ export interface AISendLog {
 // 网络抓包：字段与后端 internal/capture 的 JSON 对应
 export interface CaptureFilter { addr?: string; port?: string; proto?: string }
 export interface CaptureStep { t: string; dir: string; text: string; tone?: string }
-export interface CaptureRaw { dir?: string; label: string; text?: string; hex?: string; fold?: boolean }
+export interface CaptureRawField { name: string; value: string; depth?: number }
+export interface CaptureRaw { dir?: string; label: string; text?: string; hex?: string; fold?: boolean; fields?: CaptureRawField[] }
 export interface CaptureSession {
   id: string; badge: string; proto: string; port: number
   title: string; sub: string; state: string; tone: string

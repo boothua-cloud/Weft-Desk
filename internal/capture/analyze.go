@@ -80,13 +80,21 @@ type Step struct {
 	Tone string `json:"tone,omitempty"`
 }
 
-// Raw 是原始内容里的一块：文本协议给 Text，二进制协议给 Hex（十六进制，无空格）。
+// Raw 是原始内容里的一块：解析出的字段给 Fields，文本协议给 Text，二进制协议给 Hex（十六进制，无空格）。
 type Raw struct {
-	Dir   string `json:"dir,omitempty"`
-	Label string `json:"label"`
-	Text  string `json:"text,omitempty"`
-	Hex   string `json:"hex,omitempty"`
-	Fold  bool   `json:"fold,omitempty"`
+	Dir    string     `json:"dir,omitempty"`
+	Label  string     `json:"label"`
+	Text   string     `json:"text,omitempty"`
+	Hex    string     `json:"hex,omitempty"`
+	Fold   bool       `json:"fold,omitempty"`
+	Fields []RawField `json:"fields,omitempty"`
+}
+
+// RawField 是从原始报文里解出来的一条字段；Depth 大于 0 表示挂在上一级分组下。
+type RawField struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+	Depth int    `json:"depth,omitempty"`
 }
 
 type endpoint struct {

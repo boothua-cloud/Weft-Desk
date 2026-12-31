@@ -2987,4 +2987,5 @@ export const EN: Record<string, Translation> = {
   '{n} 秒': '{n} s',
   '{n} 分钟': '{n} min',
   '{n} 字节': '{n} bytes',
+  '原始字节 · {n} 字节': 'Raw bytes · {n} bytes',
 }

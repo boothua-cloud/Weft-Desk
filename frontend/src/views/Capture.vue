@@ -90,6 +90,10 @@ function rawLabel(b: CaptureRaw): string {
   return `${b.label} · ${t('{n} 字节', { n: Math.floor(clean.length / 2) })}`
 }
 
+function hexLen(hex?: string): number {
+  return Math.floor((hex || '').replace(/[^0-9a-fA-F]/g, '').length / 2)
+}
+
 function hexDump(hex: string): string {
   const clean = (hex || '').replace(/[^0-9a-fA-F]/g, '')
   const lines: string[] = []
@@ -559,7 +563,23 @@ onBeforeUnmount(() => {
                 <div v-if="(s.raw && s.raw.length) || s.after" class="cp-s-sec">
                   <div class="cp-sc-head">{{ t('原始内容') }}</div>
                   <div v-for="(b, i) in s.raw" :key="i" class="cp-sc-block">
-                    <template v-if="b.hex">
+                    <template v-if="b.fields && b.fields.length">
+                      <div class="cp-sc-block-head">
+                        <span v-if="b.dir" class="cp-sc-dir" :class="b.dir">{{ b.dir === 'out' ? t('发出') : t('收到') }}</span>
+                        <span class="cp-sc-label">{{ rawLabel(b) }}</span>
+                      </div>
+                      <dl class="cp-sc-fields">
+                        <template v-for="(f, j) in b.fields" :key="j">
+                          <dt :class="{ sub: f.depth }">{{ f.name }}</dt>
+                          <dd :class="{ sub: f.depth }">{{ f.value }}</dd>
+                        </template>
+                      </dl>
+                      <details v-if="b.hex" class="cp-sc-fold cp-sc-fold-sub">
+                        <summary><span class="cp-sc-label">{{ t('原始字节 · {n} 字节', { n: hexLen(b.hex) }) }}</span></summary>
+                        <pre class="cp-sc-pre cp-sc-hex">{{ hexDump(b.hex) }}</pre>
+                      </details>
+                    </template>
+                    <template v-else-if="b.hex">
                       <details v-if="b.fold" class="cp-sc-fold">
                         <summary>
                           <span v-if="b.dir" class="cp-sc-dir" :class="b.dir">{{ b.dir === 'out' ? t('发出') : t('收到') }}</span>
@@ -846,6 +866,12 @@ html[data-theme="dark"] .cp-seg button.on { background: var(--surface-2); }
 .cp-sc-fold[open] summary::before { content: "▾"; }
 .cp-sc-fold summary:hover .cp-sc-label { color: var(--brand); }
 .cp-sc-fold .cp-sc-pre { margin-top: 6px; }
+.cp-sc-fold-sub { margin-top: 6px; }
+.cp-sc-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; padding: 9px 11px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line-soft); font-size: 11.5px; line-height: 1.65; }
+.cp-sc-fields dt { color: var(--faint); white-space: nowrap; }
+.cp-sc-fields dt.sub { padding-left: 14px; }
+.cp-sc-fields dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+.cp-sc-fields dd.sub { font-family: var(--mono); font-size: 10.5px; line-height: 1.75; }
 .cp-s-read { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 10px 0 0; font-size: 11.5px; line-height: 1.65; }
 .cp-s-read dt { color: var(--faint); }
 .cp-s-read dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }

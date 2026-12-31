@@ -569,10 +569,14 @@ func parseDNS(s *sess, serverPort uint16) *appInfo {
 	// 原始字节：第一对问答
 	for _, ex := range exs {
 		if ex.q != nil {
-			app.Raw = append(app.Raw, dirHexBlock("out", "DNS 查询", ex.q.raw, false))
+			block := dirHexBlock("out", "DNS 查询", ex.q.raw, false)
+			block.Fields = decodeDNSFields(ex.q)
+			app.Raw = append(app.Raw, block)
 		}
 		if ex.a != nil {
-			app.Raw = append(app.Raw, dirHexBlock("in", "DNS 应答", ex.a.raw, false))
+			block := dirHexBlock("in", "DNS 应答", ex.a.raw, false)
+			block.Fields = decodeDNSFields(ex.a)
+			app.Raw = append(app.Raw, block)
 		}
 		break
 	}
