@@ -15,7 +15,7 @@ export const EN: Record<string, Translation> = {
   '终端工具': 'Terminal',
   '端口转发': 'Forwards',
   '数据传输': 'Data transfer',
-  '消息': 'Messages',
+  '内网传输': 'Intranet transfer',
   '消息与文件': 'Messages & files',
   '隧道': 'Tunnel',
   '搜索': 'Search',
@@ -1897,8 +1897,8 @@ export const EN: Record<string, Translation> = {
     ' and close. A window kept on top floats above other apps, so logs stay visible while you work, and the setting stays with this window across pages.',
   '换设备不用重加。左边':
     'Swapping hardware does not mean re-adding rules. On the left, ',
-  '换设备不用重加。打开「消息」，选一台设备，点输入框底部的':
-    'Swapping hardware does not mean re-adding rules. Open Messages, pick a device, and click ',
+  '换设备不用重加。打开「内网传输」，选一台设备，点输入框底部的':
+    'Swapping hardware does not mean re-adding rules. Open Intranet transfer, pick a device, and click ',
   '。面板里三类各一行：应用书签、端口转发、终端服务器，每行的开关决定这次搬不搬；点哪一行，右边就列出哪一类的条目，可以搜索、逐条勾选。对方地址预填这台设备，换过端口就在地址后补端口。授权两种方式：填对方给的同步码，或切到对方确认，点读取、推送、取回后对方界面弹确认框，点同意这边自动继续。':
     ' at the top of the conversation. The panel has one row per category: app bookmarks, forwards and terminal servers, and each switch decides whether that category moves this time; click a row and the right side lists its entries, with search and per-item ticks. The peer address is prefilled with this device; append a port only if it was changed. Two ways to authorise: type the sync code it gave you, or switch to peer approval so their app pops a confirm box when you read, push or pull, and carries on once they agree.',
   '只把对方的清单读回来，两边都不改；推送把本机勾中的条目发过去，取回把对方勾中的条目拉过来。同一条两边都有时留改得晚的那份，本机没有的才补进来，删除不同步。接收开关、收件目录、同步码和端口在「设置 → 消息与文件」里。每次推送、取回的结果会作为一条消息留在会话里。':
@@ -2113,8 +2113,8 @@ export const EN: Record<string, Translation> = {
     ' The bottom-left buttons and shortcuts',
   '搜索框':
     'Search box',
-  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、消息；设备、路由、成员、钥匙和 ACL 收在':
-    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Messages; devices, routes, members, keys and ACL moved under ',
+  '在侧栏最上面，点击打开命令面板。导航只放日常那几页：总览、应用管理、 终端工具、端口转发、内网传输；设备、路由、成员、钥匙和 ACL 收在':
+    ' sits at the top of the sidebar and opens the command palette. Navigation keeps only the everyday pages: Overview, Apps, Terminal, Forwards, Intranet transfer; devices, routes, members, keys and ACL moved under ',
   '， 其余也在左下角':
     ', and the rest live in the settings window opened by the ',
   '打开的设置窗口里：通用、消息与文件、连接、服务端管理、快捷键、连接诊断、关于， 左侧换栏、右侧看内容，不用来回跳页。审计日志在侧栏。':

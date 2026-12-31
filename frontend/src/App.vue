@@ -437,7 +437,7 @@ const nav = computed(() => {
         { key: 'apps', label: t('应用管理') },
         { key: 'terminal', label: t('终端工具') },
         { key: 'forwards', label: t('端口转发') },
-        { key: 'files', label: t('消息') },
+        { key: 'files', label: t('内网传输') },
       ],
     },
     { label: t('记录'), items: [{ key: 'audit', label: t('审计日志') }] },
@@ -448,7 +448,7 @@ const nav = computed(() => {
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '隧道总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
-  forwards: ['工作台', '端口转发'], files: ['工作台', '消息'],
+  forwards: ['工作台', '端口转发'], files: ['工作台', '内网传输'],
   audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动

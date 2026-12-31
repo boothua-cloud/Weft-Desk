@@ -413,7 +413,7 @@ func (s *WeftService) aiSystemPrompt(page string) string {
 	}
 	pageName := map[string]string{
 		"overview": "隧道总览", "apps": "应用管理", "terminal": "终端工具",
-		"forwards": "端口转发", "files": "消息",
+		"forwards": "端口转发", "files": "内网传输",
 	}[page]
 	if pageName == "" {
 		pageName = "未知页面"

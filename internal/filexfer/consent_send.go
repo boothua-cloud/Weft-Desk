@@ -160,7 +160,7 @@ func requestConsentOnce(ctx context.Context, dial DialFunc, ip string, port int,
 		State string `json:"state"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.State == "" {
-		return "", lang.E("对方返回的内容看不懂，确认那台设备开着「消息」")
+		return "", lang.E("对方返回的内容看不懂，确认那台设备开着「内网传输」")
 	}
 	return out.State, nil
 }
@@ -192,7 +192,7 @@ func consentDecisionOnce(ctx context.Context, dial DialFunc, ip string, port int
 		State string `json:"state"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || out.State == "" {
-		return "", lang.E("对方返回的内容看不懂，确认那台设备开着「消息」")
+		return "", lang.E("对方返回的内容看不懂，确认那台设备开着「内网传输」")
 	}
 	return out.State, nil
 }
