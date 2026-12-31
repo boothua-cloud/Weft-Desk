@@ -341,6 +341,17 @@ html[data-theme="dark"] .logo { filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .55
 .nav-item.active::before { display: none; }
 /* 首页（隧道总览）不归组，和下面的分组标题之间空一截，读起来是一级入口 */
 .nav-item.nav-home { margin-top: 12px; }
+/* 抓包中：菜单项右侧一个红点，收起侧栏时也要看得见 */
+.nav-rec {
+  margin-left: auto; width: 7px; height: 7px; border-radius: 50%; flex: none;
+  background: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 22%, transparent);
+  animation: weft-pulse-red 1.6s ease-out infinite;
+}
+@keyframes weft-pulse-red {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 45%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
 .side.collapsed .nav-item.nav-home { margin: 12px auto 2px; }
 /* 收起把手：挂在面板右边缘外侧的一小截，跟面板同底色、同一层模糊。
    整块都在面板外面，不压住任何菜单项；左边缘压过面板那 1px 描边

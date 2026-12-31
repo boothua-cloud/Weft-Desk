@@ -44,6 +44,9 @@ type helperRequest struct {
 	// 与 ICMP。桌面版普通用户改不了系统防火墙，交给常驻的内核助手代劳。
 	Ports []int `json:"ports,omitempty"`
 	ICMP  bool  `json:"icmp,omitempty"`
+	// capture 操作：网卡名，"all" 表示全部，留空同 all。
+	Iface   string `json:"iface,omitempty"`
+	Snaplen int    `json:"snaplen,omitempty"`
 }
 
 type helperResponse struct {
@@ -53,6 +56,8 @@ type helperResponse struct {
 	Error   string   `json:"error"`
 	Applied int      `json:"applied,omitempty"`
 	Skipped []string `json:"skipped,omitempty"`
+	// capture 应答：实际打开的抓包接口，顺序对应包记录里的接口编号。
+	Ifaces []CaptureIface `json:"ifaces,omitempty"`
 }
 
 // unixRouter 在 macOS / Linux 上工作。三条路径，优先级从高到低：

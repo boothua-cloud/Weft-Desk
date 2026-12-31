@@ -735,6 +735,31 @@ export interface AISendLog {
   complete: number
 }
 
+// 网络抓包：字段与后端 internal/capture 的 JSON 对应
+export interface CaptureFilter { addr?: string; port?: string; proto?: string }
+export interface CaptureStep { t: string; dir: string; text: string; tone?: string }
+export interface CaptureRaw { dir?: string; label: string; text?: string; hex?: string; fold?: boolean }
+export interface CaptureSession {
+  id: string; badge: string; proto: string; port: number
+  title: string; sub: string; state: string; tone: string
+  plain?: boolean; up: number; down: number; pkts: number
+  finding?: string; say: string; read?: [string, string][]; advice?: string
+  steps: CaptureStep[]; facts: [string, string][]; raw?: CaptureRaw[]; after?: string
+}
+export interface CaptureResult {
+  file?: string; imported?: boolean; iface?: string; filter?: CaptureFilter
+  durationMs: number; bytes: number; fileBytes?: number; packets: number; sessions: CaptureSession[]; truncated?: boolean
+}
+export interface CaptureStatus {
+  running: boolean; state: string; file?: string; iface?: string; ifaces?: string[]
+  filter?: CaptureFilter; elapsedMs: number; limitMs: number; limitBytes: number
+  bytes: number; packets: number; rateBps: number; stopReason?: string; error?: string
+}
+export interface CaptureMeta {
+  file: string; iface: string; filter?: CaptureFilter; durationMs: number
+  bytes: number; packets: number; at: number; connections: number; problems: number; parsed: boolean
+}
+
 export const api = {
   // 界面语言推给后端：报错、托盘菜单、自检结论都由它决定用哪种语言写
   setLanguage: (tag: string) => WeftService.SetLanguage(tag),
@@ -1080,6 +1105,19 @@ export const api = {
 
   // 内核
   helperStatus: () => parse<HelperStatus>(WeftService.GetHelperStatus()),
+  // 网络抓包
+  captureIfaces: () => parse<string[]>((WeftService as any).CaptureIfaces()),
+  captureStart: (req: { iface: string; filter: CaptureFilter; durationSec: number; maxMB: number }) =>
+    parse<CaptureStatus>((WeftService as any).CaptureStart(JSON.stringify(req))),
+  captureStatus: () => parse<CaptureStatus>((WeftService as any).CaptureStatus()),
+  captureStop: () => parse<CaptureResult>((WeftService as any).CaptureStop()),
+  captureDiscard: () => (WeftService as any).CaptureDiscard() as Promise<string>,
+  captureList: () => parse<CaptureMeta[]>((WeftService as any).CaptureList()),
+  captureResult: (file: string) => parse<CaptureResult>((WeftService as any).CaptureResult(file)),
+  captureDelete: (file: string) => (WeftService as any).CaptureDelete(file) as Promise<string>,
+  captureOpenDir: () => (WeftService as any).CaptureOpenDir() as Promise<string>,
+  capturePick: () => (WeftService as any).CapturePick() as Promise<string>,
+  captureParse: (path: string) => parse<CaptureResult>((WeftService as any).CaptureParse(path)),
   installHelper: () => parse<HelperStatus>(WeftService.InstallHelper()),
   uninstallHelper: () => parse<HelperStatus>(WeftService.UninstallHelper()),
 

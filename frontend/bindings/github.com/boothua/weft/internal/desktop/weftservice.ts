@@ -182,6 +182,83 @@ export function BatchExpiry(ids: string[] | null, expire: boolean): $Cancellable
 }
 
 /**
+ * CaptureDelete 删除一次抓包。
+ */
+export function CaptureDelete(file: string): $CancellablePromise<string> {
+    return $Call.ByID(57339962, file);
+}
+
+/**
+ * CaptureDiscard 放弃这次抓包，删除文件。
+ */
+export function CaptureDiscard(): $CancellablePromise<string> {
+    return $Call.ByID(4001636209);
+}
+
+/**
+ * CaptureIfaces 列出可抓包的网卡名，「全部网卡」由界面自己加。
+ */
+export function CaptureIfaces(): $CancellablePromise<string> {
+    return $Call.ByID(1265406050);
+}
+
+/**
+ * CaptureList 列出最近抓包。
+ */
+export function CaptureList(): $CancellablePromise<string> {
+    return $Call.ByID(636466449);
+}
+
+/**
+ * CaptureOpenDir 打开抓包目录。
+ */
+export function CaptureOpenDir(): $CancellablePromise<string> {
+    return $Call.ByID(2354553480);
+}
+
+/**
+ * CaptureParse 解析指定的抓包文件，不加入最近抓包。
+ */
+export function CaptureParse(path: string): $CancellablePromise<string> {
+    return $Call.ByID(3974331452, path);
+}
+
+/**
+ * CapturePick 弹出文件选择框，返回选中的 pcap / pcapng 路径，取消返回空串。
+ */
+export function CapturePick(): $CancellablePromise<string> {
+    return $Call.ByID(2621492008);
+}
+
+/**
+ * CaptureResult 取某次抓包或某个文件的解析结果。
+ */
+export function CaptureResult(file: string): $CancellablePromise<string> {
+    return $Call.ByID(3636476532, file);
+}
+
+/**
+ * CaptureStart 开始抓包。arg 是 JSON：{iface, filter, durationSec, maxMB}。
+ */
+export function CaptureStart(arg: string): $CancellablePromise<string> {
+    return $Call.ByID(4096368207, arg);
+}
+
+/**
+ * CaptureStatus 返回当前抓包状态。
+ */
+export function CaptureStatus(): $CancellablePromise<string> {
+    return $Call.ByID(1654443167);
+}
+
+/**
+ * CaptureStop 停止并保存，返回解析结果。
+ */
+export function CaptureStop(): $CancellablePromise<string> {
+    return $Call.ByID(2960904469);
+}
+
+/**
  * ChatImage 把会话里一条图片消息读成 data URL 给界面内嵌预览。
  * 只读收件目录里收到的图片和本机自己选来发出去的图片，大小设上限，
  * 太大的图仍然按文件处理，不把整个界面拖慢。

@@ -23,7 +23,7 @@ var helperSocket = "/var/run/weft.sock"
 
 const daemonFlag = "--weft-daemon"
 
-const helperVersion = "0.3.0"
+const helperVersion = "0.4.0"
 
 // daemonState 是跨连接共享的唯一一套 TUN 与路由。
 // 同一时刻只允许一个连接持有它（主 App 只会建一个），
@@ -258,6 +258,12 @@ func serveHelperConn(conn net.Conn, st *daemonState) {
 				continue
 			}
 			_ = enc.Encode(helperResponse{OK: true})
+
+		case "capture":
+			// 抓包：本连接先回一条 JSON 应答，随后只推二进制包记录，
+			// 所以处理后直接返回，不再读 JSON 请求。
+			serveCaptureConn(uc, enc, req)
+			return
 
 		default:
 			_ = enc.Encode(helperResponse{Error: helperUnknownOp + ": " + req.Op})

@@ -10,6 +10,7 @@ import Apps from './views/Apps.vue'
 import Forwards from './views/Forwards.vue'
 import Files from './views/Files.vue'
 import Audit from './views/Audit.vue'
+import Capture from './views/Capture.vue'
 import TerminalView from './views/Terminal.vue'
 import SettingsWindow from './components/SettingsWindow.vue'
 import InfoDialog from './components/InfoDialog.vue'
@@ -407,6 +408,8 @@ function openPalette(key: string) {
 
 const state = ref<State | null>(null)
 const toast = ref('')
+// 抓包中：侧栏「网络抓包」旁边点一个红点，切去别的页也看得到
+const capturing = ref(false)
 let toastTimer: number | undefined
 
 const icons: Record<string, string> = {
@@ -419,6 +422,8 @@ const icons: Record<string, string> = {
   files: 'M3 2h6l3 3v9H3zM9 2v3h3M6.2 8.4h4M8.6 6.8l1.6 1.6-1.6 1.6',
   // 一叠记录加一个勾：查得到的都验过
   audit: 'M3.5 2.5h7l2.5 2.5v8.5h-9.5zM6 8l1.6 1.6L11 6.2',
+  // 心电图一样的折线：抓到的流量
+  capture: 'M1.3 8.2h2.3l1.4-4.4 2.4 8.6 1.8-6.2 1.2 2H14.7',
 }
 // 「服务端管理」那几页（设备、路由、成员、钥匙、ACL）平时很少动，
 // 已经收进设置窗口，侧栏不再单开一组。这里留一份名单：
@@ -438,6 +443,7 @@ const nav = computed(() => {
         { key: 'terminal', label: t('终端工具') },
         { key: 'forwards', label: t('端口转发') },
         { key: 'files', label: t('内网传输') },
+        { key: 'capture', label: t('网络抓包') },
       ],
     },
     { label: t('记录'), items: [{ key: 'audit', label: t('审计日志') }] },
@@ -448,7 +454,7 @@ const nav = computed(() => {
 const meta: Record<string, [string, string]> = {
   overview: ['隧道', '隧道总览'],
   apps: ['工作台', '应用管理'], terminal: ['工作台', '终端工具'],
-  forwards: ['工作台', '端口转发'], files: ['工作台', '内网传输'],
+  forwards: ['工作台', '端口转发'], files: ['工作台', '内网传输'], capture: ['工作台', '网络抓包'],
   audit: ['记录', '审计日志'],
 }
 // 这几个页面是列表型：头部与筛选条固定，只有表格自己滚动
@@ -870,7 +876,7 @@ onMounted(async () => {
         page.value = 'audit'
       } else if (target === 'settings') {
         openSettings()
-      } else if (['overview', 'apps', 'terminal', 'forwards', 'files', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
+      } else if (['overview', 'apps', 'terminal', 'forwards', 'files', 'capture', 'acl', 'devices', 'routes', 'users', 'keys', 'api'].includes(target)) {
         go(target)
       }
     })
@@ -1018,6 +1024,7 @@ onUnmounted(() => {
             <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"
                  stroke-linecap="round" stroke-linejoin="round"><path :d="icons[it.key]" /></svg>
             <span class="nav-text">{{ it.label }}</span>
+            <i v-if="it.key === 'capture' && capturing" class="nav-rec"></i>
           </button>
         </template>
       </div>
@@ -1120,6 +1127,9 @@ onUnmounted(() => {
         <TerminalView v-show="page === 'terminal'" :state="state" @notify="notify"
                     :side-open="termSide"
                     @immerse="termBusy = $event" @side="setTermSide" />
+        <!-- 抓包页常驻：切走再回来，抓包状态和正在看的结果都还在 -->
+        <Capture v-show="page === 'capture'" :key="langRev" :active="page === 'capture'"
+                 @notify="notify" @capturing="capturing = $event" />
         <template v-if="page !== 'terminal'">
         <Overview v-if="page === 'overview'" :key="langRev" :state="state" @refresh="refresh" @notify="notify"
                   @navigate="go" />

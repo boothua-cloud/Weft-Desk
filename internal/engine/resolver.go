@@ -168,8 +168,9 @@ func dnsServers() []string {
 			return
 		}
 		seen[host] = true
-		if !strings.Contains(host, ":") {
-			host = net.JoinHostPort(host, "53")
+		// IPv6（含 %en0 这类带 zone 的链路本地地址）也要括起来再拼端口
+		if _, _, err := net.SplitHostPort(host); err != nil {
+			host = net.JoinHostPort(strings.Trim(host, "[]"), "53")
 		}
 		out = append(out, host)
 	}
