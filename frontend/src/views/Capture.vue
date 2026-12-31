@@ -371,6 +371,8 @@ async function loadIfaces() {
 
 watch(() => props.active, (on) => {
   if (on) {
+    // 隧道网卡和第三方 VPN 的 utun 是运行中才出现的，每次回到页面都重取一次
+    loadIfaces()
     loadRecent()
     pollOnce()
   }
@@ -400,7 +402,7 @@ onBeforeUnmount(() => {
         <div class="cp-frow">
           <label class="cp-flabel" for="capIface">{{ t('网卡') }}</label>
           <div class="cp-fctl">
-            <select class="input" id="capIface" v-model="iface">
+            <select class="input" id="capIface" v-model="iface" @focus="loadIfaces">
               <option value="all">{{ t('全部网卡') }}</option>
               <option v-for="n in ifaces" :key="n" :value="n">{{ n }}</option>
             </select>

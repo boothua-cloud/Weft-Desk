@@ -23,7 +23,7 @@ var helperSocket = "/var/run/weft.sock"
 
 const daemonFlag = "--weft-daemon"
 
-const helperVersion = "0.4.0"
+const helperVersion = "0.4.1"
 
 // daemonState 是跨连接共享的唯一一套 TUN 与路由。
 // 同一时刻只允许一个连接持有它（主 App 只会建一个），
